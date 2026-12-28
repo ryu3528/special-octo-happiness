@@ -2,8 +2,9 @@
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = normalize(fileURLToPath(new URL("..", import.meta.url)));
 const PORT = Number(process.env.PORT || 8080);
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -29,4 +30,4 @@ http
       res.writeHead(404).end("not found");
     }
   })
-  .listen(PORT, "0.0.0.0", () => console.log(`Aetherbound on http://0.0.0.0:${PORT}`));
+  .listen(PORT, "0.0.0.0", () => console.log(`Aetherbound on http://localhost:${PORT}`));
