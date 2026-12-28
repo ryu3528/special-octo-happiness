@@ -62,9 +62,16 @@ export function ampCost(state) {
 export function globalMult(state, now = Date.now()) {
   const stardustMult = D(1).add(state.stardust).pow(C.ASC_MULT_EXP);
   const coresMult = D(1).add(state.cores).pow(C.SING_MULT_EXP);
+  const echoMult = D(1).add(state.echoes).pow(C.TRANSCEND_MULT_EXP);
   const ampMult = D(C.AMP_POWER).pow(state.amp);
+  const mods = resonanceMods(state);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
-  return stardustMult.mul(coresMult).mul(ampMult).mul(surge);
+  return stardustMult
+    .mul(coresMult)
+    .mul(echoMult)
+    .mul(ampMult)
+    .mul(surge)
+    .mul(mods.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
@@ -91,7 +98,9 @@ export function fluxPS(state) {
     if (state.gens[i] === 0 || g_flux(i) === 0) continue;
     total = total.add(D(g_flux(i)).mul(state.gens[i]));
   }
-  return total.mul(D(1).add(D(0.25).mul(state.amp)));
+  return total
+    .mul(D(1).add(D(0.25).mul(state.amp)))
+    .mul(resonanceMods(state).flux);
 }
 
 function g_flux(i) {
@@ -105,7 +114,78 @@ export function clickGain(state, now = Date.now()) {
 }
 
 export function condenseGain(state, now = Date.now()) {
-  return Decimal.max(aetherPS(state, now).mul(C.CONDENSE_SECONDS), D(C.CONDENSE_MIN));
+  return Decimal.max(aetherPS(state, now).mul(C.CONDENSE_SECONDS), D(C.CONDENSE_MIN)).mul(
+    resonanceMods(state).condense
+  );
+}
+
+// ---- resonance (permanent secondary currency) ------------------------------
+
+export function resUnitCost(state, i) {
+  if (!(i >= 0) || i >= C.RES_COUNT) throw new RangeError(`resonator index ${i}`);
+  const r = C.RESONATORS[i];
+  return D(r.baseCost).mul(D(C.RES_COST_MULT).pow(state.resGens[i]));
+}
+
+export function resBulkCost(state, i, k) {
+  if (!(i >= 0) || i >= C.RES_COUNT) throw new RangeError(`resonator index ${i}`);
+  if (!Number.isFinite(k) || k < 0) throw new RangeError(`resonator count ${k}`);
+  const r = C.RESONATORS[i];
+  const n = state.resGens[i];
+  const m = C.RES_COST_MULT;
+  // base * m^n * (m^k - 1) / (m - 1)
+  return D(r.baseCost)
+    .mul(D(m).pow(n))
+    .mul(D(m).pow(k).sub(1))
+    .div(m - 1);
+}
+
+export function maxAffordableRes(state, i) {
+  if (!(i >= 0) || i >= C.RES_COUNT) throw new RangeError(`resonator index ${i}`);
+  const r = C.RESONATORS[i];
+  const m = C.RES_COST_MULT;
+  const n = state.resGens[i];
+  const next = D(r.baseCost).mul(D(m).pow(n));
+  if (state.aether.lt(next)) return 0;
+  const ratio = state.aether.mul(m - 1).div(next).add(1);
+  const kDec = ratio.log10().div(Math.log10(m)).floor();
+  const room = Math.max(0, Math.floor(MAX_GEN_COUNT - n));
+  let kk = kDec.toNumber();
+  if (!Number.isFinite(kk)) kk = room;
+  kk = Math.min(Math.max(0, Math.floor(kk)), room);
+  while (kk > 0 && resBulkCost(state, i, kk).gt(state.aether)) kk--;
+  while (kk < room && resBulkCost(state, i, kk + 1).lte(state.aether)) kk++;
+  return kk;
+}
+
+/** Permanent Harmony Upgrade multipliers, derived from owned levels. */
+export function resonanceMods(state) {
+  return {
+    aether: D(C.RES_UPGRADES[0].power).pow(state.resUpg[0]),
+    flux: D(C.RES_UPGRADES[1].power).pow(state.resUpg[1]),
+    condense: D(C.RES_UPGRADES[2].power).pow(state.resUpg[2]),
+    resonator: D(C.RES_UPGRADES[3].power).pow(state.resUpg[3]),
+    stardust: D(C.RES_UPGRADES[4].power).pow(state.resUpg[4]),
+    cores: D(C.RES_UPGRADES[5].power).pow(state.resUpg[5]),
+  };
+}
+
+/** Resonance per second from resonators (before the resonator Harmony mult). */
+export function resonancePS(state) {
+  const mods = resonanceMods(state);
+  let total = D(0);
+  for (let i = 0; i < C.RES_COUNT; i++) {
+    if (state.resGens[i] === 0) continue;
+    const r = C.RESONATORS[i];
+    total = total.add(D(r.res).mul(state.resGens[i]));
+  }
+  return total.mul(mods.resonator);
+}
+
+export function resUpgCost(state, i) {
+  if (!(i >= 0) || i >= C.RES_UPGRADES.length) throw new RangeError(`harmony upgrade index ${i}`);
+  const u = C.RES_UPGRADES[i];
+  return D(u.baseCost).mul(D(C.RES_UPG_COST_MULT).pow(state.resUpg[i]));
 }
 
 // ---- prestige -------------------------------------------------------------
@@ -122,7 +202,9 @@ export function ascensionReq(state) {
  */
 export function ascensionGain(state) {
   const ratio = ascensionReq(state).div(C.ASC_REQ_BASE);
-  return ratio.pow(C.ASC_GAIN_EXP).floor();
+  // Resonance Harmony is a fixed (already-bought) multiplier, so it scales the
+  // threshold-derived gain without reintroducing overshoot feedback.
+  return ratio.pow(C.ASC_GAIN_EXP).mul(resonanceMods(state).stardust).floor();
 }
 
 export function canAscend(state) {
@@ -135,7 +217,7 @@ export function singularityReq(state) {
 
 export function singularityGain(state) {
   const ratio = singularityReq(state).div(C.SING_REQ_BASE);
-  return ratio.pow(C.SING_GAIN_EXP).floor();
+  return ratio.pow(C.SING_GAIN_EXP).mul(resonanceMods(state).cores).floor();
 }
 
 export function canSingularity(state) {
@@ -152,6 +234,7 @@ export function createState(now = Date.now()) {
     v: C.SAVE_VERSION,
     aether: D(0),
     flux: D(0),
+    resonance: D(0),
     runAether: D(0),
     lifeAether: D(0),
     gens: new Array(C.GEN_COUNT).fill(0),
@@ -159,8 +242,12 @@ export function createState(now = Date.now()) {
     amp: 0,
     stardust: D(0),
     cores: D(0),
+    echoes: D(0),
     asc: 0,
     sing: 0,
+    trans: 0,
+    resGens: new Array(C.RES_COUNT).fill(0),
+    resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     surgeEnd: 0,
     surgeReadyAt: 0,
     last: now,
@@ -177,6 +264,9 @@ function resetRun(state) {
   state.gens = new Array(C.GEN_COUNT).fill(0);
   state.upg = new Array(C.GEN_COUNT).fill(0);
   state.amp = 0;
+  // Resonators are part of the run (bought with aether, wiped with it); the
+  // Resonance currency and Harmony Upgrades are permanent.
+  state.resGens = new Array(C.RES_COUNT).fill(0);
   state.surgeEnd = 0;
   state.surgeReadyAt = 0;
 }
@@ -203,10 +293,50 @@ export function singularity(state) {
   return { ok: true, gain };
 }
 
+// ---- transcendence (third reset layer) -------------------------------------
+
+export function transcendenceReq(state) {
+  return D(C.TRANSCEND_REQ_BASE).mul(D(C.TRANSCEND_REQ_MULT).pow(state.trans));
+}
+
+/**
+ * Echoes are derived from the requirement threshold, not the overshoot, exactly
+ * like Stardust and Cores (see AUDIT.md). With p*q = 1 the per-reset multiplier
+ * growth matches the requirement growth, so the layer scales forever without a
+ * stall or a runaway.
+ */
+export function transcendenceGain(state) {
+  const ratio = transcendenceReq(state).div(C.TRANSCEND_REQ_BASE);
+  return ratio.pow(C.TRANSCEND_GAIN_EXP).floor();
+}
+
+export function canTranscend(state) {
+  return (
+    state.runAether.gte(transcendenceReq(state)) &&
+    state.cores.gte(C.TRANSCEND_MIN_CORES)
+  );
+}
+
+export function transcend(state) {
+  if (!canTranscend(state)) return { ok: false, reason: "requirement" };
+  const gain = transcendenceGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.echoes = state.echoes.add(gain);
+  state.trans += 1;
+  // The deepest reset wipes everything below it: the run, Stardust, Ascension,
+  // Cores, Singularity. Echoes, Resonance and Harmony Upgrades are permanent.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  return { ok: true, gain };
+}
+
 // ---- purchases ------------------------------------------------------------
 
 export function buyGen(state, i, k = 1) {
-  if (k <= 0) return { ok: false, reason: "amount" };
+  if (!Number.isInteger(k) || k <= 0) return { ok: false, reason: "amount" };
   const cost = genBulkCost(state, i, k);
   if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
   state.aether = state.aether.sub(cost);
@@ -266,26 +396,55 @@ export function surge(state, now = Date.now()) {
   return { ok: true };
 }
 
+// ---- resonance purchases ---------------------------------------------------
+
+export function buyResGen(state, i, k = 1) {
+  if (!Number.isInteger(k) || k <= 0) return { ok: false, reason: "amount" };
+  const cost = resBulkCost(state, i, k);
+  if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
+  state.aether = state.aether.sub(cost);
+  state.resGens[i] += k;
+  return { ok: true, cost };
+}
+
+export function buyResGenMax(state, i) {
+  const k = maxAffordableRes(state, i);
+  if (k <= 0) return { ok: false, reason: "aether" };
+  return buyResGen(state, i, k);
+}
+
+export function buyResUpg(state, i) {
+  const cost = resUpgCost(state, i);
+  if (state.resonance.lt(cost)) return { ok: false, reason: "resonance" };
+  state.resonance = state.resonance.sub(cost);
+  state.resUpg[i] += 1;
+  return { ok: true, cost };
+}
+
 // ---- tick -----------------------------------------------------------------
 
 /** Advance the simulation by `dt` seconds. Returns resources gained. */
 export function tick(state, dt, now = Date.now()) {
-  if (!(dt > 0) || !Number.isFinite(dt)) return { aether: D(0), flux: D(0) };
+  if (!(dt > 0) || !Number.isFinite(dt)) {
+    return { aether: D(0), flux: D(0), resonance: D(0) };
+  }
   const capped = Math.min(dt, C.OFFLINE_CAP_SECONDS);
   const a = aetherPS(state, now).mul(capped);
   const f = fluxPS(state).mul(capped);
+  const res = resonancePS(state).mul(capped);
   state.aether = state.aether.add(a);
   state.flux = state.flux.add(f);
+  state.resonance = state.resonance.add(res);
   state.runAether = state.runAether.add(a);
   state.lifeAether = state.lifeAether.add(a);
   state.playSeconds += capped;
-  return { aether: a, flux: f };
+  return { aether: a, flux: f, resonance: res };
 }
 
 /** Apply offline progress based on the stored timestamp. */
 export function applyOffline(state, now = Date.now()) {
   const dt = Math.min((now - state.last) / 1000, C.OFFLINE_CAP_SECONDS);
-  if (!(dt > 0)) return { aether: D(0), flux: D(0), seconds: 0 };
+  if (!(dt > 0)) return { aether: D(0), flux: D(0), resonance: D(0), seconds: 0 };
   const gained = tick(state, dt, now);
   return { ...gained, seconds: dt };
 }

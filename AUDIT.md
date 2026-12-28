@@ -78,3 +78,88 @@ The `Decimal` exponent is a JS number up to ~1e308 and a nested `Decimal` beyond
 that, so values up to roughly `10^(10^308)` are exact. Reaching that scale requires
 far more play than the game is designed for; beyond it the value clamps to the
 sentinel maximum rather than corrupting state.
+
+# Expansion 2 — Code Audit
+
+This expansion added the Resonance layer (Resonators + Harmony Upgrades, a permanent
+secondary currency that only ever feeds Aether) and the Transcendence reset layer
+(granting Echoes). It bumped the save format to v2 and audited the whole codebase
+again, before and after the content work. Findings continue the Expansion 1 numbering.
+
+## Correctness bugs (hidden)
+
+9. **Save wipe on version bump.** `deserialize` rejected any payload whose `v` did
+   not match the current version, so shipping a new save version would silently
+   discard every existing player's progress. **Fix:** a proper v1 → v2 migration
+   path (`migrateV1`) that carries all existing fields forward and zeroes only the
+   new permanent-currency fields. Covered by a dedicated migration test.
+
+10. **Lost activations under the re-render loop.** The UI rebuilt `#view`'s DOM
+    every 400 ms, so a button could be replaced between `pointerdown` and `click`,
+    silently dropping the action. **Fix:** the re-render is deferred while a press
+    is in flight (with a hard 1 s unlock so the view can never wedge).
+
+11. **Fractional generator purchases corrupted counts.** `buyGen` / `buyResGen`
+    accepted non-integer `k` (a `k <= 0` check only), adding fractional counts into
+    integer state. **Fix:** `Number.isInteger` guards on every purchase entry point.
+
+12. **Floating-point `Infinity` leaked into display paths.** Generator/amplifier
+    per-second outputs were computed with plain JS doubles (`Math.pow(3, 700)` is
+    finite but `Math.pow(2, 1e9)` is `Infinity`), and the amplifier's total
+    multiplier display used `Math.pow` as well. All display math now uses `Decimal`,
+    which clamps correctly at every scale.
+
+13. **Unguarded engine indices.** The new resonance/harmony look-ups now validate
+    their index and throw `RangeError` instead of returning `undefined` and
+    producing `NaN` costs.
+
+14. **Dead code removed.** `Decimal.log2`, `Decimal.TEN`, `Decimal.HUNDRED` were
+    unused; removed rather than left to rot.
+
+15. **Save caps inconsistent with engine caps.** `deserialize` clamped generator
+    counts to 1e9 while the engine allows 1e12; the array validator now takes an
+    explicit cap and gens/resonators use 1e12, matching the engine.
+
+## Balance work
+
+16. **New content initially doubled early-game speed.** The first cut of the Harmony
+    Upgrades (powers 1.25/1.3/1.4) pulled the first Singularity from ~2 h 45 m down
+    to ~1 h 15 m — too generous, since Resonance is available from the first minutes.
+    Harmony power exponents were lowered (1.15/1.2/1.25) so Resonance accelerates
+    progress modestly rather than trivializing it. Pacing now lands at ~17 m 50 s
+    for the first Ascension and ~1 h 35 m for the first Singularity.
+
+17. **Transcendence was reachable too early and swept every ~20 minutes.** The base
+    requirement was raised to 1e60 aether in a single run (first Transcendence at
+    ~4 h 7 m for a greedy auto-player), and the per-level multiplier sharpened to
+    1e8×. The gain is derived from the *requirement threshold* — never the
+    overshoot — with `TRANSCEND_GAIN_EXP * TRANSCEND_MULT_EXP = 1`, the same
+    anti-hyperinflation invariant the lower layers use. Result: sharp 1e8× cost
+    scaling per level, infinite googology-scale growth (Echoes reach ~1e672 by
+    week's end in simulation), no hyperinflation, no runaway.
+
+18. **Resonance economy stagnation profile verified.** Resonator cost growth (1.15×
+    per unit, like generators) guarantees income stagnates; Harmony Upgrade costs
+    grow 10× per level against ≤1.25× power — they can never pay for themselves.
+    Resonance is only ever converted into Aether growth (Aether/Flux/Condense/
+    Stardust/Cores harmonies and the resonator harmony itself), never into a
+    standalone victory condition.
+
+## Persistence
+
+- v1 saves migrate in place to v2 (`migrateV1`): new permanent currencies start at
+  zero, everything else carries forward. Migration, round-trip and corruption tests
+  cover the new fields.
+- Resonance, Echoes, Harmony Upgrade levels and the Transcendence counter survive
+  every reset including the deepest one (`ascend`, `singularity`, `transcend`) —
+  covered by tests.
+
+## Design invariants preserved
+
+- Aether is the primary currency and is spent by every mechanic, including the new
+  Resonators (bought with Aether).
+- Every secondary currency exists only to grow Aether.
+- Prestige requirements scale steeply; gains are threshold-derived.
+- Anti-runaway: every cost curve outpaces its payoff (verified by the stagnation
+  check in `npm run simulate`: finite ×2.6 production gain for 1e12 aether of
+  upgrades, unchanged by the new systems).

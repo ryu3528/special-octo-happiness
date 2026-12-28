@@ -66,7 +66,49 @@ export const SING_MIN_STARDUST = 100;
 // Offline progress.
 export const OFFLINE_CAP_SECONDS = 8 * 3600;
 
-// Save.
+// ---- Resonance (permanent secondary currency, Expansion content) ----
+// Resonators produce Resonance per second. They are bought with Aether and
+// reset together with the run, but the Resonance currency and the Harmony
+// Upgrades bought with it are permanent. Every Resonance sink exists only to
+// grow Aether (or the currencies that grow Aether).
+export const RESONATORS = [
+  { id: "crystal",  name: "Resonance Crystal", baseCost: 1e3,   res: 0.2 },
+  { id: "lens",     name: "Harmonic Lens",     baseCost: 1.2e4, res: 2 },
+  { id: "chamber",  name: "Echo Chamber",      baseCost: 1.5e5, res: 16 },
+  { id: "void",     name: "Void Resonator",    baseCost: 1.8e6, res: 120 },
+  { id: "chime",    name: "Aetheric Chime",    baseCost: 2.2e7, res: 950 },
+  { id: "bell",     name: "Singularity Bell",  baseCost: 2.8e8, res: 8000 },
+];
+export const RES_COUNT = RESONATORS.length;
+export const RES_COST_MULT = 1.15; // same stagnation profile as generators
+
+// Harmony Upgrades: permanent multipliers, bought with Resonance.
+// Cost grows 10x/level; every effect grows strictly slower (<=1.25x) so the
+// currency always stagnates against its cost.
+export const RES_UPGRADES = [
+  { id: "aether",    name: "Aether Harmony",    baseCost: 100,   power: 1.15, desc: "All aether production x1.15 per level." },
+  { id: "flux",      name: "Flux Harmony",      baseCost: 500,   power: 1.2,  desc: "All flux production x1.2 per level." },
+  { id: "condense",  name: "Condense Harmony",  baseCost: 1000,  power: 1.15, desc: "Condense gain x1.15 per level." },
+  { id: "resonator", name: "Resonator Harmony", baseCost: 100,   power: 1.25, desc: "Resonance production x1.25 per level." },
+  { id: "stardust",  name: "Ascension Harmony", baseCost: 2000,  power: 1.2,  desc: "Stardust gain x1.2 per level." },
+  { id: "cores",     name: "Singularity Harmony",baseCost: 5000, power: 1.2,  desc: "Cores gain x1.2 per level." },
+];
+export const RES_UPG_COST_MULT = 10;
+
+// Transcendence (third, deepest reset layer).
+// Requirements scale 1e8x per level and the gain is derived from the
+// requirement threshold (not the overshoot), so this layer cannot hyperinflate
+// or be swept. p*q = (1/4)*4 = 1 keeps per-reset multiplier growth matched to
+// requirement growth, exactly like the lower layers, giving stable infinite
+// scaling.
+export const TRANSCEND_REQ_BASE = 1e60;
+export const TRANSCEND_REQ_MULT = 1e8;
+export const TRANSCEND_GAIN_EXP = 1 / 4;
+export const TRANSCEND_MULT_EXP = 4;     // global aether mult = (1 + echoes)^4
+export const TRANSCEND_MIN_CORES = 1;    // must have collapsed at least one Singularity
+
+// Save. The storage key intentionally keeps its original name so existing
+// players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const AUTOSAVE_SECONDS = 10;
