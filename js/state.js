@@ -2,6 +2,12 @@
  * Persistence. Saves are validated field-by-field on load so a corrupted or
  * hand-edited localStorage entry can never inject NaN, negative counts or
  * absurd values into a running game.
+ *
+ * Versioning: v2 adds Resonance (resonators, Harmony Upgrades, Echoes and the
+ * Transcendence layer counter). v1 saves are migrated forward in place: all
+ * pre-existing progress is kept and the new permanent-currency fields start
+ * at zero, which is the correct initial value for a fresh run of the new
+ * mechanics.
  */
 
 import { Decimal, D } from "./decimal.js";
@@ -25,11 +31,32 @@ function safeInt(v, max = 1e9) {
   return Math.min(Math.floor(n), max);
 }
 
+function safeArr(v, len, max = 1e9) {
+  const a = Array.isArray(v) ? v : [];
+  const out = new Array(len);
+  for (let i = 0; i < len; i++) out[i] = safeInt(a[i], max);
+  return out;
+}
+
+/** v1 -> v2: carry every existing field forward; new fields default to zero. */
+function migrateV1(o) {
+  return {
+    ...o,
+    v: 2,
+    resonance: "0",
+    echoes: "0",
+    resGens: new Array(C.RES_COUNT).fill(0),
+    resUpg: new Array(C.RES_UPGRADES.length).fill(0),
+    trans: 0,
+  };
+}
+
 export function serialize(state) {
   return JSON.stringify({
     v: C.SAVE_VERSION,
     aether: state.aether.toJSON(),
     flux: state.flux.toJSON(),
+    resonance: state.resonance.toJSON(),
     runAether: state.runAether.toJSON(),
     lifeAether: state.lifeAether.toJSON(),
     gens: state.gens.slice(),
@@ -37,8 +64,12 @@ export function serialize(state) {
     amp: state.amp,
     stardust: state.stardust.toJSON(),
     cores: state.cores.toJSON(),
+    echoes: state.echoes.toJSON(),
     asc: state.asc,
     sing: state.sing,
+    trans: state.trans,
+    resGens: state.resGens.slice(),
+    resUpg: state.resUpg.slice(),
     surgeEnd: state.surgeEnd,
     surgeReadyAt: state.surgeReadyAt,
     last: state.last,
@@ -57,25 +88,30 @@ export function deserialize(raw) {
     return null;
   }
   if (!o || typeof o !== "object") return null;
+
+  // Migrate older payloads forward one version at a time.
+  if (o.v === 1) o = migrateV1(o);
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());
   s.aether = safeDec(o.aether);
   s.flux = safeDec(o.flux);
+  s.resonance = safeDec(o.resonance);
   s.runAether = safeDec(o.runAether);
   s.lifeAether = safeDec(o.lifeAether);
   s.stardust = safeDec(o.stardust);
   s.cores = safeDec(o.cores);
+  s.echoes = safeDec(o.echoes);
 
-  const gens = Array.isArray(o.gens) ? o.gens : [];
-  const upg = Array.isArray(o.upg) ? o.upg : [];
-  for (let i = 0; i < C.GEN_COUNT; i++) {
-    s.gens[i] = safeInt(gens[i]);
-    s.upg[i] = safeInt(upg[i]);
-  }
+  s.gens = safeArr(o.gens, C.GEN_COUNT, 1e12);
+  s.upg = safeArr(o.upg, C.GEN_COUNT, 1e9);
+  s.resGens = safeArr(o.resGens, C.RES_COUNT, 1e12);
+  s.resUpg = safeArr(o.resUpg, C.RES_UPGRADES.length, 1e9);
+
   s.amp = safeInt(o.amp);
   s.asc = safeInt(o.asc);
   s.sing = safeInt(o.sing);
+  s.trans = safeInt(o.trans);
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);
   s.started = safeInt(o.started, Number.MAX_SAFE_INTEGER) || s.started;

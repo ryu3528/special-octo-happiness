@@ -37,6 +37,18 @@ const ui = new UI(state, {
     const r = E.condense(state);
     if (!r.ok) ui.toast("Not enough flux");
   },
+  "buy-res-gen": (d) => {
+    const r = E.buyResGen(state, Number(d.i), 1);
+    if (!r.ok) ui.toast("Not enough aether");
+  },
+  "buy-res-gen-max": (d) => {
+    const r = E.buyResGenMax(state, Number(d.i));
+    if (!r.ok) ui.toast("Not enough aether");
+  },
+  "buy-res-upg": (d) => {
+    const r = E.buyResUpg(state, Number(d.i));
+    if (!r.ok) ui.toast("Not enough resonance");
+  },
   ascend: () => {
     const r = E.ascend(state);
     if (r.ok) ui.toast(`Ascended: +${fmt(r.gain)} Stardust`);
@@ -45,6 +57,11 @@ const ui = new UI(state, {
   singularity: () => {
     const r = E.singularity(state);
     if (r.ok) ui.toast(`Collapsed: +${fmt(r.gain)} Cores`);
+    else ui.toast("Requirement not met");
+  },
+  transcend: () => {
+    const r = E.transcend(state);
+    if (r.ok) ui.toast(`Transcended: +${fmt(r.gain)} Echoes`);
     else ui.toast("Requirement not met");
   },
   surge: () => E.surge(state),
@@ -71,7 +88,7 @@ ui.renderView();
 
 if (offline && offline.seconds > 5) {
   ui.toast(
-    `Away ${Math.floor(offline.seconds)}s: +${fmt(offline.aether)} aether, +${fmt(offline.flux)} flux`
+    `Away ${Math.floor(offline.seconds)}s: +${fmt(offline.aether)} aether, +${fmt(offline.flux)} flux, +${fmt(offline.resonance ?? 0)} resonance`
   );
 }
 

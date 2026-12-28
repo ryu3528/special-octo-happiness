@@ -323,10 +323,6 @@ export class Decimal {
     return eD.add(Math.log10(Math.abs(this.m)));
   }
 
-  log2() {
-    return this.log10().div(Math.log10(2));
-  }
-
   static pow10(x) {
     x = Decimal.from(x);
     if (x.m === 0) return Decimal.ONE;
@@ -393,8 +389,6 @@ export class Decimal {
 
 Decimal.ZERO = new Decimal(0, 0);
 Decimal.ONE = new Decimal(1, 0);
-Decimal.TEN = new Decimal(10, 0);
-Decimal.HUNDRED = new Decimal(100, 0);
 Decimal.MAX = new Decimal(9.999, 1e15);
 Decimal.NEG_MAX = new Decimal(-9.999, 1e15);
 

@@ -15,12 +15,15 @@ const TABS = [
   { id: "upgs", label: "Upgrades" },
   { id: "amps", label: "Amplifiers" },
   { id: "flux", label: "Flux" },
+  { id: "res", label: "Resonance" },
   { id: "asc", label: "Ascension" },
   { id: "stats", label: "Stats" },
 ];
 
 const EXPANSIONS = [
-  { name: "Expansion 1", tag: "Core Loop", desc: "Generators, upgrades, amplifiers, flux and two reset layers." },
+  { name: "Core", tag: "Generators", desc: "Generators, upgrades, amplifiers, flux and two reset layers." },
+  { name: "Resonance", tag: "Permanent", desc: "Aether-bought resonators; resonance and Harmony Upgrades persist through every reset." },
+  { name: "Transcendence", tag: "Deepest reset", desc: "Wipes everything below it. Grants Echoes, multiplying all aether production." },
 ];
 
 export class UI {
@@ -40,6 +43,9 @@ export class UI {
       fluxPS: document.getElementById("fluxPS"),
       stardust: document.getElementById("stardust"),
       cores: document.getElementById("cores"),
+      resonance: document.getElementById("resonance"),
+      resonancePS: document.getElementById("resonancePS"),
+      echoes: document.getElementById("echoes"),
       tabs: document.getElementById("tabs"),
       expansions: document.getElementById("expansions"),
       view: document.getElementById("view"),
@@ -70,6 +76,23 @@ export class UI {
       this.actions.surge();
       this.renderView();
     });
+    // Never rebuild the panel while a press is in flight: rebuilding #view
+    // replaces the buttons under the user's finger and silently drops
+    // activations (a real UI-side race in the render loop).
+    this._pointerDown = false;
+    document.addEventListener("pointerdown", () => {
+      this._pointerDown = true;
+      clearTimeout(this._pointerRelease);
+      this._pointerRelease = setTimeout(() => (this._pointerDown = false), 1000);
+    });
+    window.addEventListener("pointerup", () => {
+      this._pointerDown = false;
+      clearTimeout(this._pointerRelease);
+    });
+    window.addEventListener("pointercancel", () => {
+      this._pointerDown = false;
+      clearTimeout(this._pointerRelease);
+    });
   }
 
   _syncTabs() {
@@ -94,6 +117,9 @@ export class UI {
     this.el.fluxPS.textContent = `+${fmt(E.fluxPS(s))}/s`;
     this.el.stardust.textContent = fmt(s.stardust);
     this.el.cores.textContent = fmt(s.cores);
+    this.el.resonance.textContent = fmt(s.resonance);
+    this.el.resonancePS.textContent = `+${fmt(E.resonancePS(s))}/s`;
+    this.el.echoes.textContent = fmt(s.echoes);
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -107,6 +133,7 @@ export class UI {
   }
 
   renderView() {
+    if (this._pointerDown) return; // defer while a press is in flight
     const s = this.state;
     const now = Date.now();
     let html = "";
@@ -114,6 +141,7 @@ export class UI {
     else if (this.tab === "upgs") html = this._upgs(now);
     else if (this.tab === "amps") html = this._amps(now);
     else if (this.tab === "flux") html = this._flux(now);
+    else if (this.tab === "res") html = this._res(now);
     else if (this.tab === "asc") html = this._asc(now);
     else html = this._stats(now);
     this.el.view.innerHTML = html;
@@ -127,13 +155,13 @@ export class UI {
       const g = C.GENERATORS[i];
       const cost = E.genUnitCost(s, i);
       const afford = s.aether.gte(cost);
-      const out = g.aether * s.gens[i] * Math.pow(C.UPG_POWER, s.upg[i]);
-      const fluxOut = g.flux * s.gens[i];
+      const out = D(g.aether).mul(s.gens[i]).mul(D(C.UPG_POWER).pow(s.upg[i]));
+      const fluxOut = D(g.flux).mul(s.gens[i]);
       h += `<div class="row ${afford ? "" : "dim"}">
         <div class="row-main">
           <div class="row-title">${g.name} <span class="count">x${fmtInt(s.gens[i])}</span></div>
           <div class="row-desc">${g.desc}</div>
-          <div class="row-sub">+${fmt(out)} aether/s${fluxOut ? ` · +${fmt(fluxOut)} flux/s` : ""}</div>
+          <div class="row-sub">+${fmt(out)} aether/s${g.flux ? ` · +${fmt(fluxOut)} flux/s` : ""}</div>
         </div>
         <div class="row-actions">
           <button data-action="buy-gen" data-i="${i}" ${afford ? "" : "disabled"}>Buy ${fmt(cost)}</button>
@@ -146,7 +174,7 @@ export class UI {
 
   _upgs(now) {
     const s = this.state;
-    let h = `<h2>Upgrades</h2><p class="hint">Each upgrade triples one generator's output. Costs grow 8x per level, so they always outrun production and force a reset eventually.</p>`;
+    let h = `<h2>Upgrades</h2><p class="hint">Each upgrade triples one generator's output. Costs grow 10x per level, so they always outrun production and force a reset eventually.</p>`;
     for (let i = 0; i < C.GEN_COUNT; i++) {
       const g = C.GENERATORS[i];
       const cost = E.upgCost(s, i);
@@ -154,8 +182,8 @@ export class UI {
       const owned = s.upg[i];
       h += `<div class="row ${afford ? "" : "dim"}">
         <div class="row-main">
-          <div class="row-title">${g.name} Upgrade <span class="count">Lv ${owned}</span></div>
-          <div class="row-desc">Triples ${g.name} output. Next: x${C.UPG_POWER} (total x${Math.pow(C.UPG_POWER, owned + 1)}).</div>
+          <div class="row-title">${g.name} Upgrade <span class="count">Lv ${fmtInt(owned)}</span></div>
+          <div class="row-desc">Triples ${g.name} output. Next: x${C.UPG_POWER} (total x${fmt(D(C.UPG_POWER).pow(owned + 1))}).</div>
         </div>
         <div class="row-actions">
           <button data-action="buy-upg" data-i="${i}" ${afford ? "" : "disabled"}>Buy ${fmt(cost)}</button>
@@ -173,8 +201,8 @@ export class UI {
       <p class="hint">Amplifiers spend aether and flux to double all aether production. Flux only matters because it feeds this.</p>
       <div class="row ${afford ? "" : "dim"}">
         <div class="row-main">
-          <div class="row-title">Global Amplifier <span class="count">Lv ${s.amp}</span></div>
-          <div class="row-desc">Doubles all aether production. Total multiplier x${fmt(Math.pow(C.AMP_POWER, s.amp))}.</div>
+          <div class="row-title">Global Amplifier <span class="count">Lv ${fmtInt(s.amp)}</span></div>
+          <div class="row-desc">Doubles all aether production. Total multiplier x${fmt(D(C.AMP_POWER).pow(s.amp))}.</div>
           <div class="row-sub">Cost: ${fmt(cost.aether)} aether + ${fmt(cost.flux)} flux</div>
         </div>
         <div class="row-actions">
@@ -207,6 +235,53 @@ export class UI {
       </div>`;
   }
 
+  _res(now) {
+    const s = this.state;
+    let h = `<h2>Resonance</h2>
+      <p class="hint">Resonators are bought with aether and wiped with the run, but the resonance they generate is <strong>permanent</strong> and is never lost to resets. Spend it on Harmony Upgrades — every one of them multiplies aether production or a currency that feeds it.</p>
+      <div class="row">
+        <div class="row-main">
+          <div class="row-title">Stored resonance</div>
+          <div class="row-sub">${fmt(s.resonance)} (+${fmt(E.resonancePS(s))}/s)</div>
+        </div>
+      </div>`;
+    for (let i = 0; i < C.RES_COUNT; i++) {
+      const r = C.RESONATORS[i];
+      const cost = E.resUnitCost(s, i);
+      const afford = s.aether.gte(cost);
+      const out = D(r.res).mul(s.resGens[i]);
+      h += `<div class="row ${afford ? "" : "dim"}">
+        <div class="row-main">
+          <div class="row-title">${r.name} <span class="count">x${fmtInt(s.resGens[i])}</span></div>
+          <div class="row-desc">Resonator. Cost scales ${C.RES_COST_MULT}x per unit, so resonance production stagnates — reset to push further.</div>
+          <div class="row-sub">+${fmt(out)} resonance/s</div>
+        </div>
+        <div class="row-actions">
+          <button data-action="buy-res-gen" data-i="${i}" ${afford ? "" : "disabled"}>Buy ${fmt(cost)}</button>
+          <button data-action="buy-res-gen-max" data-i="${i}" ${afford ? "" : "disabled"}>Max</button>
+        </div>
+      </div>`;
+    }
+    h += `<h2>Harmony Upgrades</h2>
+      <p class="hint">Permanent multipliers bought with resonance. Costs grow ${C.RES_UPG_COST_MULT}x per level, so they always outrun the effect — budget resonance wisely.</p>`;
+    for (let i = 0; i < C.RES_UPGRADES.length; i++) {
+      const u = C.RES_UPGRADES[i];
+      const cost = E.resUpgCost(s, i);
+      const afford = s.resonance.gte(cost);
+      const owned = s.resUpg[i];
+      h += `<div class="row ${afford ? "" : "dim"}">
+        <div class="row-main">
+          <div class="row-title">${u.name} <span class="count">Lv ${fmtInt(owned)}</span></div>
+          <div class="row-desc">${u.desc} Total x${fmt(D(u.power).pow(owned))}.</div>
+        </div>
+        <div class="row-actions">
+          <button data-action="buy-res-upg" data-i="${i}" ${afford ? "" : "disabled"}>Buy ${fmt(cost)}</button>
+        </div>
+      </div>`;
+    }
+    return h;
+  }
+
   _asc(now) {
     const s = this.state;
     const req = E.ascensionReq(s);
@@ -215,6 +290,9 @@ export class UI {
     const sreq = E.singularityReq(s);
     const sgain = E.singularityGain(s);
     const scan = E.canSingularity(s);
+    const treq = E.transcendenceReq(s);
+    const tgain = E.transcendenceGain(s);
+    const tcan = E.canTranscend(s);
     return `<h2>Ascension</h2>
       <p class="hint">Ascension resets this run (aether, flux, generators, upgrades, amplifiers) and grants Stardust. Stardust permanently multiplies all aether production. Requirements scale 8x each time, so resets are never swept.</p>
       <div class="row ${can ? "" : "dim"}">
@@ -237,6 +315,18 @@ export class UI {
         <div class="row-actions">
           <button data-action="singularity" ${scan ? "" : "disabled"}>Collapse</button>
         </div>
+      </div>
+      <h2>Transcendence</h2>
+      <p class="hint">The deepest reset. It wipes the run, Stardust (and Ascension), Cores (and Singularity). Resonance and Harmony Upgrades are kept. Requires ${C.TRANSCEND_MIN_CORES} Cores and ${fmt(treq)} aether earned this run.</p>
+      <div class="row ${tcan ? "" : "dim"}">
+        <div class="row-main">
+          <div class="row-title">Transcend <span class="count">x${fmtInt(s.trans)}</span></div>
+          <div class="row-desc">Need ${fmt(treq)} aether earned this run. You have ${fmt(s.runAether)}.</div>
+          <div class="row-sub">Gain: ${fmt(tgain)} Echoes · current bonus x${fmt(D(1).add(s.echoes).pow(C.TRANSCEND_MULT_EXP))}</div>
+        </div>
+        <div class="row-actions">
+          <button data-action="transcend" ${tcan ? "" : "disabled"}>Transcend</button>
+        </div>
       </div>`;
   }
 
@@ -247,7 +337,8 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Aether this run</div><div class="row-sub">${fmt(s.runAether)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Play time</div><div class="row-sub">${fmtTime(s.playSeconds)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Harvests</div><div class="row-sub">${fmtInt(s.clicks)}</div></div></div>
-      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Echoes</div><div class="row-sub">${fmt(s.echoes)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Global multiplier</div><div class="row-sub">x${fmt(E.globalMult(s, now))}</div></div></div>
       <div class="row"><div class="row-actions">
         <button data-action="hard-reset">Hard reset</button>
