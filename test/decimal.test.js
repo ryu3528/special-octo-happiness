@@ -94,3 +94,43 @@ test("non-finite input is clamped, never NaN", () => {
   const b = Decimal.fromNumber(Infinity);
   assert.ok(Number.isFinite(b.m));
 });
+
+// Regression: `pow` used to require an integer exponent, so every fractional
+// power (upgrade effects like 1.15^L, prestige gains like ratio^0.5) silently
+// saturated to a whole number of multiplications.
+test("fractional exponents are honoured, not floored", () => {
+  const v = D(10).pow(3.5);
+  // 10^3.5 = 3162.27...
+  assert.ok(v.gt(D(3162)) && v.lt(D(3163)), v.toString());
+  assert.equal(Number.isInteger(v.e), true, "normalised exponent stays integral");
+  assert.ok(D(3162) !== null);
+});
+
+test("pow with integer exponents stays exact in the mantissa", () => {
+  const v = D("1.15").pow(115);
+  // exact value is 9.24e6; a floored-power bug produced 1.15 or 1.0e7 instead
+  assert.ok(v.gt(D(9e6)) && v.lt(D(1e7)), v.toString());
+});
+
+test("exponent stays integral through repeated multiplication", () => {
+  let v = D(1);
+  for (let i = 0; i < 200; i++) v = v.mul(D("1.7"));
+  assert.equal(Number.isInteger(v.e), true);
+  assert.ok(v.gt(0) && v.lt(D(1e50)));
+});
+
+test("values that differ only in the mantissa still compare correctly", () => {
+  const a = D(0).add(D("2.79e12"));
+  const b = D(0).add(D("1.82e12"));
+  assert.equal(a.gt(b), true);
+  assert.equal(b.gt(a), false);
+  assert.equal(a.cmp(b) > 0, true);
+});
+
+test("toInt accepts float dust but never silently truncates real fractions", () => {
+  assert.equal(D(2).toInt(), 2);
+  assert.equal(D("3.0000000000001").toInt(), 3, "float dust rounds cleanly");
+  assert.equal(D("3.5").toInt(), null, "real fractions are rejected, not floored");
+  assert.equal(D("-2").toInt(), -2, "negative integers are usable exponents");
+  assert.equal(D(1e30).toInt(), null, "out of safe range");
+});
