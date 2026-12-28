@@ -1,0 +1,402 @@
+/**
+ * Decimal - a compact, break-the-infinity style arbitrary-scale number.
+ *
+ * Representation: value = m * 10^e
+ *   - m is a JS number with |m| in [1, 10) (or exactly 0)
+ *   - e is either a JS number or another Decimal (for exponents beyond 1e308),
+ *     which lets the game reach googology-scale values such as 1e1.5e6.
+ *
+ * All operations are pure: they never mutate the receiver.
+ */
+
+const MAX_SIG = 15; // significant digits kept when aligning exponents
+
+export class Decimal {
+  /**
+   * @param {number} m mantissa
+   * @param {number|Decimal} [e=0] exponent
+   */
+  constructor(m, e = 0) {
+    if (e instanceof Decimal) {
+      this.m = m;
+      this.e = e;
+      this._normalizeBig();
+    } else {
+      this.m = m;
+      this.e = e;
+      this._normalize();
+    }
+    Object.freeze(this);
+  }
+
+  _normalize() {
+    if (!Number.isFinite(this.m) || !Number.isFinite(this.e)) {
+      // Non-finite input is clamped to a sentinel so the game can never
+      // persist NaN/Infinity into a save file.
+      if (Number.isNaN(this.m) || Number.isNaN(this.e)) {
+        this.m = 0;
+        this.e = 0;
+      } else {
+        this.m = 1;
+        this.e = 1e15;
+      }
+      return;
+    }
+    if (this.m === 0) {
+      this.e = 0;
+      return;
+    }
+    let guard = 0;
+    while (Math.abs(this.m) >= 10 && guard++ < 400) {
+      this.m /= 10;
+      this.e += 1;
+    }
+    guard = 0;
+    while (Math.abs(this.m) < 1 && guard++ < 400) {
+      this.m *= 10;
+      this.e -= 1;
+    }
+  }
+
+  _normalizeBig() {
+    if (this.m === 0) {
+      this.e = 0;
+      return;
+    }
+    if (Math.abs(this.m) >= 10 || Math.abs(this.m) < 1) {
+      this.e = this.e.add(Math.log10(Math.abs(this.m)));
+      this.m = Math.sign(this.m);
+    }
+  }
+
+  // ---- constructors -------------------------------------------------------
+
+  static from(v) {
+    if (v instanceof Decimal) return v;
+    if (typeof v === "number") return Decimal.fromNumber(v);
+    if (typeof v === "string") return Decimal.fromString(v);
+    if (v && typeof v === "object") return Decimal.fromJSON(v);
+    throw new TypeError(`Cannot convert ${String(v)} to Decimal`);
+  }
+
+  static fromNumber(n) {
+    if (!Number.isFinite(n)) {
+      if (Number.isNaN(n)) return Decimal.ZERO;
+      return n > 0 ? Decimal.MAX : Decimal.NEG_MAX;
+    }
+    return new Decimal(n, 0);
+  }
+
+  static fromString(s) {
+    s = String(s).trim();
+    if (s === "") return Decimal.ZERO;
+    const m = /^(-?)(\d*\.?\d+)(?:e([+-]?\d+(?:\.\d+)?))?$/i.exec(s);
+    if (!m) throw new Error(`Invalid Decimal string: ${s}`);
+    const sign = m[1] === "-" ? -1 : 1;
+    const mant = parseFloat(m[2]);
+    const exp = m[3] === undefined ? 0 : parseFloat(m[3]);
+    return new Decimal(sign * mant, exp);
+  }
+
+  static fromJSON(o) {
+    if (!o || typeof o !== "object") return Decimal.ZERO;
+    const m = Number(o.m);
+    if (!Number.isFinite(m)) return Decimal.ZERO;
+    let e;
+    if (typeof o.e === "number" && Number.isFinite(o.e)) e = o.e;
+    else if (o.e && typeof o.e === "object") e = Decimal.fromJSON(o.e);
+    else e = 0;
+    return new Decimal(m, e);
+  }
+
+  toJSON() {
+    return {
+      m: this.m,
+      e: this.e instanceof Decimal ? this.e.toJSON() : this.e,
+    };
+  }
+
+  // ---- basics -------------------------------------------------------------
+
+  get sign() {
+    return Math.sign(this.m);
+  }
+
+  isZero() {
+    return this.m === 0;
+  }
+
+  isNegative() {
+    return this.m < 0;
+  }
+
+  neg() {
+    return new Decimal(-this.m, this.e);
+  }
+
+  abs() {
+    return new Decimal(Math.abs(this.m), this.e);
+  }
+
+  /** Compare absolute values. Returns -1, 0 or 1. */
+  cmpAbs(b) {
+    const a = this.abs();
+    b = b.abs();
+    const ec = Decimal._cmpExp(a.e, b.e);
+    if (ec !== 0) return ec;
+    if (a.m === b.m) return 0;
+    return a.m < b.m ? -1 : 1;
+  }
+
+  /** Full signed comparison. */
+  cmp(b) {
+    b = Decimal.from(b);
+    if (this.m === 0 && b.m === 0) return 0;
+    if (this.m === 0) return b.m > 0 ? -1 : 1;
+    if (b.m === 0) return this.m > 0 ? 1 : -1;
+    const s1 = Math.sign(this.m);
+    const s2 = Math.sign(b.m);
+    if (s1 !== s2) return s1 < s2 ? -1 : 1;
+    const c = this.cmpAbs(b);
+    return s1 > 0 ? c : -c;
+  }
+
+  eq(b) { return this.cmp(b) === 0; }
+  ne(b) { return this.cmp(b) !== 0; }
+  lt(b) { return this.cmp(b) < 0; }
+  lte(b) { return this.cmp(b) <= 0; }
+  gt(b) { return this.cmp(b) > 0; }
+  gte(b) { return this.cmp(b) >= 0; }
+
+  static _cmpExp(a, b) {
+    if (a instanceof Decimal || b instanceof Decimal) {
+      return Decimal.from(a).cmp(Decimal.from(b));
+    }
+    if (a === b) return 0;
+    return a < b ? -1 : 1;
+  }
+
+  static _addExp(a, b) {
+    if (a instanceof Decimal || b instanceof Decimal) {
+      return Decimal.from(a).add(Decimal.from(b));
+    }
+    return a + b;
+  }
+
+  static _subExp(a, b) {
+    if (a instanceof Decimal || b instanceof Decimal) {
+      return Decimal.from(a).sub(Decimal.from(b));
+    }
+    return a - b;
+  }
+
+  /** this.e - b.e, as a number when small, else a Decimal. */
+  _expDiff(b) {
+    return Decimal._subExp(this.e, b.e);
+  }
+
+  // ---- arithmetic ---------------------------------------------------------
+
+  add(b) {
+    b = Decimal.from(b);
+    if (this.m === 0) return b;
+    if (b.m === 0) return this;
+    if (Math.sign(this.m) === Math.sign(b.m)) {
+      if (this.m < 0) return this.abs().add(b.abs()).neg();
+      return this._addPos(b);
+    }
+    // Opposite signs: subtract the smaller magnitude from the larger.
+    const c = this.cmpAbs(b);
+    if (c === 0) return Decimal.ZERO;
+    if (c > 0) return this._subPos(b.abs());
+    return b._subPos(this.abs()).neg();
+  }
+
+  /** this + b, both strictly positive. */
+  _addPos(b) {
+    let big = this;
+    let small = b;
+    if (big.cmpAbs(small) < 0) [big, small] = [small, big];
+    const diff = big._expDiff(small);
+    if (diff instanceof Decimal) {
+      if (diff.gt(MAX_SIG)) return big;
+      return big._addAligned(small, diff.toNumber());
+    }
+    if (diff > MAX_SIG) return big;
+    return big._addAligned(small, diff);
+  }
+
+  _addAligned(small, d) {
+    const m = this.m + small.m * Math.pow(10, -d);
+    return new Decimal(m, this.e);
+  }
+
+  sub(b) {
+    b = Decimal.from(b);
+    if (b.m === 0) return this;
+    if (this.m === 0) return b.neg();
+    if (Math.sign(this.m) !== Math.sign(b.m)) return this.add(b.neg());
+    if (this.m < 0) {
+      // (-|a|) - (-|b|) = |b| - |a|
+      return b.abs().sub(this.abs());
+    }
+    return this._subPos(b);
+  }
+
+  /** this - b, both non-negative; may return a negative result. */
+  _subPos(b) {
+    const c = this.cmpAbs(b);
+    if (c < 0) return b._subPos(this).neg();
+    if (c === 0) return Decimal.ZERO;
+    const diff = this._expDiff(b);
+    if (diff instanceof Decimal) {
+      if (diff.gt(MAX_SIG)) return this;
+      return this._subAligned(b, diff.toNumber());
+    }
+    if (diff > MAX_SIG) return this;
+    return this._subAligned(b, diff);
+  }
+
+  _subAligned(b, d) {
+    const m = this.m - b.m * Math.pow(10, -d);
+    return new Decimal(m, this.e);
+  }
+
+  mul(b) {
+    b = Decimal.from(b);
+    if (this.m === 0 || b.m === 0) return Decimal.ZERO;
+    return new Decimal(this.m * b.m, Decimal._addExp(this.e, b.e));
+  }
+
+  div(b) {
+    b = Decimal.from(b);
+    if (b.m === 0) throw new Error("Division by zero");
+    if (this.m === 0) return Decimal.ZERO;
+    return new Decimal(this.m / b.m, Decimal._subExp(this.e, b.e));
+  }
+
+  /** Returns the integer value when this is a small whole number, else null. */
+  toInt() {
+    if (this.e instanceof Decimal) return null;
+    if (this.e < 0) return null;
+    const n = this.toNumber();
+    if (!Number.isFinite(n) || Math.abs(n) > 1e6) return null;
+    return Number.isInteger(n) ? n : null;
+  }
+
+  /** this^b, computed as 10^(b * log10(this)) for non-integer exponents. */
+  pow(b) {
+    b = Decimal.from(b);
+    if (b.m === 0) return Decimal.ONE;
+    if (this.m === 0) return Decimal.ZERO;
+    const bi = b.toInt();
+    if (bi !== null) {
+      if (bi >= 0) return this._powInt(bi);
+      return this._powInt(-bi).recip();
+    }
+    if (this.m < 0) throw new Error("Negative base with non-integer exponent");
+    return Decimal.pow10(this.log10().mul(b));
+  }
+
+  _powInt(n) {
+    let result = Decimal.ONE;
+    let base = this;
+    while (n > 0) {
+      if (n & 1) result = result.mul(base);
+      base = base.mul(base);
+      n = Math.floor(n / 2);
+    }
+    return result;
+  }
+
+  recip() {
+    return Decimal.ONE.div(this);
+  }
+
+  sqrt() {
+    return this.pow(0.5);
+  }
+
+  log10() {
+    if (this.m === 0) return Decimal.NEG_MAX;
+    const eD = Decimal.from(this.e);
+    return eD.add(Math.log10(Math.abs(this.m)));
+  }
+
+  log2() {
+    return this.log10().div(Math.log10(2));
+  }
+
+  static pow10(x) {
+    x = Decimal.from(x);
+    if (x.m === 0) return Decimal.ONE;
+    // Keep small exponents as plain numbers so values like 1.0123 stay clean
+    // (and floor()/toInt() keep working) instead of nesting a Decimal exponent.
+    const n = x.toNumber();
+    if (Number.isFinite(n) && Math.abs(n) < 1e15) return new Decimal(1, n);
+    return new Decimal(1, x);
+  }
+
+  static pow(base, exp) {
+    return Decimal.from(base).pow(exp);
+  }
+
+  floor() {
+    let e = this.e;
+    if (e instanceof Decimal) {
+      const n = e.toNumber();
+      if (!Number.isFinite(n)) return this; // astronomically large: already integer-scale
+      e = n;
+    }
+    if (e < 15) return Decimal.fromNumber(Math.floor(this.toNumber()));
+    return this;
+  }
+
+  toNumber() {
+    let e = this.e;
+    if (e instanceof Decimal) {
+      const n = e.toNumber();
+      if (!Number.isFinite(n) || Math.abs(n) > 308) return Infinity;
+      e = n;
+    }
+    if (e > 308) return Infinity;
+    if (e < -324) return 0;
+    return this.m * Math.pow(10, e);
+  }
+
+  // ---- formatting ---------------------------------------------------------
+
+  toString() {
+    if (this.m === 0) return "0";
+    if (this.e instanceof Decimal) {
+      return `${this.m.toFixed(3)}e${this.e.toString()}`;
+    }
+    if (this.e >= -6 && this.e <= 21) {
+      return Decimal._plain(this.toNumber());
+    }
+    return `${this.m.toFixed(3)}e${this.e}`;
+  }
+
+  static _plain(n) {
+    if (!Number.isFinite(n)) return n > 0 ? "Infinity" : "-Infinity";
+    return String(n);
+  }
+
+  static max(...vals) {
+    return vals.reduce((a, b) => (a.gte(b) ? a : b));
+  }
+
+  static min(...vals) {
+    return vals.reduce((a, b) => (a.lte(b) ? a : b));
+  }
+}
+
+Decimal.ZERO = new Decimal(0, 0);
+Decimal.ONE = new Decimal(1, 0);
+Decimal.TEN = new Decimal(10, 0);
+Decimal.HUNDRED = new Decimal(100, 0);
+Decimal.MAX = new Decimal(9.999, 1e15);
+Decimal.NEG_MAX = new Decimal(-9.999, 1e15);
+
+export const D = (v) => Decimal.from(v);
+export default Decimal;

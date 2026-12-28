@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Aetherbound</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">Aetherbound</div>
+    <div class="resources">
+      <div class="res primary">
+        <span class="res-label">Aether</span>
+        <span class="res-value" id="aether">0</span>
+        <span class="res-rate" id="aetherPS">+0/s</span>
+      </div>
+      <div class="res">
+        <span class="res-label">Flux</span>
+        <span class="res-value" id="flux">0</span>
+        <span class="res-rate" id="fluxPS">+0/s</span>
+      </div>
+      <div class="res">
+        <span class="res-label">Stardust</span>
+        <span class="res-value" id="stardust">0</span>
+      </div>
+      <div class="res">
+        <span class="res-label">Cores</span>
+        <span class="res-value" id="cores">0</span>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="harvest" class="harvest">Harvest</button>
+      <button id="surgeBtn" class="surge"><span id="surgeLabel">Surge</span></button>
+    </div>
+  </header>
+
+  <nav id="tabs" class="tabs"></nav>
+  <div id="expansions" class="expansions"></div>
+
+  <main id="view" class="view"></main>
+
+  <div id="toast" class="toast"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
