@@ -7,6 +7,7 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "simulate": "node tools/simulate.mjs",
-    "serve": "node tools/serve.mjs"
+    "serve": "node tools/serve.mjs",
+    "dev": "node tools/serve.mjs"
   }
 }
