@@ -25,12 +25,12 @@ const TABS = [
 
 const EXPANSIONS = [
   { name: "Core", tag: "Generators", desc: "Generators, upgrades, amplifiers, flux and the Ascension reset." },
+  { name: "Horizon", tag: "Deep generators", desc: "Event Horizon and Paradox Engine: the deepest aether generators, reached late in a run." },
   { name: "Resonance", tag: "Permanent", desc: "Aether-bought resonators; Resonance and Harmony Upgrades survive every reset." },
   { name: "Transcendence", tag: "Deep reset", desc: "Wipes the lower layers and grants Echoes, which multiply all aether production." },
   { name: "Convergence", tag: "Deepest reset", desc: "Conduits and Attunements make progress permanent; Convergence turns the whole ladder into Axioms." },
 ];
 
-const CI = C.CONDENSE_FLUX_COST;
 
 export class UI {
   constructor(state, actions) {
@@ -270,7 +270,7 @@ export class UI {
 
   _flux(now) {
     const s = this.state;
-    const cost = D(CI);
+    const cost = E.condenseCost(s);
     const gain = E.condenseGain(s, now);
     const afford = s.flux.gte(cost);
     return `<h2>Flux</h2>
@@ -284,7 +284,7 @@ export class UI {
       <div class="row ${afford ? "" : "dim"}">
         <div class="row-main">
           <div class="row-title">Condense Flux</div>
-          <div class="row-desc">Spend ${fmt(cost)} flux for ${fmt(gain)} aether (${C.CONDENSE_SECONDS}s of production).</div>
+          <div class="row-desc">Spend ${fmt(cost)} flux for ${fmt(gain)} aether (${C.CONDENSE_SECONDS}s of production). Each condense this run costs ${C.CONDENSE_COST_MULT}x more flux than the last; it resets with the run. Condensed ${fmtInt(s.condenses)} this run.</div>
         </div>
         <div class="row-actions">
           <button data-action="condense" ${afford ? "" : "disabled"}>Condense</button>
@@ -465,7 +465,7 @@ export class UI {
         label: "Transcend",
       })}
       <h2>Convergence</h2>
-      <p class="hint">The deepest reset. It wipes the entire Transcendence ladder — run, Stardust, Cores and every Echo — and grants Axioms, which multiply everything permanently. Requirements scale ${fmt(D(C.CONVERGE_REQ_MULT))}x per level. Conduits, Attunements, Relays, Resonance and Harmony Upgrades survive.</p>
+      <p class="hint">The deepest reset. It wipes the entire Transcendence ladder — run, Stardust, Cores and every Echo — and grants Axioms, which multiply everything permanently. Requirements scale 1e${Math.round(Math.log10(C.CONVERGE_REQ_MULT))}x per level. Conduits, Attunements, Relays, Resonance and Harmony Upgrades survive.</p>
       ${this._prestigeRow({
         title: "Converge",
         count: `x${fmtInt(s.conv)}`,

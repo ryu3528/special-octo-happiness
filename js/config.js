@@ -30,6 +30,12 @@ export const GENERATORS = [
   { id: "well",      name: "Singularity Well", baseCost: 2.4e6,    aether: 12000,   flux: 18,  desc: "Taps the pressure of a collapsed star." },
   { id: "tap",       name: "Void Tap",         baseCost: 3.2e7,    aether: 95000,   flux: 110, desc: "Opens a seam into the void and drinks." },
   { id: "engine",    name: "Eternity Engine",  baseCost: 4.5e8,    aether: 800000,  flux: 700, desc: "The last engine; it runs on forever." },
+  // ---- Horizon tier (Expansion 4) -------------------------------------------
+  // Value per aether of each tier (aether/baseCost) sits just below the one
+  // before it. Eternity Engine is preferred for its first two units, then the
+  // Horizon takes over, so the new tiers are bought during normal play.
+  { id: "horizon",   name: "Event Horizon",    baseCost: 6e10,     aether: 8.5e7,   flux: 6000, desc: "A surface where aether falls in and never returns; it is harvested as it crosses." },
+  { id: "paradox",   name: "Paradox Engine",   baseCost: 9e12,     aether: 1e10,    flux: 4.2e4, desc: "Runs a loop that pays out more than it consumes, and keeps paying." },
 ];
 
 export const GEN_COUNT = GENERATORS.length;
@@ -47,7 +53,13 @@ export const AMP_FLUX_MULT = 6;
 export const AMP_POWER = 2;
 
 // Condense flux into an instant lump of aether.
+// Each condense in a run costs CONDENSE_COST_MULT times more flux than the last.
+// Without this, every condense bought a flat 30 s of production for 10 flux, so a
+// stockpile of flux could be converted into an unbounded amount of aether, and
+// the generator cost curves never applied to that income. The count resets with
+// the run, so the cost is logarithmic in the flux spent (the same shape as Conduits).
 export const CONDENSE_FLUX_COST = 10;
+export const CONDENSE_COST_MULT = 1.5;
 export const CONDENSE_SECONDS = 30;
 export const CONDENSE_MIN = 100;
 
@@ -73,6 +85,8 @@ export const SING_MIN_STARDUST = 100;
 
 // Offline progress.
 export const OFFLINE_CAP_SECONDS = 8 * 3600;
+/** Offline time is simulated in steps this long, with automation between them. */
+export const OFFLINE_STEP_SECONDS = 30;
 
 // ---- Resonance (permanent secondary currency) ------------------------------
 // Resonators produce Resonance per second. They are bought with Aether and
@@ -200,5 +214,5 @@ export const CONVERGE_MULT_EXP = 5;
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 5;
 export const AUTOSAVE_SECONDS = 10;

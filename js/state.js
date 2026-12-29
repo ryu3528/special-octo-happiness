@@ -8,6 +8,11 @@
  *  - v3 adds lifetime Echoes (`echoTotal`, which drives the passive Echo
  *    multiplier), the Echo Attunement shop, permanent Conduits, Relays and the
  *    Convergence ladder (`axioms`, `conv`).
+ *  - v5 adds `condenses`, the number of Condenses this run, which escalates the
+ *    flux cost of each further Condense (see CONDENSE_COST_MULT).
+ *  - v4 adds the Horizon generator tier. Per-generator arrays (gens, upg,
+ *    conduits) grow from 8 to 10 entries; `safeArr` pads them with zeros, so
+ *    the migration only has to bump the version.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -56,6 +61,16 @@ function migrateV1(o) {
   };
 }
 
+/** v4 -> v5: no condenses have been made in the current run yet. */
+function migrateV4(o) {
+  return { ...o, v: 5, condenses: 0 };
+}
+
+/** v3 -> v4: new generator tiers start at zero (padded by safeArr). */
+function migrateV3(o) {
+  return { ...o, v: 4 };
+}
+
 /** v2 -> v3: lifetime Echoes start at the player's current Echoes. */
 function migrateV2(o) {
   return {
@@ -95,6 +110,7 @@ export function serialize(state) {
     conduits: state.conduits.slice(),
     attunements: state.attunements.slice(),
     relays: state.relays.slice(),
+    condenses: state.condenses,
     surgeEnd: state.surgeEnd,
     surgeReadyAt: state.surgeReadyAt,
     runSeconds: state.runSeconds,
@@ -118,6 +134,8 @@ export function deserialize(raw) {
   // Migrate older payloads forward one version at a time.
   if (o.v === 1) o = migrateV1(o);
   if (o.v === 2) o = migrateV2(o);
+  if (o.v === 3) o = migrateV3(o);
+  if (o.v === 4) o = migrateV4(o);
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());
@@ -139,6 +157,7 @@ export function deserialize(raw) {
   s.conduits = safeArr(o.conduits, C.GEN_COUNT, 1e12);
   s.attunements = safeArr(o.attunements, C.ATTUNEMENTS.length, 1e9);
   s.relays = safeArr(o.relays, C.RELAYS.length, 1);
+  s.condenses = safeInt(o.condenses, Number.MAX_SAFE_INTEGER);
 
   s.amp = safeInt(o.amp);
   s.asc = safeInt(o.asc);

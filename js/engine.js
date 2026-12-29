@@ -248,6 +248,11 @@ export function clickGain(state, now = Date.now()) {
   return Decimal.max(frac, D(C.CLICK_MIN));
 }
 
+/** Flux price of the next condense in this run. */
+export function condenseCost(state) {
+  return D(C.CONDENSE_FLUX_COST).mul(D(C.CONDENSE_COST_MULT).pow(state.condenses));
+}
+
 export function condenseGain(state, now = Date.now()) {
   const attu = attunementMods(state);
   return Decimal.max(aetherPS(state, now).mul(C.CONDENSE_SECONDS), D(C.CONDENSE_MIN))
@@ -429,6 +434,7 @@ export function createState(now = Date.now()) {
     conduits: new Array(C.GEN_COUNT).fill(0),
     attunements: new Array(C.ATTUNEMENTS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
+    condenses: 0,
     surgeEnd: 0,
     surgeReadyAt: 0,
     runSeconds: 0,
@@ -449,6 +455,7 @@ function resetRun(state) {
   // Resonators are part of the run (bought with aether, wiped with it); the
   // Resonance currency and Harmony Upgrades are permanent.
   state.resGens = new Array(C.RES_COUNT).fill(0);
+  state.condenses = 0;
   state.surgeEnd = 0;
   state.surgeReadyAt = 0;
   state.runSeconds = 0;
@@ -569,9 +576,10 @@ export function buyAmp(state) {
 }
 
 export function condense(state, now = Date.now()) {
-  const cost = D(C.CONDENSE_FLUX_COST);
+  const cost = condenseCost(state);
   if (state.flux.lt(cost)) return { ok: false, reason: "flux" };
   charge(state, "flux", cost);
+  state.condenses += 1;
   const gain = condenseGain(state, now);
   state.aether = state.aether.add(gain);
   state.runAether = state.runAether.add(gain);
@@ -796,7 +804,7 @@ export function runAutomation(state, now = Date.now()) {
   // Condense only surplus flux: keep enough for the next few amplifiers.
   if (owned("condense")) {
     const amp = ampCost(state);
-    const reserve = Decimal.max(amp.flux.mul(2), D(C.CONDENSE_FLUX_COST * 100));
+    const reserve = Decimal.max(amp.flux.mul(2), condenseCost(state).mul(100));
     let guard = 0;
     while (guard++ < 10 && state.flux.gte(reserve) && condense(state, now).ok) actions++;
   }
@@ -825,14 +833,37 @@ export function tick(state, dt, now = Date.now()) {
   return { aether: a, flux: f, resonance: res };
 }
 
-/** Apply offline progress based on the stored timestamp. */
+/**
+ * Apply offline progress based on the stored timestamp.
+ *
+ * Away time is replayed in OFFLINE_STEP_SECONDS chunks with the automation pass
+ * run between them, exactly like live play. Before this, a player with relays
+ * installed earned production while away but no purchases or resets, so
+ * automation silently stopped the moment the tab closed.
+ */
 export function applyOffline(state, now = Date.now()) {
   const dt = Math.min((now - state.last) / 1000, C.OFFLINE_CAP_SECONDS);
   if (!(dt > 0)) {
     state.last = now;
     return { aether: D(0), flux: D(0), resonance: D(0), seconds: 0 };
   }
-  const gained = tick(state, dt, now);
+  const start = now - dt * 1000;
+  let left = dt;
+  let elapsed = 0;
+  let aether = D(0);
+  let flux = D(0);
+  let resonance = D(0);
+  while (left > 0) {
+    const step = Math.min(left, C.OFFLINE_STEP_SECONDS);
+    elapsed += step;
+    const t = start + elapsed * 1000;
+    const gained = tick(state, step, t);
+    aether = aether.add(gained.aether);
+    flux = flux.add(gained.flux);
+    resonance = resonance.add(gained.resonance);
+    runAutomation(state, t);
+    left -= step;
+  }
   state.last = now;
-  return { ...gained, seconds: dt };
+  return { aether, flux, resonance, seconds: dt };
 }
