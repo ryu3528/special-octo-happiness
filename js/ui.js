@@ -27,6 +27,7 @@ const EXPANSIONS = [
   { name: "Resonance", tag: "Permanent growth", desc: "Harmony, Conduits and Attunements turn every secondary currency back into aether." },
   { name: "Convergence", tag: "Axiom cycle", desc: "Convergence grants Axioms; Aether Laws spend Axioms and aether together." },
   { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence." },
+  { name: "Equilibrium", tag: "Nova cycle", desc: "Vows spend banked Essence; Realization restarts every ladder for Novae." },
 ];
 
 
@@ -57,6 +58,8 @@ export class UI {
       axiomSub: byId("axiomSub"),
       essence: byId("essence"),
       essenceSub: byId("essenceSub"),
+      novae: byId("novae"),
+      novaSub: byId("novaSub"),
       tabs: byId("tabs"),
       expansions: byId("expansions"),
       view: byId("view"),
@@ -149,6 +152,8 @@ export class UI {
     this.el.axiomSub.textContent = `total ${fmt(s.axiomTotal)}`;
     this.el.essence.textContent = fmt(s.essence);
     this.el.essenceSub.textContent = `total ${fmt(s.essenceTotal)}`;
+    this.el.novae.textContent = fmt(s.novae);
+    this.el.novaSub.textContent = `total ${fmt(s.novaTotal)}`;
 
     // Progressive disclosure keeps the header clean in the early game.
     this._show("res-flux", true);
@@ -158,6 +163,7 @@ export class UI {
     this._show("res-echoes", s.trans > 0 || s.echoes.gt(0));
     this._show("res-axioms", s.conv > 0 || s.axiomTotal.gt(0));
     this._show("res-essence", s.unbind > 0 || s.essenceTotal.gt(0));
+    this._show("res-novae", s.realize > 0 || s.novaTotal.gt(0));
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -190,6 +196,7 @@ export class UI {
       res: () => this._res(now),
       attune: () => this._attune(now),
       laws: () => this._laws(now),
+      vows: () => this._vows(now),
       relays: () => this._relays(now),
       asc: () => this._asc(now),
       stats: () => this._stats(now),
@@ -227,11 +234,13 @@ export class UI {
       ["conduits", "Conduits"],
       ["attune", "Attunements"],
       ["laws", "Aether Laws"],
+      ["vows", "Vows"],
     ]);
     const section = this.sections.permanent;
     if (section === "conduits") return nav + this._conduits(now);
     if (section === "attune") return nav + this._attune(now);
     if (section === "laws") return nav + this._laws(now);
+    if (section === "vows") return nav + this._vows(now);
     return nav + this._res(now);
   }
 
@@ -451,6 +460,33 @@ export class UI {
     return h;
   }
 
+  _vows(now) {
+    const s = this.state;
+    let h = `<h2>Vows</h2>
+      <p class="hint">Vows are permanent and infinite, bought with banked Essence after the first Unbinding. Lifetime Essence keeps powering your global multiplier, so spending cannot weaken you — the shop is pure upside. Cost grows ${fmt(C.VOW_COST_MULT)}x Essence per level, far faster than every effect, so the shop always stagnates.</p>
+      <div class="row"><div class="row-main">
+        <div class="row-title">Essence record</div>
+        <div class="row-sub">${fmt(s.essence)} banked · ${fmt(s.essenceTotal)} lifetime → aether x${fmt(D(1).add(s.essenceTotal).pow(C.UNBIND_MULT_EXP))}</div>
+      </div></div>`;
+    for (let i = 0; i < C.VOWS.length; i++) {
+      const v = C.VOWS[i];
+      const cost = E.vowCost(s, i);
+      const afford = s.essence.gte(cost);
+      const level = s.vows[i];
+      h += `<div class="row ${afford ? "" : "dim"}">
+        <div class="row-main">
+          <div class="row-title">${v.name} <span class="count">Lv ${fmtInt(level)}</span></div>
+          <div class="row-desc">${v.desc} Total x${fmt(D(v.power).pow(level))}.</div>
+          <div class="row-sub">Cost: ${fmt(cost)} Essence</div>
+        </div>
+        <div class="row-actions">
+          <button data-action="buy-vow" data-i="${i}" ${afford ? "" : "disabled"}>Swear</button>
+        </div>
+      </div>`;
+    }
+    return h;
+  }
+
   _relays(now) {
     const s = this.state;
     let h = `<h2>Relays</h2>
@@ -459,6 +495,7 @@ export class UI {
       { title: "Resonance Relays", cur: "resonance", note: "Bought with permanent Resonance." },
       { title: "Echo Relays", cur: "echoes", note: "Bought with banked Echoes (spending them never lowers your multiplier)." },
       { title: "Essence Relays", cur: "essence", note: "Bought with banked Essence after the first Unbinding; lifetime Essence keeps its multiplier." },
+      { title: "Nova Relays", cur: "novae", note: "Bought with banked Novae after the first Realization; the Nova total keeps its multiplier forever." },
     ];
     for (const grp of groups) {
       h += `<h2>${grp.title}</h2><p class="hint">${grp.note}</p>`;
@@ -518,6 +555,9 @@ export class UI {
     const ureq = E.unbindingReq(s);
     const ugain = E.unbindingGain(s);
     const ucan = E.canUnbind(s);
+    const rreq = E.realizationReq(s);
+    const rgain = E.realizationGain(s);
+    const rcan = E.canRealize(s);
 
     return `<h2>Ascension</h2>
       <p class="hint">Ascension resets this run (aether, flux, generators, upgrades, amplifiers) and grants Stardust. Stardust permanently multiplies all aether production. Requirements scale ${C.ASC_REQ_MULT}x each time, so resets are never swept.</p>
@@ -573,6 +613,17 @@ export class UI {
         can: ucan,
         action: "unbind",
         label: "Unbind",
+      })}
+      <h2>Realization</h2>
+      <p class="hint">The deepest reset. It restarts every lower ladder — including banked and lifetime Essence — and grants permanent Novae, which multiply aether forever. Vows, Aether Laws, Conduits, Attunements, Relays, Resonance and Harmony survive. The requirement jumps 1e${Math.round(Math.log10(C.REALIZE_REQ_MULT))}x each time and rewards are based on that threshold, never overshoot.</p>
+      ${this._prestigeRow({
+        title: "Realize",
+        count: `x${fmtInt(s.realize)}`,
+        desc: `Need ${fmt(rreq)} lifetime Essence. You have ${fmt(s.essenceTotal)}.`,
+        sub: `Gain: ${fmt(rgain)} Novae · total ${fmt(s.novaTotal)} → aether x${fmt(D(1).add(s.novaTotal).pow(C.REALIZE_MULT_EXP))}`,
+        can: rcan,
+        action: "realize",
+        label: "Realize",
       })}`;
   }
 
@@ -584,13 +635,15 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Aether this run</div><div class="row-sub">${fmt(s.runAether)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Play time</div><div class="row-sub">${fmtTime(s.playSeconds)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Harvests</div><div class="row-sub">${fmtInt(s.clicks)}</div></div></div>
-      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences / Convergences / Unbindings</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)} / ${fmtInt(s.conv)} / ${fmtInt(s.unbind)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences / Convergences / Unbindings / Realizations</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)} / ${fmtInt(s.conv)} / ${fmtInt(s.unbind)} / ${fmtInt(s.realize)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Echoes (banked / lifetime)</div><div class="row-sub">${fmt(s.echoes)} / ${fmt(s.echoTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Axioms (banked / cycle total)</div><div class="row-sub">${fmt(s.axioms)} / ${fmt(s.axiomTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Essence (banked / lifetime)</div><div class="row-sub">${fmt(s.essence)} / ${fmt(s.essenceTotal)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Novae (banked / lifetime)</div><div class="row-sub">${fmt(s.novae)} / ${fmt(s.novaTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Conduit levels</div><div class="row-sub">${fmtInt(s.conduits.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Attunement levels</div><div class="row-sub">${fmtInt(s.attunements.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Aether Law levels</div><div class="row-sub">${fmtInt(s.laws.reduce((a, b) => a + b, 0))}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Vow levels</div><div class="row-sub">${fmtInt(s.vows.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Relays active</div><div class="row-sub">${relayCount} / ${C.RELAYS.length}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Global multiplier</div><div class="row-sub">x${fmt(E.globalMult(s, now))}</div></div></div>
       <div class="row"><div class="row-actions">

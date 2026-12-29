@@ -1,6 +1,6 @@
 # Aetherbound
 
-A small, self-contained incremental game about growing one primary number — **Aether** — as far as mathematics will let it. There is no build step, dependency, puzzle, or mini-game: only production, purchases, permanent multipliers, automation, and five reset layers.
+A small, self-contained incremental game about growing one primary number — **Aether** — as far as mathematics will let it. There is no build step, dependency, puzzle, or mini-game: only production, purchases, permanent multipliers, automation, and six reset layers.
 
 ## Play
 
@@ -15,7 +15,7 @@ The game saves to `localStorage` every ten seconds and on `beforeunload`. Return
 The main navigation is deliberately limited to five workspaces:
 
 - **Produce** — Generators, Upgrades, Amplifier, and Flux sections.
-- **Permanent** — Resonance, Conduits, Attunements, and Aether Laws.
+- **Permanent** — Resonance, Conduits, Attunements, Aether Laws, and Vows.
 - **Automation** — every Relay in one place.
 - **Resets** — the complete reset ladder, shallowest to deepest.
 - **Records** — statistics, save, and hard reset.
@@ -28,7 +28,7 @@ Produce and Permanent use a second scrollable section bar instead of adding more
 
 **Aether remains central.**
 
-- Ten **Generators** produce Aether and Flux. Their unit costs grow ×1.15 against linear unit output.
+- Twelve **Generators** produce Aether and Flux. Their unit costs grow ×1.15 against linear unit output.
 - **Upgrades** triple a tier for a price that grows ×10.
 - **Amplifiers** spend both Aether and Flux to double all Aether.
 - **Condense** converts Flux directly into 30 seconds of Aether production. Its Flux price grows ×1.5 after every use in a run, so stockpiles buy only logarithmically many conversions.
@@ -36,16 +36,17 @@ Produce and Permanent use a second scrollable section bar instead of adding more
 - **Conduits** are permanent, per-generator multipliers bought with Aether.
 - **Aether Laws** spend both Aether and Axioms, explicitly keeping the primary currency in the deepest infinite upgrade system.
 
-Upgrades and Conduits may amplify a generator tier freely through a large early-game allowance. Past that threshold, the excess stack also raises the price of that tier's future units. The surcharge asymptotically cancels the stack advantage for marginal units, so one cheap tier cannot dominate forever; all ten tiers, including Event Horizon and Paradox Engine, enter normal simulated play.
+Upgrades and Conduits may amplify a generator tier freely through a large early-game allowance. Past that threshold, the excess stack also raises the price of that tier's future units. The surcharge asymptotically cancels the stack advantage for marginal units, so one cheap tier cannot dominate forever; all twelve tiers, including Event Horizon, Paradox Engine, the Recursion Spire and the Omega Bloom, enter normal simulated play.
 
 ## Secondary currencies feed Aether
 
 - **Flux** buys Amplifiers and converts directly into Aether.
 - **Resonance** buys permanent Harmony multipliers for Aether and its feeder currencies.
-- **Stardust**, **Cores**, **Echoes**, **Axioms**, and **Essence** all power permanent Aether multipliers.
+- **Stardust**, **Cores**, **Echoes**, **Axioms**, **Essence**, and **Novae** all power permanent Aether multipliers.
 - **Attunements** spend banked Echoes on permanent multipliers. Lifetime Echoes power the passive multiplier, so spending cannot weaken the player.
 - **Aether Laws** spend banked Axioms on Aether, Flux, Resonance, Condense, or reset rewards. Lifetime Axioms in the current Essence cycle power the passive multiplier.
-- **Essence** is the deepest currency. Lifetime Essence powers its multiplier even after banked Essence is spent on its Relay.
+- **Vows** spend banked Essence on permanent multipliers. Lifetime Essence powers its multiplier even after banked Essence is spent.
+- **Novae** are the deepest currency. The lifetime Nova total powers its multiplier forever; banked Novae buy the Realization Relay.
 
 Every secondary-currency sink either multiplies Aether directly or strengthens a production/reset path that returns to Aether.
 
@@ -61,6 +62,19 @@ Every secondary-currency sink either multiplies Aether directly or strengthens a
 
 Every level costs Aether and Axioms. Aether cost grows ×1e30 and Axiom cost grows ×1e4 per level, while no effect grows faster than ×3. Both cost curves independently outpace every payoff, but levels remain available indefinitely at googology scale.
 
+## Infinite Vows
+
+| Vow | Effect per level |
+| --- | --- |
+| Vow of Abundance | ×2 Aether production |
+| Vow of Current | ×1.8 Flux production |
+| Vow of Harmony | ×1.7 Resonance production |
+| Vow of Return | ×1.7 condensed Aether |
+| Vow of Recurrence | ×1.5 all reset rewards |
+| Vow of Equilibrium | ×1.25 Nova gain |
+
+Vows are the Essence shop unlocked by the first Unbinding. Each level costs banked Essence at ×100 the previous level while no effect grows faster than ×2, so the shop always stagnates — and spending never weakens the player, because the lifetime Essence total keeps driving its multiplier.
+
 ## Reset ladder
 
 | Layer | Requires | Grants | Main wipe |
@@ -70,16 +84,17 @@ Every level costs Aether and Axioms. Aether cost grows ×1e30 and Axiom cost gro
 | **Transcendence** | 1e60 run Aether + 1 Core; requirement ×1e8/level | Echoes `(req/1e60)^(1/4)` | run, Stardust, Cores |
 | **Convergence** | 1e100 lifetime Echoes; requirement ×1e6/level | Axioms `(req/1e100)^0.5` | Transcendence ladder and Echoes |
 | **Unbinding** | 1e120 lifetime Axioms this cycle; requirement ×1e60/level | Essence `(req/1e120)^(1/5)` | every lower reset ladder, including Axioms |
+| **Realization** | 1e30 lifetime Essence; requirement ×1e36/level | Novae `(req/1e30)^(1/6)` | every lower ladder, including the Essence cycle |
 
-All gains derive from the current requirement threshold, never from overshoot. Huge overshoots therefore cannot feed a larger reward back into the same reset. Unbinding's reward exponent and Essence multiplier exponent satisfy `(1/5) × 5 = 1`, matching reward growth to its sharply scaling requirement.
+All gains derive from the current requirement threshold, never from overshoot. Huge overshoots therefore cannot feed a larger reward back into the same reset. Unbinding's reward exponent and Essence multiplier exponent satisfy `(1/5) × 5 = 1`, and Realization's satisfy `(1/6) × 6 = 1`, matching reward growth to each sharply scaling requirement.
 
-Resonance/Harmony, Conduits, Attunements, Aether Laws, and Relays survive every layer. Convergence keeps the Transcendence count so repeated Convergences add ladder levels rather than replaying the entire early climb. Unbinding deliberately restarts both Transcendence and Convergence counts, making each new Essence cycle rebuild its Axiom record.
+Resonance/Harmony, Conduits, Attunements, Aether Laws, Vows, and Relays survive every layer. Convergence keeps the Transcendence count so repeated Convergences add ladder levels rather than replaying the entire early climb. Unbinding deliberately restarts both Transcendence and Convergence counts, making each new Essence cycle rebuild its Axiom record. Realization restarts every ladder below it, including Essence, so each new Nova cycle must re-earn its way up the full reset stack.
 
 ## Relays and idle play
 
 Relays automate exactly the purchases and resets available manually; they never invent a separate production source. Reset Relays resolve deepest-first and wait for a 60-second minimum run age, preserving time for Flux, Resonance, and purchase tracks to grow. Offline catch-up invokes the same Relay pass between simulation chunks.
 
-The Conduit Relay buys bounded batches rather than draining all Aether. The Condense Relay preserves a large Flux reserve. The Priming Relay cannot remain trapped at zero production after a reset. The Unbinding Relay becomes available after the first manual Unbinding.
+The Conduit Relay buys bounded batches rather than draining all Aether. The Condense Relay preserves a large Flux reserve. The Priming Relay cannot remain trapped at zero production after a reset. The Unbinding Relay becomes available after the first manual Unbinding, and the Realization Relay after the first manual Realization.
 
 ## Scaling guarantees
 
@@ -92,14 +107,15 @@ These invariants live in `js/config.js` and are exercised by tests:
 - Harmony: ×10 cost against effects no larger than ×1.25.
 - Attunements: ×8 cost against effects no larger than ×2.
 - Aether Laws: ×1e30 Aether and ×1e4 Axiom costs against effects no larger than ×3.
+- Vows: ×100 Essence cost against effects no larger than ×2.
 - Condense: ×1.5 Flux cost after every conversion in a run.
-- Reset requirements: ×8, ×1000, ×1e8, ×1e6, and ×1e60 across the five ladders.
+- Reset requirements: ×8, ×1000, ×1e8, ×1e6, ×1e60, and ×1e36 across the six ladders.
 
 A mantissa-plus-nested-exponent `Decimal` carries the economy beyond ordinary scientific notation. Non-finite input is rejected, bulk purchases use bounded binary searches, timestamps are validated, and saves are migrated and sanitized field by field.
 
 ## Measured pacing
 
-A six-hour `tools/simulate.mjs` run uses the real economy and automation loops with an active greedy purchasing policy:
+A 24-hour `tools/simulate.mjs` run uses the real economy and automation loops with an active greedy purchasing policy:
 
 | Milestone | Time |
 | --- | --- |
@@ -115,19 +131,24 @@ A six-hour `tools/simulate.mjs` run uses the real economy and automation loops w
 | First Attunement | 44 m |
 | First Event Horizon | 1 h 5 m |
 | First Paradox Engine | 1 h 11 m |
+| First Recursion Spire | 1 h 15 m |
+| First Omega Bloom | 1 h 17 m |
 | First Convergence | 1 h 38 m |
-| Convergence #10 | 3 h 21 m |
-| First Unbinding / Essence | 4 h 8 m |
-| Second Unbinding | 5 h 45 m |
+| Convergence #10 | 3 h 23 m |
+| First Unbinding / Essence / Vow | 4 h 11 m |
+| Second Unbinding | 5 h 48 m |
+| First Realization / Novae | 7 h 49 m |
+| Second Unbinding cycle rebuild | 14 h 41 m |
+| Second Realization | 17 h 28 m |
 
-The first Convergence gap is 16 minutes; later gaps settle to a two-minute median under full automation. By six simulated hours the player has completed 101 Convergences across two Essence cycles, enacted 45 levels of every Aether Law, and used all ten generator tiers. The first deep tiers arrive before Convergence rather than remaining dead content.
+The first Convergence gap is 17 minutes; later gaps settle to a two-minute median under full automation. By 24 simulated hours the player has completed 824 Convergences, five Unbindings, and two Realizations, sworn 27–28 levels of every Vow, enacted 90 levels of every Aether Law, and used all twelve generator tiers. The deep tiers arrive before the first Convergence rather than remaining dead content, and each Realization genuinely rebuilds the ladder beneath it (the first post-Realization Essence cycle took ~7 hours).
 
-Finite-budget stagnation probes remain bounded: 1e14 Aether buys 56 Upgrade levels for only ×1.002 total production in the configured probe, 1e30 Aether buys 192 Conduit levels, and paired 1e1000 Aether/Axiom budgets buy 144 Aether Law levels.
+Finite-budget stagnation probes remain bounded: 1e14 Aether buys 56 Upgrade levels for a ×1.0000002 production ratio in the configured probe, 1e30 Aether buys 212 Conduit levels, paired 1e1000 Aether/Axiom budgets buy 143 Aether Law levels, and a 1e1000 Essence budget buys 2,996 Vow levels across the six tracks.
 
 ## Development
 
 ```bash
-npm test                         # 133 unit, migration, UI, and wiring tests
+npm test                         # 164 unit, migration, UI, and wiring tests
 npm run simulate                 # one simulated day (intentionally intensive)
 SIM_SECONDS=21600 npm run simulate   # six simulated hours
 TRACE=1 SIM_SECONDS=21600 npm run simulate

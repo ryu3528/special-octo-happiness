@@ -10,13 +10,14 @@
  *  - Conduits cost 12x aether per level and give 2x (aether) / 1.15x (flux) -> stagnate.
  *  - Attunements cost 8x banked Echoes per level and give at most 2x -> stagnate.
  *  - Aether Laws cost 1e30x Aether / 1e4x Axioms and give at most 3x -> stagnate.
+ *  - Vows cost 100x banked Essence per level and give at most 2x -> stagnate.
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
- *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x),
- *    and gains derive from the threshold rather than overshoot. The first three
- *    and fifth reset layers have gain exponent * multiplier exponent = 1;
- *    Convergence uses 2.5 to traverse its long ladder, bounded by its threshold
- *    jumps and the Relay's minimum run age.
+ *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
+ *    1e36x), and gains derive from the threshold rather than overshoot. The
+ *    first three, fifth and sixth reset layers have gain exponent * multiplier
+ *    exponent = 1; Convergence uses 2.5 to traverse its long ladder, bounded by
+ *    its threshold jumps and the Relay's minimum run age.
  */
 
 export const GEN_COST_MULT = 1.15;
@@ -44,6 +45,12 @@ export const GENERATORS = [
   // Horizon takes over, so the new tiers are bought during normal play.
   { id: "horizon",   name: "Event Horizon",    baseCost: 6e10,     aether: 8.5e7,   flux: 6000, desc: "A surface where aether falls in and never returns; it is harvested as it crosses." },
   { id: "paradox",   name: "Paradox Engine",   baseCost: 9e12,     aether: 1e10,    flux: 4.2e4, desc: "Runs a loop that pays out more than it consumes, and keeps paying." },
+  // ---- Expansion 6: the Equilibrium tiers ------------------------------------
+  // Same pattern as the Horizon pair: each tier's value per aether sits just
+  // below the one before it (1.11e-3 -> 8.7e-4 -> 6.8e-4), so the new tiers are
+  // bought during normal play instead of being ignored or dominating.
+  { id: "recursion", name: "Recursion Spire",  baseCost: 1.3e15,   aether: 1.13e12, flux: 2.9e5, desc: "A tower that contains itself; every floor runs the floor below and pays it in aether." },
+  { id: "omega",     name: "Omega Bloom",      baseCost: 1.7e17,   aether: 1.15e14, flux: 2.1e6, desc: "The last number, flowering. Each petal counts everything that came before it." },
 ];
 
 export const GEN_COUNT = GENERATORS.length;
@@ -191,6 +198,7 @@ export const RELAYS = [
   { id: "transcend", name: "Transcendence Relay", currency: "echoes",  cost: 2000,  desc: "Transcends automatically when the requirement is met." },
   { id: "converge", name: "Convergence Relay",  currency: "echoes",    cost: 1e6,   desc: "Converges automatically when the requirement is met." },
   { id: "unbind",   name: "Unbinding Relay",    currency: "essence",   cost: 1,     desc: "Unbinds automatically when the Axiom requirement is met." },
+  { id: "realize",  name: "Realization Relay",  currency: "novae",     cost: 1,     desc: "Realizes automatically when the Essence requirement is met, restarting every ladder below." },
 ];
 
 /** Clicks the Priming Relay performs per tick while a run has no generators. */
@@ -260,8 +268,45 @@ export const UNBIND_REQ_MULT = 1e60;
 export const UNBIND_GAIN_EXP = 1 / 5;
 export const UNBIND_MULT_EXP = 5;
 
+// ---- Vows (permanent Essence shop) -----------------------------------------
+// Essence was earned by Unbinding but had exactly one sink (a one-Essence
+// relay), so the currency sat idle between cycles. Vows are its shop: permanent
+// infinite upgrades bought with banked Essence. Lifetime Essence keeps powering
+// the passive multiplier, so spending can never weaken the player — the shop is
+// pure upside, exactly like Attunements.
+//
+// Costs grow 100x per level while every effect grows at most 2x per level, so
+// the shop always stagnates: essence income per Unbinding cycle grows roughly
+// 1e12x while the next Vow level costs 100x the last, and the effect of a
+// further level is worth far less than what a deeper cycle buys instead.
+export const VOWS = [
+  { id: "aether",    name: "Vow of Abundance",   baseCost: 10,   power: 2,    desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Vow of Current",     baseCost: 30,   power: 1.8,  desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Vow of Harmony",     baseCost: 60,   power: 1.7,  desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Vow of Return",      baseCost: 100,  power: 1.7,  desc: "All condensed aether x1.7 per level." },
+  { id: "prestige",  name: "Vow of Recurrence",  baseCost: 500,  power: 1.5,  desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "nova",      name: "Vow of Equilibrium", baseCost: 2000, power: 1.25, desc: "Nova gain x1.25 per level. Novae multiply Aether, so the vow closes its own loop." },
+];
+export const VOW_COST_MULT = 100;
+
+// ---- Realization (sixth reset layer) ---------------------------------------
+// The deepest reset. It requires a lifetime Essence total (the currency the
+// Unbinding ladder accumulates), wipes every lower reset currency AND the whole
+// Essence cycle, and grants permanent Novae.
+//
+// Balance: the requirement jumps 1e36x per level and the gain is derived from
+// that threshold, never from overshoot. (1/6 gain) * (power 6) = 1, so the Nova
+// multiplier grows at exactly the same exponent as the next requirement — the
+// same invariant that keeps Ascension, Singularity, Transcendence and Unbinding
+// from hyperinflating or stalling. Each Realization therefore permanently
+// multiplies Aether by 1e36x while the rebuilt ladders below must be re-earned.
+export const REALIZE_REQ_ESSENCE_BASE = 1e30;
+export const REALIZE_REQ_MULT = 1e36;
+export const REALIZE_GAIN_EXP = 1 / 6;
+export const REALIZE_MULT_EXP = 6;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 export const AUTOSAVE_SECONDS = 10;

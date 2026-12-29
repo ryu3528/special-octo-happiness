@@ -96,6 +96,15 @@ const ui = new UI(state, {
     if (r.ok) ui.toast(`Unbound: +${fmt(r.gain)} Essence`);
     else ui.toast("Requirement not met");
   },
+  realize: () => {
+    const r = E.realize(state);
+    if (r.ok) ui.toast(`Realized: +${fmt(r.gain)} Novae`);
+    else ui.toast("Requirement not met");
+  },
+  "buy-vow": (d) => {
+    const r = E.buyVow(state, Number(d.i));
+    if (!r.ok) ui.toast("Not enough Essence");
+  },
   surge: () => E.surge(state),
   "hard-reset": () => {
     if (!confirm("Hard reset? All progress will be lost.")) return;

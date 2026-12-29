@@ -20,18 +20,21 @@ const seen = new Set();
 const convTimes = [];
 let lastConv = 0;
 let lastUnbind = 0;
+let lastRealize = 0;
 const maxGens = new Array(C.GEN_COUNT).fill(0);
 
 function note(label, t, s) {
   if (seen.has(label)) return;
   seen.add(label);
-  milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind });
+  milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize });
 }
 
 function trackGenerators(s, t) {
   for (let i = 0; i < C.GEN_COUNT; i++) maxGens[i] = Math.max(maxGens[i], s.gens[i]);
   if (s.gens[8] > 0) note("first horizon generator", t, s);
   if (s.gens[9] > 0) note("first paradox engine", t, s);
+  if (s.gens[10] > 0) note("first recursion spire", t, s);
+  if (s.gens[11] > 0) note("first omega bloom", t, s);
 }
 
 function bestGenerator(s) {
@@ -173,9 +176,28 @@ function cheapestLaw(s) {
   return best;
 }
 
+function cheapestVow(s) {
+  let best = -1;
+  let bestCost = null;
+  for (let i = 0; i < C.VOWS.length; i++) {
+    const cost = E.vowCost(s, i);
+    if (s.essence.lt(cost)) continue;
+    if (bestCost === null || cost.lt(bestCost)) {
+      bestCost = cost;
+      best = i;
+    }
+  }
+  return best;
+}
+
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    if (E.canRealize(s)) {
+      const n = s.realize + 1;
+      E.realize(s);
+      note(`realization #${n}`, t, s);
+    }
     if (E.canUnbind(s)) {
       const n = s.unbind + 1;
       E.unbind(s);
@@ -257,11 +279,21 @@ while (t < MAX_SECONDS) {
     if (law < 0) break;
     E.buyLaw(s, law);
   }
+  for (let guard = 0; guard < 50; guard++) {
+    const vow = cheapestVow(s);
+    if (vow < 0) break;
+    E.buyVow(s, vow);
+  }
 
   if (s.unbind !== lastUnbind) {
-    note(`unbinding #${s.unbind}`, t, s);
+    // A Realization wipes the Unbinding counter; only ever note forward progress.
+    if (s.unbind > lastUnbind) note(`unbinding #${s.unbind}`, t, s);
     lastUnbind = s.unbind;
     lastConv = s.conv;
+  }
+  if (s.realize !== lastRealize) {
+    note(`realization #${s.realize}`, t, s);
+    lastRealize = s.realize;
   }
   if (s.conv > lastConv) {
     convTimes.push(t);
@@ -296,6 +328,8 @@ while (t < MAX_SECONDS) {
   if (s.axioms.gt(0)) note("first axioms", t, s);
   if (s.laws.some((x) => x > 0)) note("first Aether Law", t, s);
   if (s.essenceTotal.gt(0)) note("first Essence", t, s);
+  if (s.novaTotal.gt(0)) note("first Novae", t, s);
+  if (s.vows.some((x) => x > 0)) note("first Vow", t, s);
 }
 
 const fmt = (sec) => {
@@ -307,7 +341,7 @@ const fmt = (sec) => {
 console.log("=== Aetherbound balance simulation ===");
 for (const m of milestones) {
   console.log(
-    `${m.label.padEnd(22)} ${fmt(m.t).padStart(9)}  lifeAether=${m.aether.toString()}  asc=${m.asc} sing=${m.sing} trans=${m.trans} conv=${m.conv} unbind=${m.unbind}`
+    `${m.label.padEnd(22)} ${fmt(m.t).padStart(9)}  lifeAether=${m.aether.toString()}  asc=${m.asc} sing=${m.sing} trans=${m.trans} conv=${m.conv} unbind=${m.unbind} realize=${m.realize}`
   );
 }
 console.log("\nFinal state:");
@@ -319,11 +353,13 @@ console.log("  cores         ", s.cores.toString());
 console.log("  echoes        ", s.echoes.toString(), "(lifetime", s.echoTotal.toString() + ")");
 console.log("  axioms        ", s.axioms.toString(), "(cycle", s.axiomTotal.toString() + ")");
 console.log("  essence       ", s.essence.toString(), "(lifetime", s.essenceTotal.toString() + ")");
-console.log("  asc/sing/trans/conv/unbind", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind);
+console.log("  novae         ", s.novae.toString(), "(lifetime", s.novaTotal.toString() + ")");
+console.log("  asc/sing/trans/conv/unbind/realize", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
 console.log("  generators    ", s.gens.join(","));
 console.log("  attunements   ", s.attunements.join(","));
 console.log("  Aether Laws   ", s.laws.join(","));
+console.log("  Vows          ", s.vows.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -371,6 +407,18 @@ for (let pass = 0; pass < 10000; pass++) {
   lawLevels++;
 }
 console.log("  Aether Law levels from 1e1000 budgets:", lawLevels, "(finite => Laws stagnate)");
+
+const vc = E.createState(0);
+vc.essence = D("1e1000");
+vc.essenceTotal = vc.essence;
+let vowLevels = 0;
+for (let pass = 0; pass < 10000; pass++) {
+  const vow = cheapestVow(vc);
+  if (vow < 0) break;
+  E.buyVow(vc, vow);
+  vowLevels++;
+}
+console.log("  Vow levels from a 1e1000 Essence budget:", vowLevels, "(finite => Vows stagnate)");
 
 const usedTiers = maxGens.filter((n) => n > 0).length;
 console.log("  generator tiers used:", usedTiers, "/", C.GEN_COUNT, "peak counts", maxGens.join(","));

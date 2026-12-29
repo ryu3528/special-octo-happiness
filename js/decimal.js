@@ -58,15 +58,38 @@ export class Decimal {
       this.m *= Math.pow(10, this.e - floorE);
       this.e = floorE;
     }
-    let guard = 0;
-    while (Math.abs(this.m) >= 10 && guard++ < 400) {
-      this.m /= 10;
-      this.e += 1;
-    }
-    guard = 0;
-    while (Math.abs(this.m) < 1 && guard++ < 400) {
-      this.m *= 10;
-      this.e -= 1;
+    // Scale the mantissa into [1, 10) in one exponent-aligned step when
+    // possible. Dividing by 10 repeatedly compounds a rounding error per
+    // division: D(456) used to come out as 456.00000000000006 because 456/10/10
+    // rounds twice while 456/100 rounds once and lands on the nearest mantissa.
+    // Dust in a mantissa propagates into cost comparisons and save payloads.
+    const abs = Math.abs(this.m);
+    if (abs !== 0) {
+      const k = Math.floor(Math.log10(abs));
+      if (k > -307 && k < 307) {
+        this.m /= Math.pow(10, k);
+        this.e += k;
+        // One corrective pass for log10's edge cases (its result can sit an
+        // ulp below or above the true integer boundary).
+        if (Math.abs(this.m) >= 10) {
+          this.m /= 10;
+          this.e += 1;
+        } else if (Math.abs(this.m) < 1) {
+          this.m *= 10;
+          this.e -= 1;
+        }
+      } else {
+        let guard = 0;
+        while (Math.abs(this.m) >= 10 && guard++ < 400) {
+          this.m /= 10;
+          this.e += 1;
+        }
+        guard = 0;
+        while (Math.abs(this.m) < 1 && guard++ < 400) {
+          this.m *= 10;
+          this.e -= 1;
+        }
+      }
     }
   }
 
@@ -395,6 +418,15 @@ export class Decimal {
     }
     if (e > 308) return Infinity;
     if (e < -324) return 0;
+    // Reconstruct through the decimal literal rather than a binary multiply:
+    // `m * 10^e` rounds twice (once when the mantissa was stored, once in the
+    // product) and printed dust like 456.00000000000006 or 455.99999999999994,
+    // which then floored to visibly wrong prices. Parsing "m e±k" as a decimal
+    // literal rounds once, straight to the intended value.
+    if (e >= -307 && e <= 307) {
+      const n = Number(`${this.m.toPrecision(MAX_SIG)}e${e}`);
+      if (Number.isFinite(n)) return n;
+    }
     return this.m * Math.pow(10, e);
   }
 
