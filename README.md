@@ -1,8 +1,6 @@
 # Aetherbound
 
-A small, self-contained incremental game about growing a single number — **Aether** —
-as far as mathematics will let it. No build step, no dependencies, no puzzles: just
-generators, upgrades, multipliers, permanent amplifiers and four reset layers.
+A small, self-contained incremental game about growing one primary number — **Aether** — as far as mathematics will let it. There is no build step, dependency, puzzle, or mini-game: only production, purchases, permanent multipliers, automation, and five reset layers.
 
 ## Play
 
@@ -10,93 +8,98 @@ generators, upgrades, multipliers, permanent amplifiers and four reset layers.
 npm run serve      # then open http://localhost:8080
 ```
 
-Or open `index.html` directly in a browser (it uses native ES modules, so it needs a
-local server or a `file://` origin that allows modules).
+The game saves to `localStorage` every ten seconds and on `beforeunload`. Returning players receive up to eight hours of offline progress, replayed in 30-second chunks with their automation active.
 
-The game saves to `localStorage` every ten seconds, on `beforeunload`, and catches up
-to eight hours of offline production when you return.
+## Interface
 
-## The loop
+The main navigation is deliberately limited to five workspaces:
 
-**Active play.** **Harvest** (click) and **Surge** (timed ×3) are worth doing, but
-nothing is gated behind them: an idle player and an active player follow the same
-economy.
+- **Produce** — Generators, Upgrades, Amplifier, and Flux sections.
+- **Permanent** — Resonance, Conduits, Attunements, and Aether Laws.
+- **Automation** — every Relay in one place.
+- **Resets** — the complete reset ladder, shallowest to deepest.
+- **Records** — statistics, save, and hard reset.
 
-**Aether, the primary currency.** Everything is bought with it.
+Produce and Permanent use a second scrollable section bar instead of adding more top-level tabs. The horizontal progression strip remains a compact map of the game's major eras.
 
-- **Generators** produce Aether every second; from the Flux Condenser upward they also
-  produce **Flux**. The **Horizon** tier (Event Horizon, Paradox Engine) sits at the
-  deep end of the generator list.
-- **Upgrades** triple one generator's output.
-- **Amplifiers** cost Aether *and* Flux and double all Aether production.
-- **Condense** turns Flux straight into a lump of Aether: 30 seconds of production for
-  10 Flux. Each condense in a run costs 1.5x more Flux than the last, and the count resets
-  with the run, so a Flux stockpile buys only a logarithmic number of condenses.
-- **Conduits** are permanent per-generator amplifiers: each level doubles that
-  generator's Aether output and raises its Flux output ×1.15, forever.
+## The number-growth loop
 
-**Secondary currencies only ever feed Aether.**
+**Active play.** **Harvest** grants 0.6 seconds of production and **Surge** grants a timed ×3. Neither is an exclusive gate; idle and active players use the same economy. When a deep permanent stack makes the first post-reset generator expensive, Harvest closes only the gap to the cheapest first unit and then returns to its normal minimum. This prevents both a zero-income deadlock and infinite scaled seeding.
 
-- **Resonance** is produced by **Resonators** (bought with Aether, wiped with the run)
-  and is itself permanent. It buys **Harmony Upgrades**, permanent multipliers for
-  Aether, Flux, Condense, Resonance and every prestige gain.
-- **Stardust** (from Ascension), **Cores** (from Singularity) and **Echoes** (from
-  Transcendence) are permanent multipliers on Aether production.
-- **Axioms** (from Convergence) multiply *all* Aether production, and unlike the layers
-  below them they are never wiped by anything.
+**Aether remains central.**
 
-**Echoes have a shop.** **Attunements** are bought with banked Echoes and are permanent.
-The passive Echo multiplier is driven by your *lifetime* Echo total, so spending Echoes
-can never weaken you — the shop is pure upside.
+- Ten **Generators** produce Aether and Flux. Their unit costs grow ×1.15 against linear unit output.
+- **Upgrades** triple a tier for a price that grows ×10.
+- **Amplifiers** spend both Aether and Flux to double all Aether.
+- **Condense** converts Flux directly into 30 seconds of Aether production. Its Flux price grows ×1.5 after every use in a run, so stockpiles buy only logarithmically many conversions.
+- **Resonators** are bought with Aether and produce permanent Resonance.
+- **Conduits** are permanent, per-generator multipliers bought with Aether.
+- **Aether Laws** spend both Aether and Axioms, explicitly keeping the primary currency in the deepest infinite upgrade system.
 
-**Relays automate what you would do by hand.** They are one-off purchases paid for with
-permanent currencies, and they never grant production. A relay will not reset a run
-that is younger than `RELAY_MIN_RUN_SECONDS` (60 s), which keeps the Resonance and Echo
-economies from being starved by instant resets. The Priming Relay harvests while a run
-has no generators at all, so a deep reset can never leave the automation stuck at zero
-income.
+Upgrades and Conduits may amplify a generator tier freely through a large early-game allowance. Past that threshold, the excess stack also raises the price of that tier's future units. The surcharge asymptotically cancels the stack advantage for marginal units, so one cheap tier cannot dominate forever; all ten tiers, including Event Horizon and Paradox Engine, enter normal simulated play.
 
-## The reset ladder
+## Secondary currencies feed Aether
 
-| Layer | Requires | Grants | Wipes | Keeps |
-| --- | --- | --- | --- | --- |
-| **Ascension** | 1e10 Aether this run | Stardust `(req/1e10)^0.5`, ×8 requirement per level | run | Conduits, Resonance, Harmony, Attunements, Relays, Echoes, Axioms |
-| **Singularity** | 1e22 Aether this run, 100 Stardust | Cores `(req/1e22)^(1/3)`, ×1000 requirement per level | run, Stardust | Conduits, Resonance, Harmony, Attunements, Relays, Echoes, Axioms |
-| **Transcendence** | 1e60 Aether this run, 1 Core | Echoes `(req/1e60)^(1/4)`, ×1e8 requirement per level | run, Stardust, Cores | Conduits, Resonance, Harmony, Attunements, Relays, Axioms, **Transcendence count** |
-| **Convergence** | 1e100 lifetime Echoes | Axioms `(req/1e100)^(1/2)`, ×1e6 requirement per level | run, Stardust, Cores, Echoes | Conduits, Resonance, Harmony, Attunements, Relays, Axioms, Transcendence count |
+- **Flux** buys Amplifiers and converts directly into Aether.
+- **Resonance** buys permanent Harmony multipliers for Aether and its feeder currencies.
+- **Stardust**, **Cores**, **Echoes**, **Axioms**, and **Essence** all power permanent Aether multipliers.
+- **Attunements** spend banked Echoes on permanent multipliers. Lifetime Echoes power the passive multiplier, so spending cannot weaken the player.
+- **Aether Laws** spend banked Axioms on Aether, Flux, Resonance, Condense, or reset rewards. Lifetime Axioms in the current Essence cycle power the passive multiplier.
+- **Essence** is the deepest currency. Lifetime Essence powers its multiplier even after banked Essence is spent on its Relay.
 
-Ascension grants Stardust that multiplies all Aether production `(1 + stardust)^2`;
-Singularity does the same with Cores `(1 + cores)^3`; Transcendence multiplies by
-`(1 + lifetime echoes)^4`; Convergence multiplies by `(1 + axioms)^5`.
+Every secondary-currency sink either multiplies Aether directly or strengthens a production/reset path that returns to Aether.
 
-Convergence deliberately keeps the Transcendence counter: the ladder is a permanent
-record, so each Convergence costs a few *extra* ladder levels instead of replaying the
-whole climb from zero.
+## Infinite Aether Laws
 
-## Design guarantees
+| Law | Effect per level |
+| --- | --- |
+| Law of Origin | ×3 Aether production |
+| Law of Motion | ×2 Flux production |
+| Law of Harmony | ×2 Resonance production |
+| Law of Return | ×2 condensed Aether |
+| Law of Recurrence | ×1.5 all reset rewards |
 
-These are enforced by `js/config.js` and covered by tests, not just by convention.
+Every level costs Aether and Axioms. Aether cost grows ×1e30 and Axiom cost grows ×1e4 per level, while no effect grows faster than ×3. Both cost curves independently outpace every payoff, but levels remain available indefinitely at googology scale.
 
-- **Every cost curve outruns its payoff, so income always stagnates.** Generator cost
-  ×1.15 per unit against linear output; upgrades cost ×10 per level for ×3; amplifiers
-  cost ×10 (Aether) / ×6 (Flux) for ×2; conduits cost ×12 for ×2; attunements cost ×8
-  for at most ×2; Harmony Upgrades cost ×10 for at most ×1.25.
-- **Prestige gains come from the threshold, never from the overshoot.** Overshooting a
-  requirement grants exactly as much as touching it, so no reset can feed itself.
-- **Reset layers cannot be swept, and cannot stall.** Each layer's gain exponent times
-  its multiplier exponent sits in a narrow band — Ascension `0.5 × 2`, Singularity
-  `1/3 × 3`, Transcendence `1/4 × 4`, Convergence `1/2 × 5`. Below the band a layer
-  grinds to a halt; above it the layer sweeps every minute. The band keeps every layer
-  at a steady, multi-minute cadence.
-- **Numbers never break.** A `Decimal` (mantissa + nested exponent) carries the whole
-  economy into googology scale; every operation is guarded so NaN and Infinity can not
-  enter the game state, and saves are sanitised field by field on load.
-- **Nothing is gated behind a mini-game.** Every mechanic is a purchase or a reset.
+## Reset ladder
+
+| Layer | Requires | Grants | Main wipe |
+| --- | --- | --- | --- |
+| **Ascension** | 1e10 run Aether; requirement ×8/level | Stardust `(req/1e10)^0.5` | current run |
+| **Singularity** | 1e22 run Aether + 100 Stardust; requirement ×1000/level | Cores `(req/1e22)^(1/3)` | run and Stardust |
+| **Transcendence** | 1e60 run Aether + 1 Core; requirement ×1e8/level | Echoes `(req/1e60)^(1/4)` | run, Stardust, Cores |
+| **Convergence** | 1e100 lifetime Echoes; requirement ×1e6/level | Axioms `(req/1e100)^0.5` | Transcendence ladder and Echoes |
+| **Unbinding** | 1e120 lifetime Axioms this cycle; requirement ×1e60/level | Essence `(req/1e120)^(1/5)` | every lower reset ladder, including Axioms |
+
+All gains derive from the current requirement threshold, never from overshoot. Huge overshoots therefore cannot feed a larger reward back into the same reset. Unbinding's reward exponent and Essence multiplier exponent satisfy `(1/5) × 5 = 1`, matching reward growth to its sharply scaling requirement.
+
+Resonance/Harmony, Conduits, Attunements, Aether Laws, and Relays survive every layer. Convergence keeps the Transcendence count so repeated Convergences add ladder levels rather than replaying the entire early climb. Unbinding deliberately restarts both Transcendence and Convergence counts, making each new Essence cycle rebuild its Axiom record.
+
+## Relays and idle play
+
+Relays automate exactly the purchases and resets available manually; they never invent a separate production source. Reset Relays resolve deepest-first and wait for a 60-second minimum run age, preserving time for Flux, Resonance, and purchase tracks to grow. Offline catch-up invokes the same Relay pass between simulation chunks.
+
+The Conduit Relay buys bounded batches rather than draining all Aether. The Condense Relay preserves a large Flux reserve. The Priming Relay cannot remain trapped at zero production after a reset. The Unbinding Relay becomes available after the first manual Unbinding.
+
+## Scaling guarantees
+
+These invariants live in `js/config.js` and are exercised by tests:
+
+- Generator units: ×1.15 cost against linear unit output.
+- Generator Upgrades: ×10 cost against ×3 effect.
+- Amplifiers: ×10 Aether and ×6 Flux costs against ×2 effect.
+- Conduits: ×12 cost against ×2 Aether and ×1.15 Flux effects.
+- Harmony: ×10 cost against effects no larger than ×1.25.
+- Attunements: ×8 cost against effects no larger than ×2.
+- Aether Laws: ×1e30 Aether and ×1e4 Axiom costs against effects no larger than ×3.
+- Condense: ×1.5 Flux cost after every conversion in a run.
+- Reset requirements: ×8, ×1000, ×1e8, ×1e6, and ×1e60 across the five ladders.
+
+A mantissa-plus-nested-exponent `Decimal` carries the economy beyond ordinary scientific notation. Non-finite input is rejected, bulk purchases use bounded binary searches, timestamps are validated, and saves are migrated and sanitized field by field.
 
 ## Measured pacing
 
-From `npm run simulate` — the real engine at the real tick rate, playing greedily with
-manual purchases until the relays take over:
+A six-hour `tools/simulate.mjs` run uses the real economy and automation loops with an active greedy purchasing policy:
 
 | Milestone | Time |
 | --- | --- |
@@ -108,54 +111,26 @@ manual purchases until the relays take over:
 | First relay | 7 m 20 s |
 | First Ascension | 9 m 40 s |
 | First Singularity | 12 m 50 s |
-| First Transcendence | 29 m 0 s |
-| First Attunement | 43 m 0 s |
-| Every relay installed | 1 h 2 m |
-| First Convergence | 1 h 35 m |
-| Convergence #10 | 1 h 54 m |
-| Convergence #100 | 3 h 53 m |
-| Convergence #200 | 6 h 5 m |
-| Convergence #400 | 10 h 29 m |
-| Convergence #1000 | 23 h 40 m |
+| First Transcendence | 29 m 20 s |
+| First Attunement | 44 m |
+| First Event Horizon | 1 h 5 m |
+| First Paradox Engine | 1 h 11 m |
+| First Convergence | 1 h 38 m |
+| Convergence #10 | 3 h 21 m |
+| First Unbinding / Essence | 4 h 8 m |
+| Second Unbinding | 5 h 45 m |
 
-Convergence gaps: first 5 m, median 2 m, last 2 m — the cadence settles instead of
-accelerating or stalling. After one simulated day the run has reached 1.001e3039
-Axioms, 6.3e6181 lifetime Echoes, 6.8e3 levels in every Attunement and 4.3e64981
-lifetime Aether, still climbing on every axis.
+The first Convergence gap is 16 minutes; later gaps settle to a two-minute median under full automation. By six simulated hours the player has completed 101 Convergences across two Essence cycles, enacted 45 levels of every Aether Law, and used all ten generator tiers. The first deep tiers arrive before Convergence rather than remaining dead content.
 
-Both stagnation checks stay finite with the Horizon tier in place: 1e14 Aether of
-upgrades across the ten generator tiers buys only a ×1.002 production gain (the Paradox
-Engine's 50 units dominate the baseline, so this check is weak; see the open issue below),
-and 1e30 Aether buys 192 Conduit levels for a ×2,106 gain (a finite step, not a new exponent).
-
-## Open balance issue: one tier dominates
-
-The simulated player, which buys by value per aether, never buys anything but **Spark
-Collectors** for the whole game: after 1,000 Convergences it owns 91 Sparks, 60,206 Spark
-Conduit levels, and no other generator at all. The cause is structural. Upgrades and Conduits
-multiply a tier's *output* without changing the *price* of its next unit. A Spark unit bought
-late in a run therefore produces 2^60,000 times what a fresh Coil does, for almost the same
-price, so no other tier is ever the best buy. The Horizon tier is built, saved and tested, but
-the optimal player never reaches it. Fixing this needs a deliberate economy change, not a
-one-line tweak. Two candidate fixes were tried and measured: pricing units by upgrade level
-(no change in behaviour), and pricing units by both upgrade and Conduit level (the run stalls
-before the first Singularity). Both were reverted. See AUDIT.md, finding 36.
-
-Conduit levels are logarithmic in the Aether spent (the cost grows ×12 per level), so a
-late-game Conduit sits in the tens of thousands of levels rather than being swept — and
-a Conduit only amplifies the generator it is attached to, so levelling the generators
-you actually run is the efficient play.
+Finite-budget stagnation probes remain bounded: 1e14 Aether buys 56 Upgrade levels for only ×1.002 total production in the configured probe, 1e30 Aether buys 192 Conduit levels, and paired 1e1000 Aether/Axiom budgets buy 144 Aether Law levels.
 
 ## Development
 
 ```bash
-npm test           # 116 unit/wiring tests
-npm run simulate   # headless balance + pacing report
-SIM_SECONDS=86400 npm run simulate
-TRACE=1 npm run simulate   # per-Convergence trace
+npm test                         # 133 unit, migration, UI, and wiring tests
+npm run simulate                 # one simulated day (intentionally intensive)
+SIM_SECONDS=21600 npm run simulate   # six simulated hours
+TRACE=1 SIM_SECONDS=21600 npm run simulate
 ```
 
-The engine (`js/engine.js`) is DOM-free and pure; `js/ui.js` only renders, `js/main.js`
-only wires actions and timers. Balance lives entirely in `js/config.js`.
-
-See [AUDIT.md](AUDIT.md) for the full code audits of all three expansion passes.
+The engine (`js/engine.js`) is DOM-free; `js/ui.js` renders; `js/main.js` wires actions and timers. All balance constants are in `js/config.js`. See [AUDIT.md](AUDIT.md) for the complete pre/post implementation audit history.

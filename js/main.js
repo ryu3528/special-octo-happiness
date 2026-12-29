@@ -61,6 +61,10 @@ const ui = new UI(state, {
     const r = E.buyAttunement(state, Number(d.i));
     if (!r.ok) ui.toast("Not enough Echoes");
   },
+  "buy-law": (d) => {
+    const r = E.buyLaw(state, Number(d.i));
+    if (!r.ok) ui.toast("Need both aether and Axioms");
+  },
   "buy-relay": (d) => {
     const r = E.buyRelay(state, d.id);
     if (r.ok) ui.toast("Relay online");
@@ -85,6 +89,11 @@ const ui = new UI(state, {
   converge: () => {
     const r = E.converge(state);
     if (r.ok) ui.toast(`Converged: +${fmt(r.gain)} Axioms`);
+    else ui.toast("Requirement not met");
+  },
+  unbind: () => {
+    const r = E.unbind(state);
+    if (r.ok) ui.toast(`Unbound: +${fmt(r.gain)} Essence`);
     else ui.toast("Requirement not met");
   },
   surge: () => E.surge(state),

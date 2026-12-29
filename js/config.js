@@ -3,23 +3,31 @@
  * audited and re-balanced without touching engine logic.
  *
  * Design rules enforced by these numbers (see AUDIT.md):
- *  - Generator cost grows 1.15x per unit while output is linear  -> income stagnates.
- *  - Generator upgrades cost 10x per level but multiply output 3x -> upgrades stagnate.
+ *  - Generator cost grows 1.15x per unit while output is linear; deep tier
+ *    stacks surcharge future units so no enhanced tier dominates forever.
+ *  - Generator upgrades cost 10x per level but multiply output 3x -> stagnate.
  *  - Amplifiers cost 10x (aether) / 6x (flux) per level but give 2x -> stagnate.
  *  - Conduits cost 12x aether per level and give 2x (aether) / 1.15x (flux) -> stagnate.
  *  - Attunements cost 8x banked Echoes per level and give at most 2x -> stagnate.
- *  - Relays are one-off purchases: they change *when* the automation acts, never
+ *  - Aether Laws cost 1e30x Aether / 1e4x Axioms and give at most 3x -> stagnate.
+ *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
- *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x) so resets
- *    are never swept, and prestige gains are derived from the threshold (not
- *    the overshoot) so the reset layers cannot hyperinflation-feedback.
- *  - Every reset layer's gain exponent times its multiplier exponent stays in a
- *    narrow band (Ascension 0.5*2, Singularity 1/3*3, Transcendence 1/4*4,
- *    Convergence 1/2*5). Below 1 the layer grinds to a halt, above ~3 it is
- *    swept every minute; the band keeps each layer in a steady cadence.
+ *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x),
+ *    and gains derive from the threshold rather than overshoot. The first three
+ *    and fifth reset layers have gain exponent * multiplier exponent = 1;
+ *    Convergence uses 2.5 to traverse its long ladder, bounded by its threshold
+ *    jumps and the Relay's minimum run age.
  */
 
 export const GEN_COST_MULT = 1.15;
+
+/**
+ * Upgrades and Conduits may amplify a tier freely up to this stack. Beyond it,
+ * the excess stack also raises that tier's future unit price. Early progression
+ * keeps its familiar acceleration; at deep scale, enhancing one cheap tier can
+ * no longer make it the best generator forever.
+ */
+export const GEN_STACK_FREE_MULT = 1e12;
 
 export const GENERATORS = [
   { id: "spark",     name: "Spark Collector",  baseCost: 10,       aether: 0.5,     flux: 0.02, desc: "A tiny spark of aether, harvested by hand. Traces of flux cling to it." },
@@ -176,23 +184,34 @@ export const RELAYS = [
   { id: "resonator", name: "Resonator Relay",   currency: "resonance", cost: 1.2e4, desc: "Buys the best-value resonator automatically." },
   { id: "upgrade",  name: "Upgrade Relay",      currency: "resonance", cost: 2e4,  desc: "Buys the cheapest affordable generator upgrade." },
   { id: "amplifier", name: "Amplifier Relay",   currency: "resonance", cost: 1.5e5, desc: "Buys amplifiers whenever both currencies allow." },
-  { id: "conduit",  name: "Conduit Relay",      currency: "resonance", cost: 3e5,  desc: "Buys as many Conduit levels as the run can afford, then keeps buying as aether returns." },
+  { id: "conduit",  name: "Conduit Relay",      currency: "resonance", cost: 3e5,  desc: "Buys Conduit levels in measured batches while reserving room for generator growth." },
   { id: "condense", name: "Condense Relay",     currency: "resonance", cost: 8e5,  desc: "Condenses surplus flux into aether." },
   { id: "ascend",   name: "Ascension Relay",    currency: "echoes",    cost: 5,     desc: "Ascends automatically when the requirement is met." },
   { id: "singularity", name: "Singularity Relay", currency: "echoes",  cost: 50,    desc: "Collapses automatically when the requirement is met." },
   { id: "transcend", name: "Transcendence Relay", currency: "echoes",  cost: 2000,  desc: "Transcends automatically when the requirement is met." },
   { id: "converge", name: "Convergence Relay",  currency: "echoes",    cost: 1e6,   desc: "Converges automatically when the requirement is met." },
+  { id: "unbind",   name: "Unbinding Relay",    currency: "essence",   cost: 1,     desc: "Unbinds automatically when the Axiom requirement is met." },
 ];
 
 /** Clicks the Priming Relay performs per tick while a run has no generators. */
 export const PRIME_CLICKS = 30;
 
+/**
+ * Conduit levels the Conduit Relay buys per automation pass. A Conduit level
+ * can also raise the price of future units past the free-stack threshold,
+ * so buying "as many as affordable" would drain the run's aether and starve
+ * the generator relay that runs after it. A bounded drip keeps both tracks
+ * fed; over many ticks the relay still buys plenty of levels.
+ */
+export const CONDUIT_RELAY_LEVELS = 3;
+
 /** Seconds a run must live before a relay will reset it again. */
 export const RELAY_MIN_RUN_SECONDS = 60;
 
-// ---- Convergence (fourth, deepest reset layer) -----------------------------
+// ---- Convergence (fourth reset layer) --------------------------------------
 // Requires a lifetime Echo total, wipes Aether/Flux/Stardust/Cores/Echoes and
-// grants Axioms (permanent, multiplied into every aether gain).
+// grants spendable Axioms plus a cycle-total Axiom record that multiplies every
+// aether gain.
 //
 // Balance: the Transcendence ladder charges 1e8x more run-aether per level and
 // pays exactly 1e8x more lifetime-Echo multiplier per level, so what a
@@ -211,8 +230,38 @@ export const CONVERGE_REQ_MULT = 1e6;
 export const CONVERGE_GAIN_EXP = 1 / 2;
 export const CONVERGE_MULT_EXP = 5;
 
+// ---- Aether Laws (infinite Axiom shop) ------------------------------------
+// Each Law spends BOTH the primary currency and banked Axioms. Lifetime Axioms
+// power the passive Axiom multiplier, so spending the banked balance can never
+// make production fall. Every Law feeds Aether directly or strengthens a
+// secondary currency/reset reward that feeds Aether.
+//
+// The two prices grow by 1e30 and 1e4 per level while effects grow by at most
+// 3x. Either price curve eventually overwhelms the payoff, giving the shop an
+// infinite but firmly stagnating progression curve at googology scale.
+export const AETHER_LAWS = [
+  { id: "aether", name: "Law of Origin", baseAether: 1e100, baseAxioms: 1,   power: 3,   desc: "All aether production x3 per level." },
+  { id: "flux", name: "Law of Motion", baseAether: 1e120, baseAxioms: 3,    power: 2,   desc: "All flux production x2 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Law of Harmony", baseAether: 1e140, baseAxioms: 10, power: 2, desc: "All resonance production x2 per level, feeding permanent Aether bonuses." },
+  { id: "condense", name: "Law of Return", baseAether: 1e160, baseAxioms: 30, power: 2, desc: "All condensed aether x2 per level." },
+  { id: "prestige", name: "Law of Recurrence", baseAether: 1e200, baseAxioms: 100, power: 1.5, desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+];
+export const LAW_AETHER_COST_MULT = 1e30;
+export const LAW_AXIOM_COST_MULT = 1e4;
+
+// ---- Unbinding (fifth reset layer) -----------------------------------------
+// Unbinding turns lifetime Axioms into permanent Essence and restarts the
+// Convergence ladder. Its requirement jumps by 1e60 each time. Reward growth is
+// tied to that threshold, never to overshoot, and (1/5 gain) * (power 5) = 1:
+// the Essence multiplier grows at the same exponent as the next requirement,
+// preventing both a hard wall and reset-reward runaway.
+export const UNBIND_REQ_AXIOM_BASE = 1e120;
+export const UNBIND_REQ_MULT = 1e60;
+export const UNBIND_GAIN_EXP = 1 / 5;
+export const UNBIND_MULT_EXP = 5;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export const AUTOSAVE_SECONDS = 10;

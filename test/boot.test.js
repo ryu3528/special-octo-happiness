@@ -107,12 +107,13 @@ test("the game boots with a live header and a rendered panel", () => {
   assert.ok(renderLoop, "400 ms render loop is running");
   assert.ok(saveLoop, "autosave loop is running");
   assert.ok(renderLoop.fn() === undefined);
-  for (const id of ["aether", "aetherPS", "flux", "resonance", "echoes", "axioms"]) {
+  for (const id of ["aether", "aetherPS", "flux", "resonance", "echoes", "axioms", "essence"]) {
     assert.ok(el(id).textContent.length > 0, `${id} is empty`);
   }
   assert.ok(el("view").innerHTML.includes("Generators"));
-  assert.ok(el("tabs").innerHTML.includes('data-tab="conduits"'));
-  assert.ok(el("tabs").innerHTML.includes('data-tab="attune"'));
+  assert.ok(el("tabs").innerHTML.includes('data-tab="produce"'));
+  assert.ok(el("tabs").innerHTML.includes('data-tab="permanent"'));
+  assert.equal((el("tabs").innerHTML.match(/data-tab=/g) || []).length, 5);
   assert.equal(/expansion/i.test(el("expansions").innerHTML), false);
 });
 
@@ -124,12 +125,14 @@ test("harvesting increases aether", () => {
   assert.notEqual(shown, "0");
 });
 
-test("tab clicks switch panels", () => {
-  el("tabs").clickChild("[data-tab]", { tab: "relays" });
+test("workspace and section clicks switch panels", () => {
+  el("tabs").clickChild("[data-tab]", { tab: "automation" });
   assert.ok(el("view").innerHTML.includes("Relay"));
-  el("tabs").clickChild("[data-tab]", { tab: "attune" });
+  el("tabs").clickChild("[data-tab]", { tab: "permanent" });
+  assert.ok(el("view").innerHTML.includes("Resonance"));
+  el("view").clickChild("[data-section]", { group: "permanent", section: "attune" });
   assert.ok(el("view").innerHTML.includes("Attunement"));
-  el("tabs").clickChild("[data-tab]", { tab: "stats" });
+  el("tabs").clickChild("[data-tab]", { tab: "records" });
   assert.ok(el("view").innerHTML.includes("Stats"));
 });
 

@@ -36,23 +36,56 @@ function maxAffordableBulk(bulkCost, affordable, room) {
 
 // ---- derived values -------------------------------------------------------
 
+function assertGenerator(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.GEN_COUNT) {
+    throw new RangeError(`generator index ${i}`);
+  }
+}
+
+/** The multiplier a tier has earned from its own Upgrades and Conduits. */
+export function genStackMult(state, i) {
+  assertGenerator(i);
+  return D(C.UPG_POWER)
+    .pow(state.upg[i])
+    .mul(D(C.CONDUITS[i].power).pow(state.conduits[i]));
+}
+
+/**
+ * Deep-stack surcharge on future units. The first GEN_STACK_FREE_MULT of a
+ * tier's stack keeps the quick early-game acceleration. Above that threshold,
+ * output and future unit price rise together, capping marginal unit value. This
+ * fixes permanent one-tier dominance without the early-game stall caused by
+ * pricing every upgrade into every unit from level one (AUDIT finding 36).
+ */
+export function genStackCostMult(state, i) {
+  return Decimal.max(D(1), genStackMult(state, i).div(C.GEN_STACK_FREE_MULT));
+}
+
 export function genUnitCost(state, i) {
+  assertGenerator(i);
   const g = C.GENERATORS[i];
-  return D(g.baseCost).mul(D(C.GEN_COST_MULT).pow(state.gens[i]));
+  return D(g.baseCost)
+    .mul(D(C.GEN_COST_MULT).pow(state.gens[i]))
+    .mul(genStackCostMult(state, i));
 }
 
 export function genBulkCost(state, i, k) {
+  assertGenerator(i);
+  if (!Number.isInteger(k) || k < 0) throw new RangeError(`generator count ${k}`);
   const g = C.GENERATORS[i];
   const n = state.gens[i];
   const r = C.GEN_COST_MULT;
-  // base * r^n * (r^k - 1) / (r - 1)
+  // base * surcharge * r^n * (r^k - 1) / (r - 1); the surcharge is constant
+  // across a bulk buy (Upgrades and Conduits do not change while buying).
   return D(g.baseCost)
+    .mul(genStackCostMult(state, i))
     .mul(D(r).pow(n))
     .mul(D(r).pow(k).sub(1))
     .div(r - 1);
 }
 
 export function maxAffordableGen(state, i) {
+  assertGenerator(i);
   const room = MAX_GEN_COUNT - state.gens[i];
   const money = state.aether;
   return maxAffordableBulk(
@@ -63,6 +96,7 @@ export function maxAffordableGen(state, i) {
 }
 
 export function upgCost(state, i) {
+  assertGenerator(i);
   const g = C.GENERATORS[i];
   return D(g.baseCost * C.UPG_COST_BASE).mul(D(C.UPG_COST_MULT).pow(state.upg[i]));
 }
@@ -162,6 +196,34 @@ export function attunementMods(state) {
   return out;
 }
 
+// ---- Aether Laws (Aether + Axiom shop) ------------------------------------
+
+function assertLaw(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.AETHER_LAWS.length) {
+    throw new RangeError(`aether law index ${i}`);
+  }
+}
+
+export function lawCost(state, i) {
+  assertLaw(i);
+  const law = C.AETHER_LAWS[i];
+  const level = state.laws[i];
+  return {
+    aether: D(law.baseAether).mul(D(C.LAW_AETHER_COST_MULT).pow(level)),
+    axioms: D(law.baseAxioms).mul(D(C.LAW_AXIOM_COST_MULT).pow(level)),
+  };
+}
+
+/** Permanent Aether Law multipliers, keyed by Law id. */
+export function lawMods(state) {
+  const out = {};
+  for (let i = 0; i < C.AETHER_LAWS.length; i++) {
+    const law = C.AETHER_LAWS[i];
+    out[law.id] = D(law.power).pow(state.laws[i]);
+  }
+  return out;
+}
+
 // ---- Relays (permanent automation) ---------------------------------------
 
 const RELAY_INDEX = Object.fromEntries(C.RELAYS.map((r, i) => [r.id, i]));
@@ -197,19 +259,27 @@ export function globalMult(state, now = Date.now()) {
   const stardustMult = D(1).add(state.stardust).pow(C.ASC_MULT_EXP);
   const coresMult = D(1).add(state.cores).pow(C.SING_MULT_EXP);
   const echoMult = D(1).add(state.echoTotal).pow(C.TRANSCEND_MULT_EXP);
-  const axiomMult = D(1).add(state.axioms).pow(C.CONVERGE_MULT_EXP);
+  // Lifetime totals drive spendable-currency multipliers. Buying an Aether Law
+  // or Relay must never reduce production and become a hidden progression trap.
+  const axiomTotal = Decimal.max(state.axioms, state.axiomTotal);
+  const essenceTotal = Decimal.max(state.essence, state.essenceTotal);
+  const axiomMult = D(1).add(axiomTotal).pow(C.CONVERGE_MULT_EXP);
+  const essenceMult = D(1).add(essenceTotal).pow(C.UNBIND_MULT_EXP);
   const ampMult = D(C.AMP_POWER).pow(state.amp);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
   const attu = attunementMods(state);
+  const laws = lawMods(state);
   return stardustMult
     .mul(coresMult)
     .mul(echoMult)
     .mul(axiomMult)
+    .mul(essenceMult)
     .mul(ampMult)
     .mul(surge)
     .mul(res.aether)
-    .mul(attu.aether);
+    .mul(attu.aether)
+    .mul(laws.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
@@ -239,11 +309,32 @@ export function fluxPS(state) {
   return total
     .mul(D(1).add(D(0.25).mul(state.amp)))
     .mul(resonanceMods(state).flux)
-    .mul(attunementMods(state).flux);
+    .mul(attunementMods(state).flux)
+    .mul(lawMods(state).flux);
 }
 
 export function clickGain(state, now = Date.now()) {
   const ps = aetherPS(state, now);
+  if (ps.isZero()) {
+    // A permanent deep stack can make every first generator cost far more than
+    // CLICK_MIN after a reset. Close only the gap to the cheapest first unit in
+    // at most PRIME_CLICKS Harvests; once it is affordable, Harvest falls back
+    // to CLICK_MIN. The gap cap prevents players from farming the scaled seed
+    // forever instead of buying a generator.
+    let target = null;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      const cost = genUnitCost(state, i);
+      if (target === null || cost.lt(target)) target = cost;
+    }
+    if (target !== null && state.aether.lt(target)) {
+      const gap = target.sub(state.aether);
+      const step = Decimal.max(target.div(C.PRIME_CLICKS), D(C.CLICK_MIN));
+      // A one-part-per-trillion cushion on the closing click prevents Decimal
+      // mantissa dust from leaving the balance infinitesimally below the unit.
+      if (gap.lte(step.mul(1.000000000001))) return gap.mul(1.000000000001);
+      return step;
+    }
+  }
   const frac = ps.mul(C.CLICK_FRACTION);
   return Decimal.max(frac, D(C.CLICK_MIN));
 }
@@ -257,20 +348,27 @@ export function condenseGain(state, now = Date.now()) {
   const attu = attunementMods(state);
   return Decimal.max(aetherPS(state, now).mul(C.CONDENSE_SECONDS), D(C.CONDENSE_MIN))
     .mul(resonanceMods(state).condense)
-    .mul(attu.condense);
+    .mul(attu.condense)
+    .mul(lawMods(state).condense);
 }
 
 // ---- resonance ------------------------------------------------------------
 
+function assertResonator(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.RES_COUNT) {
+    throw new RangeError(`resonator index ${i}`);
+  }
+}
+
 export function resUnitCost(state, i) {
-  if (!(i >= 0) || i >= C.RES_COUNT) throw new RangeError(`resonator index ${i}`);
+  assertResonator(i);
   const r = C.RESONATORS[i];
   return D(r.baseCost).mul(D(C.RES_COST_MULT).pow(state.resGens[i]));
 }
 
 export function resBulkCost(state, i, k) {
-  if (!(i >= 0) || i >= C.RES_COUNT) throw new RangeError(`resonator index ${i}`);
-  if (!Number.isFinite(k) || k < 0) throw new RangeError(`resonator count ${k}`);
+  assertResonator(i);
+  if (!Number.isInteger(k) || k < 0) throw new RangeError(`resonator count ${k}`);
   const r = C.RESONATORS[i];
   const n = state.resGens[i];
   const m = C.RES_COST_MULT;
@@ -282,7 +380,7 @@ export function resBulkCost(state, i, k) {
 }
 
 export function maxAffordableRes(state, i) {
-  if (!(i >= 0) || i >= C.RES_COUNT) throw new RangeError(`resonator index ${i}`);
+  assertResonator(i);
   const room = MAX_GEN_COUNT - state.resGens[i];
   const money = state.aether;
   return maxAffordableBulk(
@@ -302,11 +400,14 @@ export function resonancePS(state) {
   }
   return total
     .mul(resonanceMods(state).resonator)
-    .mul(attunementMods(state).resonance);
+    .mul(attunementMods(state).resonance)
+    .mul(lawMods(state).resonance);
 }
 
 export function resUpgCost(state, i) {
-  if (!(i >= 0) || i >= C.RES_UPGRADES.length) throw new RangeError(`harmony upgrade index ${i}`);
+  if (!Number.isInteger(i) || i < 0 || i >= C.RES_UPGRADES.length) {
+    throw new RangeError(`harmony upgrade index ${i}`);
+  }
   const u = C.RES_UPGRADES[i];
   return D(u.baseCost).mul(D(C.RES_UPG_COST_MULT).pow(state.resUpg[i]));
 }
@@ -331,6 +432,7 @@ export function ascensionGain(state) {
     .pow(C.ASC_GAIN_EXP)
     .mul(resonanceMods(state).stardust)
     .mul(attunementMods(state).stardust)
+    .mul(lawMods(state).prestige)
     .floor();
 }
 
@@ -348,6 +450,7 @@ export function singularityGain(state) {
     .pow(C.SING_GAIN_EXP)
     .mul(resonanceMods(state).cores)
     .mul(attunementMods(state).cores)
+    .mul(lawMods(state).prestige)
     .floor();
 }
 
@@ -376,6 +479,7 @@ export function transcendenceGain(state) {
     .pow(C.TRANSCEND_GAIN_EXP)
     .mul(resonanceMods(state).echoes)
     .mul(attunementMods(state).echo)
+    .mul(lawMods(state).prestige)
     .floor();
 }
 
@@ -386,30 +490,53 @@ export function canTranscend(state) {
   );
 }
 
-// ---- convergence (fourth, deepest reset layer) -----------------------------
+// ---- convergence (fourth reset layer) --------------------------------------
 
 export function convergenceReq(state) {
   return D(C.CONVERGE_REQ_ECHO_BASE).mul(D(C.CONVERGE_REQ_MULT).pow(state.conv));
 }
 
 /**
- * Axioms are derived from the lifetime Echo threshold, never from the
- * overshoot: p*q = (1/5)*5 = 1, the same anti-runaway invariant as every other
- * layer. Convergence is gated on `echoTotal` (lifetime Echoes) so a run has to
- * actually climb the whole Transcendence ladder to reach it.
+ * Axioms are derived from the lifetime Echo threshold, never from overshoot.
+ * Convergence deliberately has a stronger p*q than the lower layers to carry
+ * the player through the long Axiom ladder, while its 1e6 threshold jumps and
+ * relay run floor still bound its cadence. The Law multiplier is finite and
+ * paid for by cost curves that outgrow it.
  */
 export function convergenceGain(state) {
   const ratio = convergenceReq(state).div(C.CONVERGE_REQ_ECHO_BASE);
-  return ratio.pow(C.CONVERGE_GAIN_EXP).floor();
+  return ratio
+    .pow(C.CONVERGE_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .floor();
 }
 
 export function canConverge(state) {
   return state.echoTotal.gte(convergenceReq(state));
 }
 
+// ---- unbinding (fifth reset layer) ----------------------------------------
+
+export function unbindingReq(state) {
+  return D(C.UNBIND_REQ_AXIOM_BASE).mul(D(C.UNBIND_REQ_MULT).pow(state.unbind));
+}
+
+export function unbindingGain(state) {
+  const ratio = unbindingReq(state).div(C.UNBIND_REQ_AXIOM_BASE);
+  return ratio
+    .pow(C.UNBIND_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .floor();
+}
+
+export function canUnbind(state) {
+  return state.axiomTotal.gte(unbindingReq(state));
+}
+
 // ---- state lifecycle ------------------------------------------------------
 
 export function createState(now = Date.now()) {
+  const stamp = Number.isFinite(now) && now >= 0 ? Math.floor(now) : Date.now();
   return {
     v: C.SAVE_VERSION,
     aether: D(0),
@@ -425,21 +552,26 @@ export function createState(now = Date.now()) {
     echoes: D(0),
     echoTotal: D(0),
     axioms: D(0),
+    axiomTotal: D(0),
+    essence: D(0),
+    essenceTotal: D(0),
     asc: 0,
     sing: 0,
     trans: 0,
     conv: 0,
+    unbind: 0,
     resGens: new Array(C.RES_COUNT).fill(0),
     resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     conduits: new Array(C.GEN_COUNT).fill(0),
     attunements: new Array(C.ATTUNEMENTS.length).fill(0),
+    laws: new Array(C.AETHER_LAWS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     condenses: 0,
     surgeEnd: 0,
     surgeReadyAt: 0,
     runSeconds: 0,
-    last: now,
-    started: now,
+    last: stamp,
+    started: stamp,
     clicks: 0,
     playSeconds: 0,
   };
@@ -490,8 +622,8 @@ export function transcend(state) {
   state.echoes = state.echoes.add(gain);
   state.echoTotal = state.echoTotal.add(gain);
   state.trans += 1;
-  // The deepest reset wipes everything below it: the run, Stardust, Ascension,
-  // Cores, Singularity. Echoes, Resonance and Harmony Upgrades are permanent.
+  // This reset wipes the layers below it: the run, Stardust, Ascension, Cores
+  // and Singularity. Echoes, Resonance and Harmony Upgrades are permanent.
   resetRun(state);
   state.stardust = D(0);
   state.cores = D(0);
@@ -505,15 +637,13 @@ export function converge(state) {
   const gain = convergenceGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
   state.axioms = state.axioms.add(gain);
+  state.axiomTotal = state.axiomTotal.add(gain);
   state.conv += 1;
   // Convergence wipes the run, Stardust, Cores and the whole Echo balance, and
   // replaces them with permanent Axioms. The Transcendence counter is *kept*:
   // it is the record of how far up the ladder the player has climbed, and the
-  // layer is tuned so that every Convergence is paid for by exactly two more
-  // ladder levels (see CONVERGE_REQ_MULT in config.js). Restarting the ladder
-  // from zero would make every cycle cost one extra level's worth of resets
-  // forever, which is the one thing that made the layer grind instead of hum.
-  // Conduits, Attunements, Relays, Resonance and Harmony Upgrades persist.
+  // layer is tuned so that each Convergence is paid for by a few more ladder
+  // levels. Conduits, Attunements, Laws, Relays, Resonance and Harmony persist.
   resetRun(state);
   state.stardust = D(0);
   state.cores = D(0);
@@ -521,6 +651,32 @@ export function converge(state) {
   state.echoTotal = D(0);
   state.asc = 0;
   state.sing = 0;
+  return { ok: true, gain };
+}
+
+export function unbind(state) {
+  if (!canUnbind(state)) return { ok: false, reason: "requirement" };
+  const gain = unbindingGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.essence = state.essence.add(gain);
+  state.essenceTotal = state.essenceTotal.add(gain);
+  state.unbind += 1;
+
+  // Unbinding restarts every reset ladder below Essence. Permanent investment
+  // tracks survive: Resonance/Harmony, Conduits, Attunements, Aether Laws and
+  // Relays. Lifetime Axioms are cycle-local so a new Unbinding must rebuild the
+  // Convergence ladder rather than reusing the previous threshold forever.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.echoes = D(0);
+  state.echoTotal = D(0);
+  state.axioms = D(0);
+  state.axiomTotal = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  state.trans = 0;
+  state.conv = 0;
   return { ok: true, gain };
 }
 
@@ -542,7 +698,10 @@ function charge(state, field, cost) {
 }
 
 export function buyGen(state, i, k = 1) {
-  if (!Number.isInteger(k) || k <= 0) return { ok: false, reason: "amount" };
+  assertGenerator(i);
+  if (!Number.isInteger(k) || k <= 0 || k > MAX_GEN_COUNT - state.gens[i]) {
+    return { ok: false, reason: "amount" };
+  }
   const cost = genBulkCost(state, i, k);
   if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
   charge(state, "aether", cost);
@@ -557,6 +716,7 @@ export function buyGenMax(state, i) {
 }
 
 export function buyUpg(state, i) {
+  assertGenerator(i);
   const cost = upgCost(state, i);
   if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
   charge(state, "aether", cost);
@@ -597,6 +757,7 @@ export function click(state, now = Date.now()) {
 }
 
 export function surge(state, now = Date.now()) {
+  if (!Number.isFinite(now) || now < 0) return { ok: false, reason: "time" };
   if (now < state.surgeReadyAt) return { ok: false, reason: "cooldown" };
   state.surgeEnd = now + C.SURGE_SECONDS * 1000;
   state.surgeReadyAt = state.surgeEnd + C.SURGE_COOLDOWN * 1000;
@@ -606,7 +767,10 @@ export function surge(state, now = Date.now()) {
 // ---- resonance / conduit / attunement / relay purchases -------------------
 
 export function buyResGen(state, i, k = 1) {
-  if (!Number.isInteger(k) || k <= 0) return { ok: false, reason: "amount" };
+  assertResonator(i);
+  if (!Number.isInteger(k) || k <= 0 || k > MAX_GEN_COUNT - state.resGens[i]) {
+    return { ok: false, reason: "amount" };
+  }
   const cost = resBulkCost(state, i, k);
   if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
   charge(state, "aether", cost);
@@ -621,6 +785,7 @@ export function buyResGenMax(state, i) {
 }
 
 export function buyResUpg(state, i) {
+  // resUpgCost performs the integer/range assertion.
   const cost = resUpgCost(state, i);
   if (state.resonance.lt(cost)) return { ok: false, reason: "resonance" };
   charge(state, "resonance", cost);
@@ -630,7 +795,9 @@ export function buyResUpg(state, i) {
 
 export function buyConduit(state, i, k = 1) {
   assertConduit(i);
-  if (!Number.isInteger(k) || k <= 0) return { ok: false, reason: "amount" };
+  if (!Number.isInteger(k) || k <= 0 || k > MAX_GEN_COUNT - state.conduits[i]) {
+    return { ok: false, reason: "amount" };
+  }
   const cost = conduitBulkCost(state, i, k);
   if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
   charge(state, "aether", cost);
@@ -649,6 +816,18 @@ export function buyAttunement(state, i) {
   if (state.echoes.lt(cost)) return { ok: false, reason: "echoes" };
   charge(state, "echoes", cost);
   state.attunements[i] += 1;
+  return { ok: true, cost };
+}
+
+export function buyLaw(state, i) {
+  assertLaw(i);
+  const cost = lawCost(state, i);
+  if (state.aether.lt(cost.aether) || state.axioms.lt(cost.axioms)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "axioms", cost.axioms);
+  state.laws[i] += 1;
   return { ok: true, cost };
 }
 
@@ -682,21 +861,24 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canConverge(state)
-    ? "converge"
-    : canTranscend(state)
-      ? "transcend"
-      : canSingularity(state)
-        ? "singularity"
-        : canAscend(state)
-          ? "ascend"
-          : null;
+  const pending = canUnbind(state)
+    ? "unbind"
+    : canConverge(state)
+      ? "converge"
+      : canTranscend(state)
+        ? "transcend"
+        : canSingularity(state)
+          ? "singularity"
+          : canAscend(state)
+            ? "ascend"
+            : null;
   // Relays only reset a run once it has had time to be productive. Without
   // this floor a fully automated game resets every fraction of a second, and
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
   if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
-    if (pending === "converge") converge(state);
+    if (pending === "unbind") unbind(state);
+    else if (pending === "converge") converge(state);
     else if (pending === "transcend") transcend(state);
     else if (pending === "singularity") singularity(state);
     else ascend(state);
@@ -728,11 +910,10 @@ export function runAutomation(state, now = Date.now()) {
       }
     }
     if (best >= 0) {
-      // Buy as many levels as the run can afford: Conduit cost climbs 12x per
-      // level, so this stays cost-limited (level ~ log12(aether)) instead of
-      // turning into a fixed purchase-per-tick clock.
-      if (!buyConduitMax(state, best).ok) buyConduit(state, best, 1);
-      actions++;
+      // A small bounded drip prevents this relay from draining the run before
+      // the Generator Relay can buy the now-more-expensive matching units.
+      if (buyConduit(state, best, C.CONDUIT_RELAY_LEVELS).ok ||
+          buyConduit(state, best, 1).ok) actions++;
     }
   }
 
@@ -842,6 +1023,9 @@ export function tick(state, dt, now = Date.now()) {
  * automation silently stopped the moment the tab closed.
  */
 export function applyOffline(state, now = Date.now()) {
+  if (!Number.isFinite(now) || now < 0) {
+    return { aether: D(0), flux: D(0), resonance: D(0), seconds: 0 };
+  }
   const dt = Math.min((now - state.last) / 1000, C.OFFLINE_CAP_SECONDS);
   if (!(dt > 0)) {
     state.last = now;

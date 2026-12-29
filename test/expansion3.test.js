@@ -378,7 +378,7 @@ test("v3 saves round-trip every new field", () => {
   s.conv = 3;
   s.conduits = [1, 2, 3, 4, 5, 6, 7, 8, 0, 0];
   s.attunements = [1, 2, 3, 4, 5, 6, 7];
-  s.relays = [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1];
+  s.relays = C.RELAYS.map((_, i) => (i % 2 === 0 ? 1 : 0));
   s.runSeconds = 42;
   const back = deserialize(serialize(s));
   assert.ok(back);
@@ -388,7 +388,7 @@ test("v3 saves round-trip every new field", () => {
   assert.equal(back.conv, 3);
   assert.deepEqual(back.conduits, [1, 2, 3, 4, 5, 6, 7, 8, 0, 0]);
   assert.deepEqual(back.attunements, [1, 2, 3, 4, 5, 6, 7]);
-  assert.deepEqual(back.relays, [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]);
+  assert.deepEqual(back.relays, C.RELAYS.map((_, i) => (i % 2 === 0 ? 1 : 0)));
   assert.equal(back.runSeconds, 42);
 });
 

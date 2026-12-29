@@ -209,7 +209,7 @@ test("the condense relay keeps the flux reserve for amplifiers", () => {
   assert.equal(s.condenses, before, "relay must not spend below its reserve");
 });
 
-test("v4 saves migrate to v5 with zero condenses", () => {
+test("v4 saves migrate forward with zero condenses", () => {
   const v4 = JSON.parse(serialize(fresh()));
   v4.v = 4;
   delete v4.condenses;

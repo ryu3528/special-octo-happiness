@@ -86,7 +86,8 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["gens", "upgs", "conduits", "amps", "flux", "res", "attune", "relays", "asc", "stats"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws"];
+const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
   const s = E.createState(1000);
@@ -122,15 +123,20 @@ test("every tab renders cleanly at googology scale", () => {
   s.echoes = D("1.9e19278");
   s.echoTotal = D("1.2e19278");
   s.axioms = D("1.001e9588");
+  s.axiomTotal = D("1.001e10000");
+  s.essence = D("1e1200");
+  s.essenceTotal = D("1e1500");
   s.asc = 400;
   s.sing = 300;
   s.trans = 15579;
   s.conv = 5887;
+  s.unbind = 120;
   s.resonance = D("1e12000");
   s.resGens = [300, 200, 100, 50, 20, 10];
   s.resUpg = new Array(7).fill(400);
   s.conduits = [188500, 10, 6, 5, 1, 0, 0, 0, 0, 0];
   s.attunements = new Array(C.ATTUNEMENTS.length).fill(21347);
+  s.laws = new Array(C.AETHER_LAWS.length).fill(5432);
   s.relays = new Array(C.RELAYS.length).fill(1);
   s.runSeconds = 90;
   s.playSeconds = 259200;
@@ -138,12 +144,20 @@ test("every tab renders cleanly at googology scale", () => {
   for (const tab of TABS) assertClean(render(s, tab), `late/${tab}`);
 });
 
-test("the expansion strip never mentions the internal expansion codename", () => {
+test("the five-workspace navigation replaces the old ten-tab row", () => {
+  const ui = new UI(E.createState(1000), anyAction);
+  const ids = [...ui.el.tabs.innerHTML.matchAll(/data-tab="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids, MAIN_TABS);
+  assert.ok(render(E.createState(1000), "produce").includes("data-section"));
+  assert.ok(render(E.createState(1000), "permanent").includes("Aether Laws"));
+});
+
+test("the path strip never mentions the internal iteration codename", () => {
   const s = E.createState(1000);
   const ui = new UI(s, anyAction);
   const html = ui.el.expansions.innerHTML + ui.el.tabs.innerHTML;
-  assert.equal(/expansion\s*\[?\s*3/i.test(html), false, "internal codename leaked into the UI");
-  assert.equal(/expansion/i.test(html), false, "expansion wording belongs in the docs, not the UI");
+  assert.equal(/expansion/i.test(html), false, "iteration wording belongs in the docs, not the UI");
+  assert.equal(/\[\s*5\s*\]/.test(html), false, "internal iteration number leaked into the UI");
 });
 
 test("the relay panel explains the minimum run length", () => {
@@ -168,10 +182,17 @@ test("the header hides currencies that do not exist yet", () => {
   assert.equal(getEl("res-stardust").classList.contains("hidden"), true);
   assert.equal(getEl("res-echoes").classList.contains("hidden"), true);
   assert.equal(getEl("res-axioms").classList.contains("hidden"), true);
+  assert.equal(getEl("res-essence").classList.contains("hidden"), true);
   s.conv = 1;
   s.axioms = D(1);
+  s.axiomTotal = D(1);
   ui.renderHeader(1000);
   assert.equal(getEl("res-axioms").classList.contains("hidden"), false);
+  s.unbind = 1;
+  s.essence = D(1);
+  s.essenceTotal = D(1);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-essence").classList.contains("hidden"), false);
 });
 
 test("the Horizon tier is listed in the expansion strip, with no version number", () => {
