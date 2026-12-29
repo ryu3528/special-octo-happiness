@@ -320,6 +320,15 @@ Expansion 3. The save format moves to v4.
 35. **The stagnation check's budget was too small for ten tiers.** It spent 1e12 aether on
     upgrades, which no longer covers the new tiers. The budget is now 1e14.
 
+37. **Condense was a flux-to-aether loophole.** `condense` cost a flat 10 flux for 30 s of
+    current production, and nothing made the next condense more expensive. From 1,000,000 flux
+    the game gave 100,000 condenses, about 3 million seconds of production, and the condense relay
+    could make up to 100 per second. The income bypassed every generator cost curve. **Fix:**
+    each condense in a run costs `CONDENSE_COST_MULT` (1.5x) more flux than the last. The count is
+    a new persisted field, `condenses`, reset with the run. The condense relay keeps its reserve
+    at 100x the current price. The same 1e6 flux now buys 26 condenses. Save version bumped to v5
+    with a migration. Covered by `test/expansion4.test.js`.
+
 ## Content
 
 - **Horizon tier.** Event Horizon (6e10 base, 8.5e7 aether/unit, 6,000 flux/unit) and Paradox
@@ -346,7 +355,7 @@ Expansion 3. The save format moves to v4.
 
 ## Verification
 
-- `npm test`: **109 tests, 0 failures**. `test/expansion4.test.js` covers the Horizon tier, the
+- `npm test`: **116 tests, 0 failures** (109 after the Horizon work, plus 7 for condense escalation). `test/expansion4.test.js` covers the Horizon tier, the
   v3 to v4 migration, the padding of short generator arrays, offline automation, and offline
   step accuracy. `test/ui.test.js` gained checks for the Horizon chip and the Convergence text.
 - `npm run simulate` (one simulated day): the milestones match Expansion 3 to within 10 seconds,

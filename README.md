@@ -29,7 +29,9 @@ economy.
   deep end of the generator list.
 - **Upgrades** triple one generator's output.
 - **Amplifiers** cost Aether *and* Flux and double all Aether production.
-- **Condense** turns Flux straight into a lump of Aether.
+- **Condense** turns Flux straight into a lump of Aether: 30 seconds of production for
+  10 Flux. Each condense in a run costs 1.5x more Flux than the last, and the count resets
+  with the run, so a Flux stockpile buys only a logarithmic number of condenses.
 - **Conduits** are permanent per-generator amplifiers: each level doubles that
   generator's Aether output and raises its Flux output ×1.15, forever.
 
@@ -104,10 +106,10 @@ manual purchases until the relays take over:
 | First amplifier | 5 m 20 s |
 | First conduit | 5 m 40 s |
 | First relay | 7 m 20 s |
-| First Ascension | 9 m 20 s |
-| First Singularity | 12 m 30 s |
-| First Transcendence | 28 m 40 s |
-| First Attunement | 42 m 40 s |
+| First Ascension | 9 m 40 s |
+| First Singularity | 12 m 50 s |
+| First Transcendence | 29 m 0 s |
+| First Attunement | 43 m 0 s |
 | Every relay installed | 1 h 2 m |
 | First Convergence | 1 h 35 m |
 | Convergence #10 | 1 h 54 m |
@@ -147,7 +149,7 @@ you actually run is the efficient play.
 ## Development
 
 ```bash
-npm test           # 109 unit/wiring tests
+npm test           # 116 unit/wiring tests
 npm run simulate   # headless balance + pacing report
 SIM_SECONDS=86400 npm run simulate
 TRACE=1 npm run simulate   # per-Convergence trace
