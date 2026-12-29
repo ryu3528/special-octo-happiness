@@ -25,7 +25,8 @@ economy.
 **Aether, the primary currency.** Everything is bought with it.
 
 - **Generators** produce Aether every second; from the Flux Condenser upward they also
-  produce **Flux**.
+  produce **Flux**. The **Horizon** tier (Event Horizon, Paradox Engine) sits at the
+  deep end of the generator list.
 - **Upgrades** triple one generator's output.
 - **Amplifiers** cost Aether *and* Flux and double all Aether production.
 - **Condense** turns Flux straight into a lump of Aether.
@@ -103,7 +104,7 @@ manual purchases until the relays take over:
 | First amplifier | 5 m 20 s |
 | First conduit | 5 m 40 s |
 | First relay | 7 m 20 s |
-| First Ascension | 9 m 30 s |
+| First Ascension | 9 m 20 s |
 | First Singularity | 12 m 30 s |
 | First Transcendence | 28 m 40 s |
 | First Attunement | 42 m 40 s |
@@ -120,9 +121,23 @@ accelerating or stalling. After one simulated day the run has reached 1.001e3039
 Axioms, 6.3e6181 lifetime Echoes, 6.8e3 levels in every Attunement and 4.3e64981
 lifetime Aether, still climbing on every axis.
 
-Both stagnation checks stay finite with the new systems in place: 1e12 Aether of
-upgrades buys a ×2.63 production gain, and 1e30 Aether buys 164 Conduit levels for a
-×65,714 gain (a finite step, not a new exponent).
+Both stagnation checks stay finite with the Horizon tier in place: 1e14 Aether of
+upgrades across the ten generator tiers buys only a ×1.002 production gain (the Paradox
+Engine's 50 units dominate the baseline, so this check is weak; see the open issue below),
+and 1e30 Aether buys 192 Conduit levels for a ×2,106 gain (a finite step, not a new exponent).
+
+## Open balance issue: one tier dominates
+
+The simulated player, which buys by value per aether, never buys anything but **Spark
+Collectors** for the whole game: after 1,000 Convergences it owns 91 Sparks, 60,206 Spark
+Conduit levels, and no other generator at all. The cause is structural. Upgrades and Conduits
+multiply a tier's *output* without changing the *price* of its next unit. A Spark unit bought
+late in a run therefore produces 2^60,000 times what a fresh Coil does, for almost the same
+price, so no other tier is ever the best buy. The Horizon tier is built, saved and tested, but
+the optimal player never reaches it. Fixing this needs a deliberate economy change, not a
+one-line tweak. Two candidate fixes were tried and measured: pricing units by upgrade level
+(no change in behaviour), and pricing units by both upgrade and Conduit level (the run stalls
+before the first Singularity). Both were reverted. See AUDIT.md, finding 36.
 
 Conduit levels are logarithmic in the Aether spent (the cost grows ×12 per level), so a
 late-game Conduit sits in the tens of thousands of levels rather than being swept — and
@@ -132,7 +147,7 @@ you actually run is the efficient play.
 ## Development
 
 ```bash
-npm test           # 98 unit/wiring tests
+npm test           # 109 unit/wiring tests
 npm run simulate   # headless balance + pacing report
 SIM_SECONDS=86400 npm run simulate
 TRACE=1 npm run simulate   # per-Convergence trace

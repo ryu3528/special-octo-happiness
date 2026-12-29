@@ -8,6 +8,9 @@
  *  - v3 adds lifetime Echoes (`echoTotal`, which drives the passive Echo
  *    multiplier), the Echo Attunement shop, permanent Conduits, Relays and the
  *    Convergence ladder (`axioms`, `conv`).
+ *  - v4 adds the Horizon generator tier. Per-generator arrays (gens, upg,
+ *    conduits) grow from 8 to 10 entries; `safeArr` pads them with zeros, so
+ *    the migration only has to bump the version.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -54,6 +57,11 @@ function migrateV1(o) {
     resUpg: [],
     trans: 0,
   };
+}
+
+/** v3 -> v4: new generator tiers start at zero (padded by safeArr). */
+function migrateV3(o) {
+  return { ...o, v: 4 };
 }
 
 /** v2 -> v3: lifetime Echoes start at the player's current Echoes. */
@@ -118,6 +126,7 @@ export function deserialize(raw) {
   // Migrate older payloads forward one version at a time.
   if (o.v === 1) o = migrateV1(o);
   if (o.v === 2) o = migrateV2(o);
+  if (o.v === 3) o = migrateV3(o);
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());

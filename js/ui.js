@@ -25,6 +25,7 @@ const TABS = [
 
 const EXPANSIONS = [
   { name: "Core", tag: "Generators", desc: "Generators, upgrades, amplifiers, flux and the Ascension reset." },
+  { name: "Horizon", tag: "Deep generators", desc: "Event Horizon and Paradox Engine: the deepest aether generators, reached late in a run." },
   { name: "Resonance", tag: "Permanent", desc: "Aether-bought resonators; Resonance and Harmony Upgrades survive every reset." },
   { name: "Transcendence", tag: "Deep reset", desc: "Wipes the lower layers and grants Echoes, which multiply all aether production." },
   { name: "Convergence", tag: "Deepest reset", desc: "Conduits and Attunements make progress permanent; Convergence turns the whole ladder into Axioms." },
@@ -465,7 +466,7 @@ export class UI {
         label: "Transcend",
       })}
       <h2>Convergence</h2>
-      <p class="hint">The deepest reset. It wipes the entire Transcendence ladder — run, Stardust, Cores and every Echo — and grants Axioms, which multiply everything permanently. Requirements scale ${fmt(D(C.CONVERGE_REQ_MULT))}x per level. Conduits, Attunements, Relays, Resonance and Harmony Upgrades survive.</p>
+      <p class="hint">The deepest reset. It wipes the entire Transcendence ladder — run, Stardust, Cores and every Echo — and grants Axioms, which multiply everything permanently. Requirements scale 1e${Math.round(Math.log10(C.CONVERGE_REQ_MULT))}x per level. Conduits, Attunements, Relays, Resonance and Harmony Upgrades survive.</p>
       ${this._prestigeRow({
         title: "Converge",
         count: `x${fmtInt(s.conv)}`,

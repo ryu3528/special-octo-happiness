@@ -58,6 +58,36 @@ function bestResonator(s) {
   return best;
 }
 
+/** Aether per second added by one more unit of generator i, per aether spent. */
+function genValue(s, i) {
+  const out = D(C.GENERATORS[i].aether).mul(D(C.UPG_POWER).pow(s.upg[i])).mul(E.conduitAetherMult(s, i));
+  return out.div(E.genUnitCost(s, i));
+}
+
+/** Aether per second added by the next upgrade of tier i, per aether spent. */
+function upgradeValue(s, i) {
+  const out = D(C.GENERATORS[i].aether)
+    .mul(s.gens[i])
+    .mul(D(C.UPG_POWER).pow(s.upg[i]))
+    .mul(E.conduitAetherMult(s, i));
+  return out.mul(C.UPG_POWER - 1).div(E.upgCost(s, i));
+}
+
+function bestUpgradeValue(s) {
+  let best = -1;
+  let bestV = D(0);
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    if (s.gens[i] === 0) continue;
+    if (s.aether.lt(E.upgCost(s, i))) continue;
+    const v = upgradeValue(s, i);
+    if (v.gt(bestV)) {
+      bestV = v;
+      best = i;
+    }
+  }
+  return best;
+}
+
 function cheapestUpgrade(s) {
   let best = -1;
   let bestCost = null;
@@ -134,12 +164,14 @@ function manualPurchases(s, t) {
     for (let guard = 0; guard < 50 && E.buyAmp(s).ok; guard++) {
       /* spend */
     }
-    const u = cheapestUpgrade(s);
-    if (u >= 0) E.buyUpg(s, u);
-    else {
-      const g = bestGenerator(s);
-      if (g >= 0) E.buyGen(s, g, 1);
-    }
+    // Upgrades and new generators compete on value per aether: an upgrade adds
+    // (UPG_POWER - 1) x the tier's current output, a generator adds one unit of
+    // output. Buying the cheaper-to-grow option by value keeps every tier in use.
+    const u = bestUpgradeValue(s);
+    const g = bestGenerator(s);
+    const gv = g >= 0 ? genValue(s, g) : null;
+    if (u >= 0 && (gv === null || upgradeValue(s, u).gte(gv))) E.buyUpg(s, u);
+    else if (g >= 0) E.buyGen(s, g, 1);
     const r = bestResonator(s);
     if (r >= 0) E.buyResGenMax(s, r);
     if (s.flux.gte(D(CI_MIN))) E.condense(s, t * 1000);
@@ -194,7 +226,7 @@ while (t < MAX_SECONDS) {
       console.log(
         `CONV #${s.conv} t=${Math.round(t / 60)}m gap=${Math.round((t - (convTimes[convTimes.length - 2] ?? 0)) / 60)}m ` +
           `trans=${s.trans} axioms=${s.axioms.toString()} aetherPS=${E.aetherPS(s, t * 1000).toString()} ` +
-          `conduit=${s.conduits.reduce((a, b) => a + b, 0)} attu0=${s.attunements[0]} life=${s.lifeAether.toString()}`
+          `gens=${s.gens.join(",")} conduit=${s.conduits.reduce((a, b) => a + b, 0)} attu0=${s.attunements[0]} life=${s.lifeAether.toString()}`
       );
     }
     lastConv = s.conv;
@@ -211,6 +243,8 @@ while (t < MAX_SECONDS) {
   if (s.conduits.some((x) => x > 0)) note("first conduit", t, s);
   if (s.relays.some((x) => x > 0)) note("first relay", t, s);
   if (s.relays.every((x) => x > 0)) note("all relays", t, s);
+  if (s.gens[8] > 0) note("first horizon generator", t, s);
+  if (s.gens[9] > 0) note("first paradox engine", t, s);
   if (s.stardust.gt(0)) note("first stardust", t, s);
   if (s.cores.gt(0)) note("first cores", t, s);
   if (s.echoes.gt(0)) note("first echoes", t, s);
@@ -240,6 +274,7 @@ console.log("  echoes        ", s.echoes.toString(), "(lifetime", s.echoTotal.to
 console.log("  axioms        ", s.axioms.toString());
 console.log("  asc/sing/trans/conv", s.asc, "/", s.sing, "/", s.trans, "/", s.conv);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
+console.log("  generators    ", s.gens.join(","));
 console.log("  attunements   ", s.attunements.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lifetime      ", s.lifeAether.toString());
@@ -257,11 +292,11 @@ if (convTimes.length) {
 console.log("\nStagnation checks:");
 const check = E.createState(0);
 check.gens = new Array(C.GEN_COUNT).fill(50);
-check.aether = D(1e12);
+check.aether = D(1e14);
 const before = E.aetherPS(check, 0);
 let bought = 0;
 for (let i = 0; i < C.GEN_COUNT; i++) while (E.buyUpg(check, i).ok) bought++;
-console.log("  upgrades bought with 1e12 aether:", bought);
+console.log("  upgrades bought with 1e14 aether:", bought);
 console.log("  production before/after:", before.toString(), "->", E.aetherPS(check, 0).toString());
 console.log("  ratio:", E.aetherPS(check, 0).div(before).toString(), "(finite => income stagnates)");
 

@@ -825,14 +825,37 @@ export function tick(state, dt, now = Date.now()) {
   return { aether: a, flux: f, resonance: res };
 }
 
-/** Apply offline progress based on the stored timestamp. */
+/**
+ * Apply offline progress based on the stored timestamp.
+ *
+ * Away time is replayed in OFFLINE_STEP_SECONDS chunks with the automation pass
+ * run between them, exactly like live play. Before this, a player with relays
+ * installed earned production while away but no purchases or resets, so
+ * automation silently stopped the moment the tab closed.
+ */
 export function applyOffline(state, now = Date.now()) {
   const dt = Math.min((now - state.last) / 1000, C.OFFLINE_CAP_SECONDS);
   if (!(dt > 0)) {
     state.last = now;
     return { aether: D(0), flux: D(0), resonance: D(0), seconds: 0 };
   }
-  const gained = tick(state, dt, now);
+  const start = now - dt * 1000;
+  let left = dt;
+  let elapsed = 0;
+  let aether = D(0);
+  let flux = D(0);
+  let resonance = D(0);
+  while (left > 0) {
+    const step = Math.min(left, C.OFFLINE_STEP_SECONDS);
+    elapsed += step;
+    const t = start + elapsed * 1000;
+    const gained = tick(state, step, t);
+    aether = aether.add(gained.aether);
+    flux = flux.add(gained.flux);
+    resonance = resonance.add(gained.resonance);
+    runAutomation(state, t);
+    left -= step;
+  }
   state.last = now;
-  return { ...gained, seconds: dt };
+  return { aether, flux, resonance, seconds: dt };
 }

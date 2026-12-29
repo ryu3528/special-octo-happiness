@@ -97,14 +97,14 @@ test("every tab renders cleanly mid-run", () => {
   const s = E.createState(1000);
   s.aether = D("1.5e12");
   s.runAether = D("1.5e12");
-  s.gens = [40, 25, 12, 6, 3, 1, 0, 0];
-  s.upg = [3, 2, 1, 1, 0, 0, 0, 0];
+  s.gens = [40, 25, 12, 6, 3, 1, 0, 0, 0, 0];
+  s.upg = [3, 2, 1, 1, 0, 0, 0, 0, 0, 0];
   s.amp = 2;
   s.flux = D("1.2e6");
   s.resonance = D("3.4e4");
   s.resGens = [8, 3, 1, 0, 0, 0];
   s.resUpg = [2, 1, 0, 0, 0, 0, 0];
-  s.conduits = [4, 2, 1, 0, 0, 0, 0, 0];
+  s.conduits = [4, 2, 1, 0, 0, 0, 0, 0, 0, 0];
   for (const tab of TABS) assertClean(render(s, tab), `mid/${tab}`);
 });
 
@@ -113,8 +113,8 @@ test("every tab renders cleanly at googology scale", () => {
   s.aether = D("1.2e203434");
   s.lifeAether = D("2.4e203434");
   s.runAether = D("1.2e203434");
-  s.gens = [5000, 4000, 3000, 2000, 1000, 500, 200, 100];
-  s.upg = new Array(8).fill(150);
+  s.gens = [5000, 4000, 3000, 2000, 1000, 500, 200, 100, 0, 0];
+  s.upg = new Array(10).fill(150);
   s.amp = 900;
   s.flux = D("1e5000");
   s.stardust = D("1e9000");
@@ -129,7 +129,7 @@ test("every tab renders cleanly at googology scale", () => {
   s.resonance = D("1e12000");
   s.resGens = [300, 200, 100, 50, 20, 10];
   s.resUpg = new Array(7).fill(400);
-  s.conduits = [188500, 10, 6, 5, 1, 0, 0, 0];
+  s.conduits = [188500, 10, 6, 5, 1, 0, 0, 0, 0, 0];
   s.attunements = new Array(C.ATTUNEMENTS.length).fill(21347);
   s.relays = new Array(C.RELAYS.length).fill(1);
   s.runSeconds = 90;
@@ -172,4 +172,19 @@ test("the header hides currencies that do not exist yet", () => {
   s.axioms = D(1);
   ui.renderHeader(1000);
   assert.equal(getEl("res-axioms").classList.contains("hidden"), false);
+});
+
+test("the Horizon tier is listed in the expansion strip, with no version number", () => {
+  const s = E.createState(1000);
+  const ui = new UI(s, anyAction);
+  const html = ui.el.expansions.innerHTML;
+  assert.ok(html.includes("Horizon"));
+  assert.equal(/expansion/i.test(html), false);
+  assert.equal(/\b4\b/.test(html), false, "no version numbers in the strip");
+});
+
+test("the Convergence requirement multiplier reads as a power of ten", () => {
+  const html = render(E.createState(1000), "asc");
+  assert.ok(html.includes("1e6x"), "should read 1e6x");
+  assert.equal(html.includes("1Mx"), false);
 });

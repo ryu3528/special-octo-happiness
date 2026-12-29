@@ -292,3 +292,62 @@ by that pass; each fix is covered by a test in `test/`.
   100 ms/400 ms/autosave loops, clicks tabs, buttons, Harvest and Surge through the
   delegated handler, and verifies autosave + `beforeunload`.
 - `npm run simulate` — pacing and the two stagnation checks (§README).
+
+# Expansion 4 — Code Audit
+
+This expansion added the **Horizon** generator tier (Event Horizon and Paradox Engine) and
+audited the whole game again with the headless simulator. Findings continue the numbering from
+Expansion 3. The save format moves to v4.
+
+## Correctness bugs (hidden)
+
+32. **Relays stopped working the moment the tab closed.** `applyOffline` only ran production
+    (`tick`) over the away time, never the automation. A player with every relay installed
+    earned aether while away but never bought, upgraded, reset or harvested. **Fix:** away time
+    is now replayed in `OFFLINE_STEP_SECONDS` (30 s) chunks with `runAutomation` between them,
+    exactly like live play. Still capped at 8 hours, and the catch-up stays well under two
+    seconds. Covered by `test/expansion4.test.js`.
+
+33. **The Convergence requirement multiplier was displayed as "1Mx".** The header text
+    formatted the multiplier `1e6` as an abbreviated number. It now reads `1e6x`.
+
+34. **The simulator measured one tier and reported it as the game.** Its manual policy bought a
+    generator only when no upgrade was affordable, so it never bought a new tier. Every pacing
+    number in the README therefore described a game with only Spark Collectors. **Fix:** the
+    simulator now compares the value per aether of the next upgrade against the next generator
+    unit. Pacing is unchanged, because the greedy result is still tier 0 (see finding 36).
+
+35. **The stagnation check's budget was too small for ten tiers.** It spent 1e12 aether on
+    upgrades, which no longer covers the new tiers. The budget is now 1e14.
+
+## Content
+
+- **Horizon tier.** Event Horizon (6e10 base, 8.5e7 aether/unit, 6,000 flux/unit) and Paradox
+  Engine (9e12 base, 1e10 aether/unit, 4.2e4 flux/unit). Value per aether falls tier by tier, as
+  it does for all existing tiers.
+- **Save v4.** Per-generator arrays grow from 8 to 10 entries. `safeArr` pads them with zeros, so
+  `migrateV3` only bumps the version. Covered by migration and round-trip tests.
+- **Expansion strip.** A "Horizon" chip describes the new tier. No version number appears in the
+  UI; `test/ui.test.js` checks this.
+
+## Open issue (not fixed in this expansion)
+
+36. **Upgrades and Conduits stack on one tier, so only one tier is ever bought.** Upgrades (×3)
+    and Conduits (×2 per level) multiply a tier's *output*, but neither changes the *price* of
+    that tier's next unit. The best value per aether is therefore always the tier with the most
+    Conduit levels. In the one-day simulation, the greedy player owns 91 Spark Collectors and
+    60,206 Spark Conduit levels after 1,000 Convergences, and has never bought any other tier.
+    Every tier above Spark, including the new Horizon tier, is effectively unused by an optimal
+    player. Two fixes were measured: pricing units by upgrade level (no change in behaviour), and
+    pricing units by upgrade and Conduit level (progression stalls before the first Singularity).
+    Both were reverted. A real fix must make a higher tier overtake a Conduit-stacked tier without
+    stalling the early game. Options to evaluate next: cap Conduit output per tier, or scale each
+    tier's Conduit cost with its index.
+
+## Verification
+
+- `npm test`: **109 tests, 0 failures**. `test/expansion4.test.js` covers the Horizon tier, the
+  v3 to v4 migration, the padding of short generator arrays, offline automation, and offline
+  step accuracy. `test/ui.test.js` gained checks for the Horizon chip and the Convergence text.
+- `npm run simulate` (one simulated day): the milestones match Expansion 3 to within 10 seconds,
+  except the first Ascension (9m 20s, was 9m 30s).
