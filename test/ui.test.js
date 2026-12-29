@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -98,14 +98,14 @@ test("every tab renders cleanly mid-run", () => {
   const s = E.createState(1000);
   s.aether = D("1.5e12");
   s.runAether = D("1.5e12");
-  s.gens = [40, 25, 12, 6, 3, 1, 0, 0, 0, 0];
-  s.upg = [3, 2, 1, 1, 0, 0, 0, 0, 0, 0];
+  s.gens = [40, 25, 12, 6, 3, 1, 0, 0, 0, 0, 0, 0];
+  s.upg = [3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0];
   s.amp = 2;
   s.flux = D("1.2e6");
   s.resonance = D("3.4e4");
   s.resGens = [8, 3, 1, 0, 0, 0];
   s.resUpg = [2, 1, 0, 0, 0, 0, 0];
-  s.conduits = [4, 2, 1, 0, 0, 0, 0, 0, 0, 0];
+  s.conduits = [4, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   for (const tab of TABS) assertClean(render(s, tab), `mid/${tab}`);
 });
 
@@ -114,8 +114,8 @@ test("every tab renders cleanly at googology scale", () => {
   s.aether = D("1.2e203434");
   s.lifeAether = D("2.4e203434");
   s.runAether = D("1.2e203434");
-  s.gens = [5000, 4000, 3000, 2000, 1000, 500, 200, 100, 0, 0];
-  s.upg = new Array(10).fill(150);
+  s.gens = [5000, 4000, 3000, 2000, 1000, 500, 200, 100, 0, 0, 0, 0];
+  s.upg = new Array(C.GEN_COUNT).fill(150);
   s.amp = 900;
   s.flux = D("1e5000");
   s.stardust = D("1e9000");
@@ -126,15 +126,19 @@ test("every tab renders cleanly at googology scale", () => {
   s.axiomTotal = D("1.001e10000");
   s.essence = D("1e1200");
   s.essenceTotal = D("1e1500");
+  s.novae = D("1e900");
+  s.novaTotal = D("1e940");
   s.asc = 400;
   s.sing = 300;
   s.trans = 15579;
   s.conv = 5887;
   s.unbind = 120;
+  s.realize = 42;
+  s.vows = new Array(C.VOWS.length).fill(61);
   s.resonance = D("1e12000");
   s.resGens = [300, 200, 100, 50, 20, 10];
   s.resUpg = new Array(7).fill(400);
-  s.conduits = [188500, 10, 6, 5, 1, 0, 0, 0, 0, 0];
+  s.conduits = [188500, 10, 6, 5, 1, 0, 0, 0, 0, 0, 0, 0];
   s.attunements = new Array(C.ATTUNEMENTS.length).fill(21347);
   s.laws = new Array(C.AETHER_LAWS.length).fill(5432);
   s.relays = new Array(C.RELAYS.length).fill(1);
@@ -158,6 +162,7 @@ test("the path strip never mentions the internal iteration codename", () => {
   const html = ui.el.expansions.innerHTML + ui.el.tabs.innerHTML;
   assert.equal(/expansion/i.test(html), false, "iteration wording belongs in the docs, not the UI");
   assert.equal(/\[\s*5\s*\]/.test(html), false, "internal iteration number leaked into the UI");
+  assert.equal(/\[\s*6\s*\]/.test(html), false, "internal iteration number leaked into the UI");
 });
 
 test("the relay panel explains the minimum run length", () => {
@@ -193,6 +198,12 @@ test("the header hides currencies that do not exist yet", () => {
   s.essenceTotal = D(1);
   ui.renderHeader(1000);
   assert.equal(getEl("res-essence").classList.contains("hidden"), false);
+  assert.equal(getEl("res-novae").classList.contains("hidden"), true);
+  s.realize = 1;
+  s.novae = D(1);
+  s.novaTotal = D(1);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-novae").classList.contains("hidden"), false);
 });
 
 test("the Horizon tier is listed in the expansion strip, with no version number", () => {
@@ -200,8 +211,10 @@ test("the Horizon tier is listed in the expansion strip, with no version number"
   const ui = new UI(s, anyAction);
   const html = ui.el.expansions.innerHTML;
   assert.ok(html.includes("Horizon"));
+  assert.ok(html.includes("Equilibrium"));
   assert.equal(/expansion/i.test(html), false);
   assert.equal(/\b4\b/.test(html), false, "no version numbers in the strip");
+  assert.equal(/\b6\b/.test(html), false, "no version numbers in the strip");
 });
 
 test("the Convergence requirement multiplier reads as a power of ten", () => {

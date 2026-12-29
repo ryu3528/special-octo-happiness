@@ -406,3 +406,81 @@ The complete codebase was reviewed again after integration:
 - `git diff --check` — clean.
 - `SIM_SECONDS=7200 npm run simulate` — early pacing remains aligned: Ascension 9m40s, Singularity 12m50s, Transcendence 29m20s, Horizon 1h05m, Paradox 1h11m, first Convergence 1h38m.
 - `TRACE=1 SIM_SECONDS=21600 npm run simulate` — first Unbinding 4h08m, second 5h45m, 101 total Convergences across two Essence cycles by six hours; Convergence gaps settle to a two-minute median; all ten generator tiers are used; every Law reaches level 45. No negative/non-finite balance appears.
+
+# Expansion 6 — Code Audit
+
+A full pre-implementation pass re-read every economy path, both persistence layers, the UI
+bootstrap, the simulator, the styles and the complete test suite. The baseline was 133/133
+passing tests. This pass adds **Realization** (the sixth reset layer, granting Novae), the
+permanent **Vow** shop that finally gives banked Essence a sink, and two deeper generator
+tiers. Findings continue from the earlier audits. The save payload moves to v7; the storage
+key is unchanged so existing saves are discovered.
+
+## Correctness bugs (hidden)
+
+48. **`Decimal` normalization compounded one rounding error per power-of-ten division.**
+    `_normalize` walked the mantissa into `[1, 10)` by dividing by 10 in a loop, so
+    `D(456)` produced the mantissa `4.5600000000000005` (456/10/10 rounds twice while
+    456/100 rounds once), and `D(1e30)`, `D(123456789)` and friends carried the same class
+    of dust. The dust then escaped through `toNumber` (`m * 10^e` rounds a second time) and
+    printed literally in save payloads and cost rows: a purchase priced `456` could read
+    `455.99999999999994` or `456.00000000000006` depending on the path that built it.
+    **Fix:** `_normalize` now scales the mantissa in a single exponent-aligned step
+    (`m / 10^floor(log10|m|)`) with one corrective pass for `log10` edge cases, and
+    `toNumber` reconstructs through the decimal literal (`Number("m e±k")`) so only one
+    rounding ever happens. The suffix-tier mantissa in `format.js` gets the same treatment.
+    Verified exact for 456, 1e30, 123456789, 1e15, 999 and the full existing test suite.
+
+49. **Banked Essence had no sink, so the fifth layer's shop currency idled.** After the
+    single one-Essence Unbinding Relay the currency accumulated forever and the Resource
+    chip duplicated the lifetime multiplier forever. **Fix:** the permanent Vow shop (below)
+    spends banked Essence on six infinite upgrades while the lifetime total keeps its
+    multiplier, mirroring the Attunement/Law pattern.
+
+## Content
+
+50. **Realization (sixth reset layer).** Requires 1e30 lifetime Essence and ×1e36 per level;
+    grants Novae `(req/1e30)^(1/6)`, floored and scaled by the Law/Vow reward multipliers.
+    `(1/6) × 6 = 1` preserves the threshold invariant shared by Ascension, Singularity,
+    Transcendence and Unbinding. The reset wipes every lower ladder **and the whole Essence
+    cycle** (banked and lifetime Essence restart at zero), while Resonance/Harmony,
+    Conduits, Attunements, Aether Laws, Vows and Relays survive. The lifetime Nova total
+    multiplies all Aether production at the sixth power; banked Novae are never wiped
+    because no layer sits above them.
+
+51. **Vows (permanent Essence shop).** Six infinite upgrades spend banked Essence: Aether
+    ×2, Flux ×1.8, Resonance ×1.7, Condense ×1.7, all reset rewards ×1.5, and Nova gain
+    ×1.25. Cost grows ×100 per level while every effect grows at most ×2, so the shop
+    always stagnates — a stagnation probe confirms a 1e1000 Essence budget buys a finite
+    number of levels. Every effect returns to Aether directly or through a feeder/reset path.
+
+52. **Equilibrium generator tiers.** Recursion Spire (1.3e15 base, 1.13e12 Aether/unit,
+    2.9e5 Flux/unit) and Omega Bloom (1.7e17 base, 1.15e14 Aether/unit, 2.1e6 Flux/unit).
+    Value per Aether keeps falling tier by tier (1.11e-3 → 8.7e-4 → 6.8e-4), so both tiers
+    are bought during normal play like the Horizon pair before them.
+
+53. **Realization Relay and save v7.** The one-Nova relay automates Realization deepest-first
+    with the same 60-second run floor; Novae are its permanent currency. `migrateV6` carries
+    v6 payloads forward with the Nova ladder and Vow shop starting at zero, and every new
+    Decimal field is sanitized and clamped (`novaTotal >= novae`) on load.
+
+## Post-implementation audit
+
+- **Number safety:** all new formulas use `Decimal`; the Nova/Vow multipliers join
+  `globalMult` through lifetime totals with a `max()` guard against tampered saves. Googology-scale
+  UI rendering covers Novae, Vows and the sixth requirement without NaN/Infinity/undefined.
+- **Atomicity:** `buyVow` checks the balance before charging; failed purchases leave Essence
+  untouched. Realization computes its gain before any wipe and reuses the tested run wipe.
+- **Reset ordering:** Realization is checked before Unbinding in the deepest-first chain, so
+  a shallow relay can never destroy a ready deepest reset. A missing Realization Relay
+  blocks all shallower relay resets exactly like the Unbinding case.
+- **Loop/race behavior:** no new per-tick loops; the 100 ms economy loop, 30 s offline
+  chunks, pointer-down render deferral and bounded binary searches are unchanged.
+- **Dead/redundant state:** every new persisted field (`novae`, `novaTotal`, `realize`,
+  `vows`) has a distinct multiplier, threshold or purchase purpose. No expansion iteration
+  number appears anywhere in the UI (`test/ui.test.js` extends the codename checks to the
+  new strip entry).
+- **Known cosmetic residue:** decimal-mantissa alignment in `add`/`sub` can leave ~1e-13
+  relative dust on balances (visible only in raw simulator traces, never after `fmt`).
+  It is pre-existing, bounded by the 15-significant-digit representation, and cannot
+  produce negative balances because `charge` snaps subtractions that land near or below zero.

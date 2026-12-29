@@ -224,6 +224,40 @@ export function lawMods(state) {
   return out;
 }
 
+// ---- Vows (permanent Essence shop) -----------------------------------------
+
+function assertVow(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.VOWS.length) {
+    throw new RangeError(`vow index ${i}`);
+  }
+}
+
+/** Essence price of the next level of Vow `i`. */
+export function vowCost(state, i) {
+  assertVow(i);
+  const v = C.VOWS[i];
+  return D(v.baseCost).mul(D(C.VOW_COST_MULT).pow(state.vows[i]));
+}
+
+/** Permanent Vow multipliers, keyed by Vow id. */
+export function vowMods(state) {
+  const out = {};
+  for (let i = 0; i < C.VOWS.length; i++) {
+    const v = C.VOWS[i];
+    out[v.id] = D(v.power).pow(state.vows[i]);
+  }
+  return out;
+}
+
+export function buyVow(state, i) {
+  assertVow(i);
+  const cost = vowCost(state, i);
+  if (state.essence.lt(cost)) return { ok: false, reason: "essence" };
+  charge(state, "essence", cost);
+  state.vows[i] += 1;
+  return { ok: true, cost };
+}
+
 // ---- Relays (permanent automation) ---------------------------------------
 
 const RELAY_INDEX = Object.fromEntries(C.RELAYS.map((r, i) => [r.id, i]));
@@ -263,23 +297,28 @@ export function globalMult(state, now = Date.now()) {
   // or Relay must never reduce production and become a hidden progression trap.
   const axiomTotal = Decimal.max(state.axioms, state.axiomTotal);
   const essenceTotal = Decimal.max(state.essence, state.essenceTotal);
+  const novaTotal = Decimal.max(state.novae, state.novaTotal);
   const axiomMult = D(1).add(axiomTotal).pow(C.CONVERGE_MULT_EXP);
   const essenceMult = D(1).add(essenceTotal).pow(C.UNBIND_MULT_EXP);
+  const novaMult = D(1).add(novaTotal).pow(C.REALIZE_MULT_EXP);
   const ampMult = D(C.AMP_POWER).pow(state.amp);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
   const attu = attunementMods(state);
   const laws = lawMods(state);
+  const vows = vowMods(state);
   return stardustMult
     .mul(coresMult)
     .mul(echoMult)
     .mul(axiomMult)
     .mul(essenceMult)
+    .mul(novaMult)
     .mul(ampMult)
     .mul(surge)
     .mul(res.aether)
     .mul(attu.aether)
-    .mul(laws.aether);
+    .mul(laws.aether)
+    .mul(vows.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
@@ -310,7 +349,8 @@ export function fluxPS(state) {
     .mul(D(1).add(D(0.25).mul(state.amp)))
     .mul(resonanceMods(state).flux)
     .mul(attunementMods(state).flux)
-    .mul(lawMods(state).flux);
+    .mul(lawMods(state).flux)
+    .mul(vowMods(state).flux);
 }
 
 export function clickGain(state, now = Date.now()) {
@@ -349,7 +389,8 @@ export function condenseGain(state, now = Date.now()) {
   return Decimal.max(aetherPS(state, now).mul(C.CONDENSE_SECONDS), D(C.CONDENSE_MIN))
     .mul(resonanceMods(state).condense)
     .mul(attu.condense)
-    .mul(lawMods(state).condense);
+    .mul(lawMods(state).condense)
+    .mul(vowMods(state).condense);
 }
 
 // ---- resonance ------------------------------------------------------------
@@ -401,7 +442,8 @@ export function resonancePS(state) {
   return total
     .mul(resonanceMods(state).resonator)
     .mul(attunementMods(state).resonance)
-    .mul(lawMods(state).resonance);
+    .mul(lawMods(state).resonance)
+    .mul(vowMods(state).resonance);
 }
 
 export function resUpgCost(state, i) {
@@ -433,6 +475,7 @@ export function ascensionGain(state) {
     .mul(resonanceMods(state).stardust)
     .mul(attunementMods(state).stardust)
     .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
     .floor();
 }
 
@@ -451,6 +494,7 @@ export function singularityGain(state) {
     .mul(resonanceMods(state).cores)
     .mul(attunementMods(state).cores)
     .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
     .floor();
 }
 
@@ -480,6 +524,7 @@ export function transcendenceGain(state) {
     .mul(resonanceMods(state).echoes)
     .mul(attunementMods(state).echo)
     .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
     .floor();
 }
 
@@ -508,6 +553,7 @@ export function convergenceGain(state) {
   return ratio
     .pow(C.CONVERGE_GAIN_EXP)
     .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
     .floor();
 }
 
@@ -526,11 +572,37 @@ export function unbindingGain(state) {
   return ratio
     .pow(C.UNBIND_GAIN_EXP)
     .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
     .floor();
 }
 
 export function canUnbind(state) {
   return state.axiomTotal.gte(unbindingReq(state));
+}
+
+// ---- realization (sixth reset layer) ---------------------------------------
+
+export function realizationReq(state) {
+  return D(C.REALIZE_REQ_ESSENCE_BASE).mul(D(C.REALIZE_REQ_MULT).pow(state.realize));
+}
+
+/**
+ * Novae are derived from the requirement threshold, never from overshoot, like
+ * every other layer. With (1/6) * 6 = 1 the Nova multiplier grows exactly as
+ * fast as the next requirement, so the layer scales forever without a runaway.
+ */
+export function realizationGain(state) {
+  const ratio = realizationReq(state).div(C.REALIZE_REQ_ESSENCE_BASE);
+  return ratio
+    .pow(C.REALIZE_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
+    .mul(vowMods(state).nova)
+    .floor();
+}
+
+export function canRealize(state) {
+  return state.essenceTotal.gte(realizationReq(state));
 }
 
 // ---- state lifecycle ------------------------------------------------------
@@ -555,16 +627,20 @@ export function createState(now = Date.now()) {
     axiomTotal: D(0),
     essence: D(0),
     essenceTotal: D(0),
+    novae: D(0),
+    novaTotal: D(0),
     asc: 0,
     sing: 0,
     trans: 0,
     conv: 0,
     unbind: 0,
+    realize: 0,
     resGens: new Array(C.RES_COUNT).fill(0),
     resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     conduits: new Array(C.GEN_COUNT).fill(0),
     attunements: new Array(C.ATTUNEMENTS.length).fill(0),
     laws: new Array(C.AETHER_LAWS.length).fill(0),
+    vows: new Array(C.VOWS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     condenses: 0,
     surgeEnd: 0,
@@ -677,6 +753,37 @@ export function unbind(state) {
   state.sing = 0;
   state.trans = 0;
   state.conv = 0;
+  return { ok: true, gain };
+}
+
+export function realize(state) {
+  if (!canRealize(state)) return { ok: false, reason: "requirement" };
+  const gain = realizationGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.novae = state.novae.add(gain);
+  state.novaTotal = state.novaTotal.add(gain);
+  state.realize += 1;
+
+  // Realization restarts every ladder below it, including the Essence cycle:
+  // lifetime Essence is cycle-local so a new Realization must rebuild Unbinding
+  // rather than reusing the previous threshold forever. Permanent investment
+  // tracks survive: Resonance/Harmony, Conduits, Attunements, Aether Laws,
+  // Vows and Relays. Banked Novae are never wiped — there is no layer above
+  // them, and the Realization Relay is paid from them.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.echoes = D(0);
+  state.echoTotal = D(0);
+  state.axioms = D(0);
+  state.axiomTotal = D(0);
+  state.essence = D(0);
+  state.essenceTotal = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  state.trans = 0;
+  state.conv = 0;
+  state.unbind = 0;
   return { ok: true, gain };
 }
 
@@ -861,23 +968,26 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canUnbind(state)
-    ? "unbind"
-    : canConverge(state)
-      ? "converge"
-      : canTranscend(state)
-        ? "transcend"
-        : canSingularity(state)
-          ? "singularity"
-          : canAscend(state)
-            ? "ascend"
-            : null;
+  const pending = canRealize(state)
+    ? "realize"
+    : canUnbind(state)
+      ? "unbind"
+      : canConverge(state)
+        ? "converge"
+        : canTranscend(state)
+          ? "transcend"
+          : canSingularity(state)
+            ? "singularity"
+            : canAscend(state)
+              ? "ascend"
+              : null;
   // Relays only reset a run once it has had time to be productive. Without
   // this floor a fully automated game resets every fraction of a second, and
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
   if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
-    if (pending === "unbind") unbind(state);
+    if (pending === "realize") realize(state);
+    else if (pending === "unbind") unbind(state);
     else if (pending === "converge") converge(state);
     else if (pending === "transcend") transcend(state);
     else if (pending === "singularity") singularity(state);
