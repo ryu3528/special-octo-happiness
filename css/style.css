@@ -140,3 +140,5 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   max-width: 90vw;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+.res.hidden { display: none; }

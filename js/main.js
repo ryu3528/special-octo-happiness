@@ -49,6 +49,24 @@ const ui = new UI(state, {
     const r = E.buyResUpg(state, Number(d.i));
     if (!r.ok) ui.toast("Not enough resonance");
   },
+  "buy-conduit": (d) => {
+    const r = E.buyConduit(state, Number(d.i), 1);
+    if (!r.ok) ui.toast("Not enough aether");
+  },
+  "buy-conduit-max": (d) => {
+    const r = E.buyConduitMax(state, Number(d.i));
+    if (!r.ok) ui.toast("Not enough aether");
+  },
+  "buy-attunement": (d) => {
+    const r = E.buyAttunement(state, Number(d.i));
+    if (!r.ok) ui.toast("Not enough Echoes");
+  },
+  "buy-relay": (d) => {
+    const r = E.buyRelay(state, d.id);
+    if (r.ok) ui.toast("Relay online");
+    else if (r.reason === "owned") ui.toast("Already installed");
+    else ui.toast("Not enough currency");
+  },
   ascend: () => {
     const r = E.ascend(state);
     if (r.ok) ui.toast(`Ascended: +${fmt(r.gain)} Stardust`);
@@ -62,6 +80,11 @@ const ui = new UI(state, {
   transcend: () => {
     const r = E.transcend(state);
     if (r.ok) ui.toast(`Transcended: +${fmt(r.gain)} Echoes`);
+    else ui.toast("Requirement not met");
+  },
+  converge: () => {
+    const r = E.converge(state);
+    if (r.ok) ui.toast(`Converged: +${fmt(r.gain)} Axioms`);
     else ui.toast("Requirement not met");
   },
   surge: () => E.surge(state),
@@ -85,6 +108,7 @@ document.getElementById("harvest").addEventListener("click", () => {
 });
 
 ui.renderView();
+ui.renderHeader(Date.now());
 
 if (offline && offline.seconds > 5) {
   ui.toast(
@@ -98,6 +122,7 @@ setInterval(() => {
   const dt = (now - lastFrame) / 1000;
   lastFrame = now;
   E.tick(state, dt, now);
+  E.runAutomation(state, now);
   state.last = now;
   ui.renderHeader(now);
 }, 100);

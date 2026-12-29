@@ -46,6 +46,18 @@ export class Decimal {
       this.e = 0;
       return;
     }
+    this._cleanExp();
+    // Fold any fractional part of the exponent into the mantissa so `e` is
+    // always an integer for plain numbers. Comparisons assume that: two
+    // normalized mantissas in [1,10) can only be ordered by exponent when the
+    // exponents are integers. Before this, `10^11.9802516407` (mantissa 2.92)
+    // compared *smaller* than `1.82e12` (exponent 12), which let shop functions
+    // overspend into negative currency and brick a save.
+    if (Math.abs(this.e) < 1e15 && !Number.isInteger(this.e)) {
+      const floorE = Math.floor(this.e);
+      this.m *= Math.pow(10, this.e - floorE);
+      this.e = floorE;
+    }
     let guard = 0;
     while (Math.abs(this.m) >= 10 && guard++ < 400) {
       this.m /= 10;
@@ -56,6 +68,22 @@ export class Decimal {
       this.m *= 10;
       this.e -= 1;
     }
+  }
+
+  /**
+   * Strip floating-point residue from a numeric exponent.
+   *
+   * Values that travel through the logarithmic `pow` path pick up exponents
+   * such as 2556.0000000000005 (the true value is 10^2556, the residue is a
+   * rounding artifact). Left alone it is harmless numerically but it prints as
+   * "1.000e2556.0000000000005" and it accumulates across saves. Twelve
+   * significant digits is far below the 15 digits the mantissa carries, so
+   * this is lossless at display scale while keeping exponents canonical.
+   */
+  _cleanExp() {
+    if (typeof this.e !== "number") return;
+    const r = Number(this.e.toPrecision(12));
+    if (Number.isFinite(r)) this.e = r;
   }
 
   _normalizeBig() {
@@ -275,13 +303,23 @@ export class Decimal {
     return new Decimal(this.m / b.m, Decimal._subExp(this.e, b.e));
   }
 
-  /** Returns the integer value when this is a small whole number, else null. */
+  /**
+   * Returns the integer value when this is a small whole number, else null.
+   *
+   * The tolerance matters: normalization divides the mantissa repeatedly, so
+   * the integer 115 is stored as 1.1500000000000001e2 and a strict
+   * `Number.isInteger(toNumber())` check fails. That silently pushed `pow` onto
+   * its logarithmic path for integer exponents, which collapsed the mantissa to
+   * 1 and produced fractional exponents (see `_normalize`).
+   */
   toInt() {
     if (this.e instanceof Decimal) return null;
     if (this.e < 0) return null;
     const n = this.toNumber();
     if (!Number.isFinite(n) || Math.abs(n) > 1e6) return null;
-    return Number.isInteger(n) ? n : null;
+    const r = Math.round(n);
+    if (Math.abs(n - r) > Math.abs(n) * 1e-12) return null;
+    return r;
   }
 
   /** this^b, computed as 10^(b * log10(this)) for non-integer exponents. */

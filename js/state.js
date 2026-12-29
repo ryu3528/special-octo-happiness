@@ -3,11 +3,16 @@
  * hand-edited localStorage entry can never inject NaN, negative counts or
  * absurd values into a running game.
  *
- * Versioning: v2 adds Resonance (resonators, Harmony Upgrades, Echoes and the
- * Transcendence layer counter). v1 saves are migrated forward in place: all
- * pre-existing progress is kept and the new permanent-currency fields start
- * at zero, which is the correct initial value for a fresh run of the new
- * mechanics.
+ * Versioning
+ *  - v2 added Resonance (resonators, Harmony Upgrades, Echoes, Transcendence).
+ *  - v3 adds lifetime Echoes (`echoTotal`, which drives the passive Echo
+ *    multiplier), the Echo Attunement shop, permanent Conduits, Relays and the
+ *    Convergence ladder (`axioms`, `conv`).
+ *
+ * Older payloads are migrated forward one version at a time; every existing
+ * field is carried over and only genuinely new fields start at zero, which is
+ * their correct initial value. A v2 player's Echoes become their lifetime Echo
+ * total, since nothing could spend Echoes before v3.
  */
 
 import { Decimal, D } from "./decimal.js";
@@ -46,8 +51,22 @@ function migrateV1(o) {
     resonance: "0",
     echoes: "0",
     resGens: new Array(C.RES_COUNT).fill(0),
-    resUpg: new Array(C.RES_UPGRADES.length).fill(0),
+    resUpg: [],
     trans: 0,
+  };
+}
+
+/** v2 -> v3: lifetime Echoes start at the player's current Echoes. */
+function migrateV2(o) {
+  return {
+    ...o,
+    v: 3,
+    echoTotal: o.echoTotal !== undefined ? o.echoTotal : o.echoes,
+    axioms: "0",
+    conv: 0,
+    conduits: [],
+    attunements: [],
+    relays: [],
   };
 }
 
@@ -65,13 +84,20 @@ export function serialize(state) {
     stardust: state.stardust.toJSON(),
     cores: state.cores.toJSON(),
     echoes: state.echoes.toJSON(),
+    echoTotal: state.echoTotal.toJSON(),
+    axioms: state.axioms.toJSON(),
     asc: state.asc,
     sing: state.sing,
     trans: state.trans,
+    conv: state.conv,
     resGens: state.resGens.slice(),
     resUpg: state.resUpg.slice(),
+    conduits: state.conduits.slice(),
+    attunements: state.attunements.slice(),
+    relays: state.relays.slice(),
     surgeEnd: state.surgeEnd,
     surgeReadyAt: state.surgeReadyAt,
+    runSeconds: state.runSeconds,
     last: state.last,
     started: state.started,
     clicks: state.clicks,
@@ -91,6 +117,7 @@ export function deserialize(raw) {
 
   // Migrate older payloads forward one version at a time.
   if (o.v === 1) o = migrateV1(o);
+  if (o.v === 2) o = migrateV2(o);
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());
@@ -102,22 +129,32 @@ export function deserialize(raw) {
   s.stardust = safeDec(o.stardust);
   s.cores = safeDec(o.cores);
   s.echoes = safeDec(o.echoes);
+  s.echoTotal = Decimal.max(s.echoes, safeDec(o.echoTotal));
+  s.axioms = safeDec(o.axioms);
 
   s.gens = safeArr(o.gens, C.GEN_COUNT, 1e12);
   s.upg = safeArr(o.upg, C.GEN_COUNT, 1e9);
   s.resGens = safeArr(o.resGens, C.RES_COUNT, 1e12);
   s.resUpg = safeArr(o.resUpg, C.RES_UPGRADES.length, 1e9);
+  s.conduits = safeArr(o.conduits, C.GEN_COUNT, 1e12);
+  s.attunements = safeArr(o.attunements, C.ATTUNEMENTS.length, 1e9);
+  s.relays = safeArr(o.relays, C.RELAYS.length, 1);
 
   s.amp = safeInt(o.amp);
   s.asc = safeInt(o.asc);
   s.sing = safeInt(o.sing);
   s.trans = safeInt(o.trans);
+  s.conv = safeInt(o.conv);
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
+  s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);
   s.started = safeInt(o.started, Number.MAX_SAFE_INTEGER) || s.started;
   s.clicks = safeInt(o.clicks, Number.MAX_SAFE_INTEGER);
   s.playSeconds = safeInt(o.playSeconds, Number.MAX_SAFE_INTEGER);
   s.last = safeInt(o.last, Number.MAX_SAFE_INTEGER) || s.last;
+
+  // A run can never hold more aether than it has ever earned.
+  if (s.runAether.gt(s.lifeAether)) s.runAether = s.lifeAether;
   return s;
 }
 

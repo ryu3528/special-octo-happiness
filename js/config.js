@@ -4,19 +4,27 @@
  *
  * Design rules enforced by these numbers (see AUDIT.md):
  *  - Generator cost grows 1.15x per unit while output is linear  -> income stagnates.
- *  - Generator upgrades cost 10x per level but multiply output 3x  -> upgrades stagnate.
+ *  - Generator upgrades cost 10x per level but multiply output 3x -> upgrades stagnate.
  *  - Amplifiers cost 10x (aether) / 6x (flux) per level but give 2x -> stagnate.
- *  - Prestige requirements grow steeply (8x / 1000x) so resets are never swept,
- *    and prestige gains are derived from the threshold (not the overshoot) so
- *    the reset layers cannot hyperinflate.
+ *  - Conduits cost 12x aether per level and give 2x (aether) / 1.15x (flux) -> stagnate.
+ *  - Attunements cost 8x banked Echoes per level and give at most 2x -> stagnate.
+ *  - Relays are one-off purchases: they change *when* the automation acts, never
+ *    how much a mechanic produces.
+ *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x) so resets
+ *    are never swept, and prestige gains are derived from the threshold (not
+ *    the overshoot) so the reset layers cannot hyperinflation-feedback.
+ *  - Every reset layer's gain exponent times its multiplier exponent stays in a
+ *    narrow band (Ascension 0.5*2, Singularity 1/3*3, Transcendence 1/4*4,
+ *    Convergence 1/2*5). Below 1 the layer grinds to a halt, above ~3 it is
+ *    swept every minute; the band keeps each layer in a steady cadence.
  */
 
 export const GEN_COST_MULT = 1.15;
 
 export const GENERATORS = [
-  { id: "spark",     name: "Spark Collector",  baseCost: 10,       aether: 0.5,     flux: 0,   desc: "A tiny spark of aether, harvested by hand." },
-  { id: "coil",      name: "Flux Coil",        baseCost: 120,      aether: 4,       flux: 0,   desc: "Coils that hum with latent aether." },
-  { id: "siphon",    name: "Aether Siphon",    baseCost: 1400,     aether: 32,      flux: 0,   desc: "Draws aether straight from the ambient field." },
+  { id: "spark",     name: "Spark Collector",  baseCost: 10,       aether: 0.5,     flux: 0.02, desc: "A tiny spark of aether, harvested by hand. Traces of flux cling to it." },
+  { id: "coil",      name: "Flux Coil",        baseCost: 120,      aether: 4,       flux: 0.08, desc: "Coils that hum with latent aether, and leak a little flux." },
+  { id: "siphon",    name: "Aether Siphon",    baseCost: 1400,     aether: 32,      flux: 0.25, desc: "Draws aether straight from the ambient field, flux with it." },
   { id: "condenser", name: "Flux Condenser",   baseCost: 16000,    aether: 220,     flux: 0.5, desc: "Condenses stray flux into usable aether." },
   { id: "reactor",   name: "Aether Reactor",   baseCost: 190000,   aether: 1600,    flux: 3,   desc: "A contained reaction that never cools." },
   { id: "well",      name: "Singularity Well", baseCost: 2.4e6,    aether: 12000,   flux: 18,  desc: "Taps the pressure of a collapsed star." },
@@ -66,7 +74,7 @@ export const SING_MIN_STARDUST = 100;
 // Offline progress.
 export const OFFLINE_CAP_SECONDS = 8 * 3600;
 
-// ---- Resonance (permanent secondary currency, Expansion content) ----
+// ---- Resonance (permanent secondary currency) ------------------------------
 // Resonators produce Resonance per second. They are bought with Aether and
 // reset together with the run, but the Resonance currency and the Harmony
 // Upgrades bought with it are permanent. Every Resonance sink exists only to
@@ -86,16 +94,17 @@ export const RES_COST_MULT = 1.15; // same stagnation profile as generators
 // Cost grows 10x/level; every effect grows strictly slower (<=1.25x) so the
 // currency always stagnates against its cost.
 export const RES_UPGRADES = [
-  { id: "aether",    name: "Aether Harmony",    baseCost: 100,   power: 1.15, desc: "All aether production x1.15 per level." },
-  { id: "flux",      name: "Flux Harmony",      baseCost: 500,   power: 1.2,  desc: "All flux production x1.2 per level." },
-  { id: "condense",  name: "Condense Harmony",  baseCost: 1000,  power: 1.15, desc: "Condense gain x1.15 per level." },
-  { id: "resonator", name: "Resonator Harmony", baseCost: 100,   power: 1.25, desc: "Resonance production x1.25 per level." },
-  { id: "stardust",  name: "Ascension Harmony", baseCost: 2000,  power: 1.2,  desc: "Stardust gain x1.2 per level." },
-  { id: "cores",     name: "Singularity Harmony",baseCost: 5000, power: 1.2,  desc: "Cores gain x1.2 per level." },
+  { id: "aether",    name: "Aether Harmony",     baseCost: 100,  power: 1.15, desc: "All aether production x1.15 per level." },
+  { id: "flux",      name: "Flux Harmony",       baseCost: 500,  power: 1.2,  desc: "All flux production x1.2 per level." },
+  { id: "condense",  name: "Condense Harmony",   baseCost: 1000, power: 1.15, desc: "Condense gain x1.15 per level." },
+  { id: "resonator", name: "Resonator Harmony",  baseCost: 100,  power: 1.25, desc: "Resonance production x1.25 per level." },
+  { id: "stardust",  name: "Ascension Harmony",  baseCost: 2000, power: 1.2,  desc: "Stardust gain x1.2 per level." },
+  { id: "cores",     name: "Singularity Harmony", baseCost: 5000, power: 1.2, desc: "Cores gain x1.2 per level." },
+  { id: "echoes",    name: "Transcendence Harmony", baseCost: 2e4, power: 1.15, desc: "Echo gain x1.15 per level." },
 ];
 export const RES_UPG_COST_MULT = 10;
 
-// Transcendence (third, deepest reset layer).
+// Transcendence (third reset layer).
 // Requirements scale 1e8x per level and the gain is derived from the
 // requirement threshold (not the overshoot), so this layer cannot hyperinflate
 // or be swept. p*q = (1/4)*4 = 1 keeps per-reset multiplier growth matched to
@@ -104,11 +113,92 @@ export const RES_UPG_COST_MULT = 10;
 export const TRANSCEND_REQ_BASE = 1e60;
 export const TRANSCEND_REQ_MULT = 1e8;
 export const TRANSCEND_GAIN_EXP = 1 / 4;
-export const TRANSCEND_MULT_EXP = 4;     // global aether mult = (1 + echoes)^4
+export const TRANSCEND_MULT_EXP = 4;     // global aether mult = (1 + echoTotal)^4
 export const TRANSCEND_MIN_CORES = 1;    // must have collapsed at least one Singularity
+
+// ---- Conduits (permanent per-generator amplifiers) --------------------------
+// A Conduit is bought with the run's own Aether, but its levels are permanent:
+// they survive Ascension, Singularity, Transcendence and Convergence. Because
+// the currency that buys it is wiped by every reset, each run has to earn its
+// way back to the next level — the permanent half of the run economy.
+//
+// Cost grows 12x per level against a 2x (aether) / 1.15x (flux) payoff. The
+// aether curve outruns its payoff so a run converges to a soft plateau instead
+// of a feedback explosion; the flux curve is slower still, so a Conduit can
+// never bootstrap its own price.
+export const CONDUITS = GENERATORS.map((g, i) => ({
+  id: `${g.id}-conduit`,
+  name: `${g.name} Conduit`,
+  baseCost: g.baseCost * 2000,
+  power: 2,
+  fluxPower: 1.15,
+  desc: `Every level multiplies ${g.name} aether output x2 and its flux output x1.15, permanently.`,
+}));
+export const CONDUIT_COST_MULT = 12;
+
+// ---- Attunements (Echo shop) ----------------------------------------------
+// Echoes are the Transcendence currency. Their *lifetime* total (echoTotal)
+// drives the passive global multiplier, so spending banked Echoes can never
+// weaken the player — the shop is pure upside, not a trap. Costs grow 8x per
+// level while effects grow at most 2x per level, so the shop always stagnates.
+export const ATTUNEMENTS = [
+  { id: "aether",   name: "Aether Attunement",   baseCost: 4,   power: 2,    desc: "All aether production x2 per level." },
+  { id: "flux",     name: "Flux Attunement",     baseCost: 6,   power: 1.7,  desc: "All flux production x1.7 per level." },
+  { id: "condense", name: "Condense Attunement", baseCost: 6,   power: 1.6,  desc: "Condense gain x1.6 per level." },
+  { id: "resonance", name: "Resonance Attunement", baseCost: 8, power: 1.5,  desc: "Resonance production x1.5 per level." },
+  { id: "stardust", name: "Stardust Attunement", baseCost: 10,  power: 1.4,  desc: "Stardust gain x1.4 per level." },
+  { id: "cores",    name: "Cores Attunement",    baseCost: 10,  power: 1.4,  desc: "Cores gain x1.4 per level." },
+  { id: "echo",     name: "Echo Attunement",     baseCost: 20,  power: 1.25, desc: "Echo gain x1.25 per level." },
+];
+export const ATTUNEMENT_COST_MULT = 8;
+
+// ---- Relays (permanent automation) -----------------------------------------
+// One-time unlocks, bought with permanent currencies only. Relays never grant
+// production; they automate purchases and resets that the player could perform
+// by hand, so idle and active play follow the same economy.
+export const RELAYS = [
+  { id: "prime",    name: "Priming Relay",      currency: "resonance", cost: 800,   desc: "Harvests automatically while a run has no generators, so a reset can never leave the automation stuck at zero income." },
+  { id: "gen",      name: "Fabrication Relay",  currency: "resonance", cost: 2.5e3, desc: "Buys the best-value generator automatically." },
+  { id: "resonator", name: "Resonator Relay",   currency: "resonance", cost: 1.2e4, desc: "Buys the best-value resonator automatically." },
+  { id: "upgrade",  name: "Upgrade Relay",      currency: "resonance", cost: 2e4,  desc: "Buys the cheapest affordable generator upgrade." },
+  { id: "amplifier", name: "Amplifier Relay",   currency: "resonance", cost: 1.5e5, desc: "Buys amplifiers whenever both currencies allow." },
+  { id: "conduit",  name: "Conduit Relay",      currency: "resonance", cost: 3e5,  desc: "Buys as many Conduit levels as the run can afford, then keeps buying as aether returns." },
+  { id: "condense", name: "Condense Relay",     currency: "resonance", cost: 8e5,  desc: "Condenses surplus flux into aether." },
+  { id: "ascend",   name: "Ascension Relay",    currency: "echoes",    cost: 5,     desc: "Ascends automatically when the requirement is met." },
+  { id: "singularity", name: "Singularity Relay", currency: "echoes",  cost: 50,    desc: "Collapses automatically when the requirement is met." },
+  { id: "transcend", name: "Transcendence Relay", currency: "echoes",  cost: 2000,  desc: "Transcends automatically when the requirement is met." },
+  { id: "converge", name: "Convergence Relay",  currency: "echoes",    cost: 1e6,   desc: "Converges automatically when the requirement is met." },
+];
+
+/** Clicks the Priming Relay performs per tick while a run has no generators. */
+export const PRIME_CLICKS = 30;
+
+/** Seconds a run must live before a relay will reset it again. */
+export const RELAY_MIN_RUN_SECONDS = 60;
+
+// ---- Convergence (fourth, deepest reset layer) -----------------------------
+// Requires a lifetime Echo total, wipes Aether/Flux/Stardust/Cores/Echoes and
+// grants Axioms (permanent, multiplied into every aether gain).
+//
+// Balance: the Transcendence ladder charges 1e8x more run-aether per level and
+// pays exactly 1e8x more lifetime-Echo multiplier per level, so what a
+// Convergence actually costs the player is *ladder levels*:
+//   CONVERGE_REQ_MULT = 1e6  ->  3 extra ladder levels per cycle
+// That requirement, plus RELAY_MIN_RUN_SECONDS, is what sets the cadence. The
+// gain/multiplier product p*q only decides how fast the numbers inflate on top
+// of it: (1e6)^2.5 = 1e15x of Axiom multiplier per cycle at p*q = 2.5.
+// Measured with the interleaved simulator (npm run simulate): p*q of 1, 2.5 and
+// 3 all settle at the same median 2 minute cadence, differing only in the size
+// of the numbers (1e6 vs 1e15 per cycle). 2.5 keeps the reset productive
+// without turning it into a pure number printer, and keeps Axioms growing
+// ~1e15x per cycle all the way into googology scale.
+export const CONVERGE_REQ_ECHO_BASE = 1e100;
+export const CONVERGE_REQ_MULT = 1e6;
+export const CONVERGE_GAIN_EXP = 1 / 2;
+export const CONVERGE_MULT_EXP = 5;
 
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const AUTOSAVE_SECONDS = 10;

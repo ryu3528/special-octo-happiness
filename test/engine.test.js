@@ -291,24 +291,26 @@ test("echoes permanently multiply aether production", () => {
   const s = fresh();
   s.gens[0] = 10;
   const base = E.aetherPS(s, 1000);
-  s.echoes = D(1);
+  s.echoTotal = D(1);
   assert.equal(E.aetherPS(s, 1000).div(base).toString(), D(16).toString()); // (1+1)^4
 });
 
-test("save round-trips the new v2 fields", () => {
+test("save round-trips the resonance/transcendence fields", () => {
   const s = fresh();
   s.resonance = D(1234);
   s.echoes = D(7);
+  s.echoTotal = D(9);
   s.trans = 3;
   s.resGens = [4, 0, 1, 0, 0, 0];
-  s.resUpg = [2, 1, 0, 0, 0, 0];
+  s.resUpg = [2, 1, 0, 0, 0, 0, 0];
   const back = deserialize(serialize(s));
   assert.ok(back);
   assert.equal(back.resonance.toString(), "1234");
   assert.equal(back.echoes.toString(), "7");
+  assert.equal(back.echoTotal.toString(), "9");
   assert.equal(back.trans, 3);
   assert.deepEqual(back.resGens, [4, 0, 1, 0, 0, 0]);
-  assert.deepEqual(back.resUpg, [2, 1, 0, 0, 0, 0]);
+  assert.deepEqual(back.resUpg, [2, 1, 0, 0, 0, 0, 0]);
 });
 
 test("v1 saves migrate forward with zeroed new fields", () => {
@@ -344,7 +346,7 @@ test("v1 saves migrate forward with zeroed new fields", () => {
   assert.equal(back.echoes.toString(), "0");
   assert.equal(back.trans, 0);
   assert.deepEqual(back.resGens, [0, 0, 0, 0, 0, 0]);
-  assert.deepEqual(back.resUpg, [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(back.resUpg, [0, 0, 0, 0, 0, 0, 0]);
 });
 
 test("resonator bulk cost matches unit cost for k=1", () => {

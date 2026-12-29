@@ -163,3 +163,132 @@ again, before and after the content work. Findings continue the Expansion 1 numb
 - Anti-runaway: every cost curve outpaces its payoff (verified by the stagnation
   check in `npm run simulate`: finite ×2.6 production gain for 1e12 aether of
   upgrades, unchanged by the new systems).
+
+# Expansion 3 — Code Audit
+
+This expansion added the permanent half of the economy — **Conduits** (aether-bought,
+permanent per-generator amplifiers), **Attunements** (an Echo shop), **Relays**
+(permanent automation) and **Convergence** (a fourth, deepest reset layer) — and then
+audited the whole game again with the headless simulator. Everything below was found
+by that pass; each fix is covered by a test in `test/`.
+
+## Correctness bugs (hidden)
+
+19. **Fractional exponents were silently floored, and the fix for *that* was itself
+    broken.** `Decimal.pow` decided between the exact integer path and the
+    logarithmic path with `Number.isInteger(b.toNumber())`, but `1.15` is stored as
+    `1.1500000000000001e2`, so `pow(115)` — an *integer* — took the log path and
+    collapsed the mantissa to 1, leaving a fractional exponent behind. The tolerant
+    `toInt()` (relative epsilon `1e-12`) sends real integers back to the exact path, and
+    `_normalize()` now folds a fractional exponent into the mantissa instead of
+    shipping `1e5.01` through the economy. Without both halves `1.15^115` evaluated to
+    `1` and every cost curve in the game quietly stopped growing.
+
+20. **Bulk purchases could leave a negative balance.** Prices are geometric sums, so
+    `maxAffordableBulk`'s verification compared a cost with dust in the last
+    significant digit: the buy was accepted, the subtraction left `-4.4e-12` aether,
+    and a negative balance then propagates into `log10` (NaN) on the next cost
+    calculation. Purchases now use exact integer counts, re-verify against the real
+    balance, and clamp at zero.
+
+21. **The automation starved itself: every relay fired the *shallowest* reset it
+    owned.** With several relays installed, the Ascension relay reset the run every
+    tick while a Singularity was already affordable, so the deeper layers could never
+    be reached — observed as a Transcendence that granted `+1` Echo forever
+    (`1.999999999999993`, pinned). Relays are now evaluated deepest-first and a deeper
+    *pending* reset blocks every shallower one until it fires. This is the same
+    "deeper reset wins" rule the manual play pattern uses.
+
+22. **A deep reset could permanently deadlock the game.** After a reset, Aether is zero
+    and every generator is zero, so no relay can afford the first generator and the
+    automation sits at 0 aether/s forever (reproduced at 22 % of a 3-day simulation).
+    The **Priming Relay** exists for exactly this: while a run has no generators it
+    performs harvest clicks, so every layer has a bootstrap. A regression test asserts
+    that a zeroed run recovers the first generator.
+
+23. **Relays were not ordered by cost, so the shop was a trap.** The list followed
+    content order, which put a Resonance-priced relay behind an Echo-priced one: the
+    player could see and want a relay that was unreachable until a reset layer they had
+    not unlocked. The relay list is now sorted by cost with each relay's real
+    requirement.
+
+24. **A stale `resUpg` array from an older save produced `undefined` costs.** v2 saves
+    store six Harmony upgrade levels; this build has seven. Without the sanitiser
+    rebuilding the array to the configured length, `resUpg[6]` is `undefined`,
+    `D(undefined)` is NaN, and the Harmony panel renders NaN. `deserialize` now
+    rebuilds *every* configured array to its configured length, whatever the save
+    contains.
+
+25. **`echoTotal` could be lower than `echoes`.** Hand-edited or partially migrated
+    saves could hold a lifetime total below the banked balance, which makes the passive
+    Echo multiplier smaller than the currency the player is holding — the shop would
+    then *improve* their multiplier by spending. Sanitising clamps
+    `echoTotal >= echoes`.
+
+26. **The save had no record of how long the current run had lived.** Relays need a
+    minimum run age, and `last` is a wall-clock timestamp that keeps advancing while
+    the game is closed — deriving a run age from it would have let a player skip the
+    gate by reloading. `runSeconds` is now a persisted, engine-owned counter.
+
+## Balance work
+
+27. **The Convergence cadence is set by the requirement multiplier, not by the
+    gain/multiplier product.** The first cut copied the lower layers' `p * q = 1`
+    invariant, and the deepest layer then took 13 minutes at first and over two hours
+    later — the ladder outgrew the payoff. Re-measured with the interleaved simulator,
+    `p * q` of 1, 2.5 and 3 all settle at the *same* median two-minute cadence, because
+    the cycle is bounded by `CONVERGE_REQ_MULT` (3 ladder levels per cycle) plus the
+    relay minimum run age, not by the multiplier. What the product actually decides is
+    how fast the numbers inflate: `(1e6)^1 = 1e6` versus `(1e6)^2.5 = 1e15` Axiom
+    multiplier per cycle. It sits at **2.5** so Axioms and lifetime Aether reach
+    googology scale within a day without the layer becoming a pure number printer. The
+    pacing knob is `CONVERGE_REQ_MULT`; the flavour knob is `CONVERGE_MULT_EXP`.
+
+28. **Convergence reset the Transcendence counter, so every cycle replayed the whole
+    ladder.** With the counter reset, each Convergence had to re-climb from zero: the
+    first hours of the game repeated forever and the deeper content became dead weight.
+    Convergence now keeps `state.trans` (the ladder is a permanent record); each cycle
+    costs a few extra ladder levels instead of all of them.
+
+29. **Conduits were a trap in their first draft.** They cost Aether *and* Flux, grew 24x
+    per level and gave 1.75x, so they could never pay themselves back and competed with
+    the Flux that Conduits themselves consume. They are now Aether-only, grow **12x**
+    per level and give **2x** aether / **1.15x** flux — a real permanent multiplier
+    whose cost still outruns its payoff (a fixed budget buys only a logarithmically
+    growing number of levels, verified by test).
+
+30. **Relays could reset a run before Resonance had produced anything.** Resonance is
+    produced during a run but survives resets, so a relay resetting on a fixed short
+    cadence starved the Resonance economy to zero and the new layers never unlocked.
+    `RELAY_MIN_RUN_SECONDS` (60 s) makes relays wait; manual play is unaffected.
+
+31. **The simulator was lying, which meant every balance number before it was
+    suspect.** `tools/simulate.mjs` called `runAutomation` fifty times back-to-back
+    with no tick in between, so auto-buyers always observed zero income — the same
+    starvation bug 21 fixes in the engine, recreated inside the test tool. It reported
+    `5,887` Convergences in three days. The loop now interleaves one real tick with one
+    automation pass (10 Hz, exactly like `js/main.js`), and every pacing number quoted
+    in `README.md` comes from the interleaved version.
+
+## Removed
+
+- Dead code left over from the first Conduit draft: the Flux cost path, the
+  `maxAffordableGen` walk-back used by the old relay, and the `CONDUIT_FLUX_*` constants.
+- `Decimal.log2`, `Decimal.TEN`, `Decimal.HUNDRED` (previously removed in Expansion 2)
+  are still gone; nothing re-introduced them.
+
+## Verification
+
+- `npm test` — **98 tests, 0 failures**. `test/expansion3.test.js` covers Conduit
+  costs/effects/permanence, Attunement costs and every attunement effect, the passive
+  Echo multiplier surviving spend, relay purchase rules, the priming bootstrap, the
+  deepest-first reset gate, the minimum run age, Convergence's requirement/gain/wipe
+  semantics, save v3 migration and tamper sanitising.
+- `test/ui.test.js` renders all ten tabs against a DOM stub at three points in the
+  game (fresh, mid-run, googology scale) and asserts no `NaN` / `undefined` /
+  `Infinity` ever reaches the page, plus that the internal expansion codename never
+  appears in the UI.
+- `test/boot.test.js` boots the real `js/main.js` against a DOM stub, steps the actual
+  100 ms/400 ms/autosave loops, clicks tabs, buttons, Harvest and Surge through the
+  delegated handler, and verifies autosave + `beforeunload`.
+- `npm run simulate` — pacing and the two stagnation checks (§README).

@@ -1,29 +1,30 @@
 /**
- * Headless balance simulator. Plays the game with a simple greedy strategy and
- * reports pacing. Run: npm run simulate
+ * Headless balance simulator. Plays the game the way it is actually played —
+ * manual purchases and manual resets until Relays take over, then the real
+ * `runAutomation` at the real 10 Hz tick rate — and reports pacing.
  *
- * Strategy each decision step:
- *   1. transcend / singularity / ascend whenever possible (deepest first),
- *   2. buy the cheapest affordable generator upgrade,
- *   3. else buy the generator with the best aether-per-cost,
- *   4. buy an amplifier whenever affordable,
- *   5. buy resonator with the best resonance-per-cost, then the cheapest
- *      affordable harmony upgrade.
+ * Run: npm run simulate              (one simulated day, ~5 minutes)
+ *      SIM_SECONDS=259200 npm run simulate   (a simulated week, ~15 minutes)
+ *      TRACE=1 npm run simulate              (per-Convergence trace)
  */
 
 import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
 
-const STEP = 5; // simulated seconds per decision
-const MAX_SECONDS = 60 * 60 * 24 * 7; // one simulated week
+const STEP = 10; // simulated seconds per decision
+const MAX_SECONDS = Number(process.env.SIM_SECONDS || 60 * 60 * 24);
+const TICKS_PER_STEP = 10; // sub-ticks per step (1 s each)
+const CI_MIN = C.CONDENSE_FLUX_COST * 1000;
 const milestones = [];
 const seen = new Set();
+const convTimes = [];
+let lastConv = 0;
 
 function note(label, t, s) {
   if (seen.has(label)) return;
   seen.add(label);
-  milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans });
+  milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv });
 }
 
 function bestGenerator(s) {
@@ -32,7 +33,7 @@ function bestGenerator(s) {
   for (let i = 0; i < C.GEN_COUNT; i++) {
     const cost = E.genUnitCost(s, i);
     if (s.aether.lt(cost)) continue;
-    const out = D(C.GENERATORS[i].aether).mul(D(C.UPG_POWER).pow(s.upg[i]));
+    const out = D(C.GENERATORS[i].aether).mul(D(C.UPG_POWER).pow(s.upg[i])).mul(E.conduitAetherMult(s, i));
     const ratio = out.div(cost);
     if (ratio.gt(bestRatio)) {
       bestRatio = ratio;
@@ -48,8 +49,7 @@ function bestResonator(s) {
   for (let i = 0; i < C.RES_COUNT; i++) {
     const cost = E.resUnitCost(s, i);
     if (s.aether.lt(cost)) continue;
-    const out = D(C.RESONATORS[i].res);
-    const ratio = out.div(cost);
+    const ratio = D(C.RESONATORS[i].res).div(cost);
     if (ratio.gt(bestRatio)) {
       bestRatio = ratio;
       best = i;
@@ -73,7 +73,22 @@ function cheapestUpgrade(s) {
   return best;
 }
 
-function cheapestResUpgrade(s) {
+function bestConduit(s) {
+  let best = -1;
+  let bestValue = D(0);
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    if (s.gens[i] === 0) continue;
+    if (s.aether.lt(E.conduitUnitCost(s, i))) continue;
+    const v = E.conduitValue(s, i);
+    if (v.gt(bestValue)) {
+      bestValue = v;
+      best = i;
+    }
+  }
+  return best;
+}
+
+function cheapestHarmony(s) {
   let best = -1;
   let bestCost = null;
   for (let i = 0; i < C.RES_UPGRADES.length; i++) {
@@ -87,64 +102,120 @@ function cheapestResUpgrade(s) {
   return best;
 }
 
+function cheapestAttunement(s) {
+  let best = -1;
+  let bestCost = null;
+  for (let i = 0; i < C.ATTUNEMENTS.length; i++) {
+    const cost = E.attuCost(s, i);
+    if (s.echoes.lt(cost)) continue;
+    if (bestCost === null || cost.lt(bestCost)) {
+      bestCost = cost;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/** One round of the purchases a player performs by hand. */
+function manualPurchases(s, t) {
+  for (let pass = 0; pass < 5; pass++) {
+    if (E.canConverge(s)) {
+      const n = s.conv + 1;
+      E.converge(s);
+      if (n <= 10 || n % 25 === 0) note(`convergence #${n}`, t, s);
+    }
+    if (E.canTranscend(s)) E.transcend(s);
+    if (E.canSingularity(s)) E.singularity(s);
+    if (E.canAscend(s)) E.ascend(s);
+
+    const c = bestConduit(s);
+    if (c >= 0) E.buyConduitMax(s, c);
+
+    for (let guard = 0; guard < 50 && E.buyAmp(s).ok; guard++) {
+      /* spend */
+    }
+    const u = cheapestUpgrade(s);
+    if (u >= 0) E.buyUpg(s, u);
+    else {
+      const g = bestGenerator(s);
+      if (g >= 0) E.buyGen(s, g, 1);
+    }
+    const r = bestResonator(s);
+    if (r >= 0) E.buyResGenMax(s, r);
+    if (s.flux.gte(D(CI_MIN))) E.condense(s, t * 1000);
+  }
+}
+
 const s = E.createState(0);
 let t = 0;
 note("start", 0, s);
 
 while (t < MAX_SECONDS) {
-  E.tick(s, STEP, t * 1000);
+  // The real game interleaves a tick with one automation pass; the simulator
+  // does the same sub-tick by sub-tick. Running the automation many times
+  // back-to-back without income in between would make every auto-buyer starve
+  // after its first purchase and would mis-measure the game.
+  const sub = STEP / TICKS_PER_STEP;
+  for (let k = 0; k < TICKS_PER_STEP; k++) {
+    E.tick(s, sub, t * 1000);
+    E.runAutomation(s, t * 1000);
+    t += sub;
+  }
   // model an actively clicking player (~1 harvest per second)
   const cg = E.clickGain(s, t * 1000).mul(STEP);
   s.aether = s.aether.add(cg);
   s.runAether = s.runAether.add(cg);
   s.lifeAether = s.lifeAether.add(cg);
-  t += STEP;
 
-  if (E.canTranscend(s)) {
-    E.transcend(s);
-    note(`transcendence #${s.trans}`, t, s);
-  }
-  if (E.canSingularity(s)) {
-    E.singularity(s);
-    note(`singularity #${s.sing}`, t, s);
-  }
-  if (E.canAscend(s)) {
-    E.ascend(s);
-    note(`ascension #${s.asc}`, t, s);
+  // Relays are pure upgrades: buy every affordable one, repeated so a cheap
+  // relay can be funded by the one just bought.
+  for (let pass = 0; pass < 3; pass++) {
+    for (const r of C.RELAYS) {
+      if (E.relayOwned(s, r.id)) continue;
+      E.buyRelay(s, r.id);
+    }
   }
 
-  // buy amplifiers whenever possible
-  let guard = 0;
-  while (E.buyAmp(s).ok && guard++ < 1000) {
-    /* spend */
-  }
-
-  // spend resonance on the cheapest affordable harmony upgrade, a few per step
-  guard = 0;
-  while (guard++ < 50) {
-    const u = cheapestResUpgrade(s);
+  // Resonance and Echo shops have no relays: the player clicks them.
+  for (let guard = 0; guard < 50; guard++) {
+    const u = cheapestHarmony(s);
     if (u < 0) break;
     E.buyResUpg(s, u);
   }
-
-  const u = cheapestUpgrade(s);
-  if (u >= 0) E.buyUpg(s, u);
-  else {
-    const g = bestGenerator(s);
-    if (g >= 0) E.buyGen(s, g, 1);
+  for (let guard = 0; guard < 50; guard++) {
+    const a = cheapestAttunement(s);
+    if (a < 0) break;
+    E.buyAttunement(s, a);
   }
 
-  const r = bestResonator(s);
-  if (r >= 0) E.buyResGen(s, r, 1);
+  if (s.conv !== lastConv) {
+    convTimes.push(t);
+    if (process.env.TRACE && (s.conv <= 8 || s.conv % 10 === 0)) {
+      console.log(
+        `CONV #${s.conv} t=${Math.round(t / 60)}m gap=${Math.round((t - (convTimes[convTimes.length - 2] ?? 0)) / 60)}m ` +
+          `trans=${s.trans} axioms=${s.axioms.toString()} aetherPS=${E.aetherPS(s, t * 1000).toString()} ` +
+          `conduit=${s.conduits.reduce((a, b) => a + b, 0)} attu0=${s.attunements[0]} life=${s.lifeAether.toString()}`
+      );
+    }
+    lastConv = s.conv;
+  }
+
+  // ...and the player still buys conduits/upgrades/generators by hand.
+  manualPurchases(s, t);
 
   if (s.gens[0] > 0) note("first generator", t, s);
   if (s.upg.some((x) => x > 0)) note("first upgrade", t, s);
   if (s.amp > 0) note("first amplifier", t, s);
-  if (s.stardust.gt(0)) note("first stardust", t, s);
-  if (s.cores.gt(0)) note("first cores", t, s);
   if (s.resGens.some((x) => x > 0)) note("first resonator", t, s);
   if (s.resUpg.some((x) => x > 0)) note("first harmony upgrade", t, s);
+  if (s.conduits.some((x) => x > 0)) note("first conduit", t, s);
+  if (s.relays.some((x) => x > 0)) note("first relay", t, s);
+  if (s.relays.every((x) => x > 0)) note("all relays", t, s);
+  if (s.stardust.gt(0)) note("first stardust", t, s);
+  if (s.cores.gt(0)) note("first cores", t, s);
   if (s.echoes.gt(0)) note("first echoes", t, s);
+  if (s.attunements.some((x) => x > 0)) note("first attunement", t, s);
+  if (s.axioms.gt(0)) note("first axioms", t, s);
 }
 
 const fmt = (sec) => {
@@ -156,7 +227,7 @@ const fmt = (sec) => {
 console.log("=== Aetherbound balance simulation ===");
 for (const m of milestones) {
   console.log(
-    `${m.label.padEnd(22)} ${fmt(m.t).padStart(9)}  lifeAether=${m.aether.toString()}  asc=${m.asc} sing=${m.sing} trans=${m.trans}`
+    `${m.label.padEnd(22)} ${fmt(m.t).padStart(9)}  lifeAether=${m.aether.toString()}  asc=${m.asc} sing=${m.sing} trans=${m.trans} conv=${m.conv}`
   );
 }
 console.log("\nFinal state:");
@@ -165,19 +236,42 @@ console.log("  flux/s        ", E.fluxPS(s).toString());
 console.log("  resonance/s   ", E.resonancePS(s).toString());
 console.log("  stardust      ", s.stardust.toString());
 console.log("  cores         ", s.cores.toString());
-console.log("  echoes        ", s.echoes.toString());
-console.log("  asc / sing    ", s.asc, "/", s.sing, "/", s.trans);
+console.log("  echoes        ", s.echoes.toString(), "(lifetime", s.echoTotal.toString() + ")");
+console.log("  axioms        ", s.axioms.toString());
+console.log("  asc/sing/trans/conv", s.asc, "/", s.sing, "/", s.trans, "/", s.conv);
+console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
+console.log("  attunements   ", s.attunements.join(","));
+console.log("  relays        ", s.relays.join(""));
 console.log("  lifetime      ", s.lifeAether.toString());
+if (convTimes.length) {
+  const gaps = convTimes.slice(1).map((v, i) => (v - convTimes[i]) / 60);
+  const shown = convTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  const tail = convTimes.length > 8 ? `  … #${convTimes.length}@${fmt(convTimes[convTimes.length - 1])}` : "";
+  console.log(`  convergences (${convTimes.length}): ${shown}${tail}`);
+  if (gaps.length) {
+    console.log(`  convergence gap: first ${gaps[0].toFixed(0)}m, median ${gaps.slice().sort((a, b) => a - b)[Math.floor(gaps.length / 2)].toFixed(0)}m, last ${gaps[gaps.length - 1].toFixed(0)}m`);
+  }
+}
 
-// Stagnation check: with no prestige available, income growth must slow.
+// Stagnation checks: each cost curve must outrun its own payoff.
+console.log("\nStagnation checks:");
 const check = E.createState(0);
 check.gens = new Array(C.GEN_COUNT).fill(50);
 check.aether = D(1e12);
 const before = E.aetherPS(check, 0);
 let bought = 0;
 for (let i = 0; i < C.GEN_COUNT; i++) while (E.buyUpg(check, i).ok) bought++;
-const after = E.aetherPS(check, 0);
-console.log("\nStagnation check:");
 console.log("  upgrades bought with 1e12 aether:", bought);
-console.log("  production before/after:", before.toString(), "->", after.toString());
-console.log("  ratio:", after.div(before).toString(), "(finite => income stagnates)");
+console.log("  production before/after:", before.toString(), "->", E.aetherPS(check, 0).toString());
+console.log("  ratio:", E.aetherPS(check, 0).div(before).toString(), "(finite => income stagnates)");
+
+const cc = E.createState(0);
+cc.gens = new Array(C.GEN_COUNT).fill(50);
+cc.aether = D(1e30);
+const beforeC = E.aetherPS(cc, 0);
+let levels = 0;
+for (let i = 0; i < C.GEN_COUNT; i++) levels += E.maxAffordableConduit(cc, i);
+for (let i = 0; i < C.GEN_COUNT; i++) E.buyConduitMax(cc, i);
+console.log("  conduit levels from 1e30 aether:", levels);
+console.log("  production before/after:", beforeC.toString(), "->", E.aetherPS(cc, 0).toString());
+console.log("  ratio:", E.aetherPS(cc, 0).div(beforeC).toString(), "(finite => conduits stagnate)");

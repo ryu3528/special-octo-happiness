@@ -1,0 +1,175 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as C from "../js/config.js";
+import * as E from "../js/engine.js";
+import { D } from "../js/decimal.js";
+
+/**
+ * Minimal DOM stub. The UI is a plain module with no framework, so a handful of
+ * element shims is enough to render every tab in node and assert that nothing
+ * leaks `undefined` / `NaN` / `Infinity` into the page.
+ */
+function stubEl(id = "") {
+  const classes = new Set();
+  return {
+    id,
+    innerHTML: "",
+    textContent: "",
+    dataset: {},
+    classList: {
+      toggle(name, on) {
+        const want = on === undefined ? !classes.has(name) : !!on;
+        if (want) classes.add(name);
+        else classes.delete(name);
+      },
+      add: (n) => classes.add(n),
+      remove: (n) => classes.delete(n),
+      contains: (n) => classes.has(n),
+    },
+    addEventListener() {},
+    querySelectorAll(sel) {
+      // only `.tab` is queried; return the tab buttons the UI just wrote
+      if (sel !== ".tab") return [];
+      return [...this.innerHTML.matchAll(/data-tab="([^"]+)"/g)].map((m) => ({
+        dataset: { tab: m[1] },
+        classList: { toggle() {} },
+      }));
+    },
+  };
+}
+
+const els = new Map();
+const getEl = (id) => {
+  if (!els.has(id)) els.set(id, stubEl(id));
+  return els.get(id);
+};
+
+const never = () => {
+  throw new Error("unexpected global event listener");
+};
+
+globalThis.document = {
+  getElementById: getEl,
+  addEventListener() {},
+  querySelectorAll: () => [],
+};
+globalThis.window = {
+  addEventListener() {},
+  setTimeout,
+  clearTimeout,
+};
+
+const { UI } = await import("../js/ui.js");
+
+const anyAction = new Proxy(
+  {},
+  {
+    get: () => () => {},
+  }
+);
+
+function render(state, tab) {
+  const ui = new UI(state, anyAction);
+  ui.tab = tab;
+  ui.renderView();
+  ui.renderHeader(1_000_000);
+  return ui.el.view.innerHTML;
+}
+
+const BAD = [/\bundefined\b/, /\bNaN\b/, /Infinity/];
+
+function assertClean(html, where) {
+  for (const re of BAD) {
+    const m = html.match(re);
+    assert.equal(m, null, `${where} rendered "${m && m[0]}"`);
+  }
+  assert.ok(html.length > 0, `${where} rendered an empty panel`);
+}
+
+const TABS = ["gens", "upgs", "conduits", "amps", "flux", "res", "attune", "relays", "asc", "stats"];
+
+test("every tab renders cleanly at the start of the game", () => {
+  const s = E.createState(1000);
+  for (const tab of TABS) assertClean(render(s, tab), `fresh/${tab}`);
+});
+
+test("every tab renders cleanly mid-run", () => {
+  const s = E.createState(1000);
+  s.aether = D("1.5e12");
+  s.runAether = D("1.5e12");
+  s.gens = [40, 25, 12, 6, 3, 1, 0, 0];
+  s.upg = [3, 2, 1, 1, 0, 0, 0, 0];
+  s.amp = 2;
+  s.flux = D("1.2e6");
+  s.resonance = D("3.4e4");
+  s.resGens = [8, 3, 1, 0, 0, 0];
+  s.resUpg = [2, 1, 0, 0, 0, 0, 0];
+  s.conduits = [4, 2, 1, 0, 0, 0, 0, 0];
+  for (const tab of TABS) assertClean(render(s, tab), `mid/${tab}`);
+});
+
+test("every tab renders cleanly at googology scale", () => {
+  const s = E.createState(1000);
+  s.aether = D("1.2e203434");
+  s.lifeAether = D("2.4e203434");
+  s.runAether = D("1.2e203434");
+  s.gens = [5000, 4000, 3000, 2000, 1000, 500, 200, 100];
+  s.upg = new Array(8).fill(150);
+  s.amp = 900;
+  s.flux = D("1e5000");
+  s.stardust = D("1e9000");
+  s.cores = D("1e7000");
+  s.echoes = D("1.9e19278");
+  s.echoTotal = D("1.2e19278");
+  s.axioms = D("1.001e9588");
+  s.asc = 400;
+  s.sing = 300;
+  s.trans = 15579;
+  s.conv = 5887;
+  s.resonance = D("1e12000");
+  s.resGens = [300, 200, 100, 50, 20, 10];
+  s.resUpg = new Array(7).fill(400);
+  s.conduits = [188500, 10, 6, 5, 1, 0, 0, 0];
+  s.attunements = new Array(C.ATTUNEMENTS.length).fill(21347);
+  s.relays = new Array(C.RELAYS.length).fill(1);
+  s.runSeconds = 90;
+  s.playSeconds = 259200;
+  s.clicks = 12345;
+  for (const tab of TABS) assertClean(render(s, tab), `late/${tab}`);
+});
+
+test("the expansion strip never mentions the internal expansion codename", () => {
+  const s = E.createState(1000);
+  const ui = new UI(s, anyAction);
+  const html = ui.el.expansions.innerHTML + ui.el.tabs.innerHTML;
+  assert.equal(/expansion\s*\[?\s*3/i.test(html), false, "internal codename leaked into the UI");
+  assert.equal(/expansion/i.test(html), false, "expansion wording belongs in the docs, not the UI");
+});
+
+test("the relay panel explains the minimum run length", () => {
+  const s = E.createState(1000);
+  const html = render(s, "relays");
+  assert.ok(html.includes(String(C.RELAY_MIN_RUN_SECONDS)), "relay hint should state the wait");
+});
+
+test("locked tabs still explain what unlocks them", () => {
+  const s = E.createState(1000);
+  for (const tab of ["attune", "relays", "asc"]) {
+    const html = render(s, tab);
+    assertClean(html, `locked/${tab}`);
+    assert.ok(html.length > 40);
+  }
+});
+
+test("the header hides currencies that do not exist yet", () => {
+  const s = E.createState(1000);
+  const ui = new UI(s, anyAction);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-stardust").classList.contains("hidden"), true);
+  assert.equal(getEl("res-echoes").classList.contains("hidden"), true);
+  assert.equal(getEl("res-axioms").classList.contains("hidden"), true);
+  s.conv = 1;
+  s.axioms = D(1);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-axioms").classList.contains("hidden"), false);
+});
