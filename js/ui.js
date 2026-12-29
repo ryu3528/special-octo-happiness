@@ -31,7 +31,6 @@ const EXPANSIONS = [
   { name: "Convergence", tag: "Deepest reset", desc: "Conduits and Attunements make progress permanent; Convergence turns the whole ladder into Axioms." },
 ];
 
-const CI = C.CONDENSE_FLUX_COST;
 
 export class UI {
   constructor(state, actions) {
@@ -271,7 +270,7 @@ export class UI {
 
   _flux(now) {
     const s = this.state;
-    const cost = D(CI);
+    const cost = E.condenseCost(s);
     const gain = E.condenseGain(s, now);
     const afford = s.flux.gte(cost);
     return `<h2>Flux</h2>
@@ -285,7 +284,7 @@ export class UI {
       <div class="row ${afford ? "" : "dim"}">
         <div class="row-main">
           <div class="row-title">Condense Flux</div>
-          <div class="row-desc">Spend ${fmt(cost)} flux for ${fmt(gain)} aether (${C.CONDENSE_SECONDS}s of production).</div>
+          <div class="row-desc">Spend ${fmt(cost)} flux for ${fmt(gain)} aether (${C.CONDENSE_SECONDS}s of production). Each condense this run costs ${C.CONDENSE_COST_MULT}x more flux than the last; it resets with the run. Condensed ${fmtInt(s.condenses)} this run.</div>
         </div>
         <div class="row-actions">
           <button data-action="condense" ${afford ? "" : "disabled"}>Condense</button>

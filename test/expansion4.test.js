@@ -154,3 +154,76 @@ test("offline catch-up is bounded by the offline cap", () => {
   assert.ok(Date.now() - start < 2000, "catch-up must stay fast");
 });
 
+
+// ---- Condense escalation (flux loophole) -----------------------------------
+
+test("each condense in a run costs more flux than the last", () => {
+  const s = fresh();
+  s.flux = D(1e6);
+  const c0 = E.condenseCost(s);
+  assert.equal(c0.toString(), String(C.CONDENSE_FLUX_COST));
+  assert.ok(E.condense(s, 1000).ok);
+  const c1 = E.condenseCost(s);
+  assert.ok(c1.gt(c0));
+  assert.equal(c1.div(c0).toNumber().toFixed(6), C.CONDENSE_COST_MULT.toFixed(6));
+});
+
+test("a flux stockpile buys only a logarithmic number of condenses", () => {
+  const s = fresh();
+  s.gens = [100, 50, 20, 10, 0, 0, 0, 0, 0, 0];
+  s.flux = D(1e6);
+  let n = 0;
+  while (n < 1e6 && E.condense(s, 1000).ok) n++;
+  // 10 * (1.5^n - 1) / 0.5 <= 1e6  =>  n <= ~27
+  assert.ok(n > 0 && n < 40, `condensed ${n} times from 1e6 flux`);
+  assert.ok(s.flux.gte(0));
+});
+
+test("the condense count resets with the run, and the price with it", () => {
+  const s = fresh();
+  s.flux = D(1e6);
+  for (let i = 0; i < 5; i++) E.condense(s, 1000);
+  assert.equal(s.condenses, 5);
+  s.runAether = E.ascensionReq(s);
+  assert.ok(E.ascend(s).ok);
+  assert.equal(s.condenses, 0);
+  assert.equal(E.condenseCost(s).toString(), String(C.CONDENSE_FLUX_COST));
+});
+
+test("a condense relay cannot burst through a flux stockpile", () => {
+  const s = fresh();
+  s.gens = [100, 50, 20, 10, 0, 0, 0, 0, 0, 0];
+  s.flux = D(1e9);
+  s.relays[E.relayIndex("condense")] = 1;
+  for (let t = 0; t < 2000; t++) E.runAutomation(s, t * 100);
+  assert.ok(s.condenses < 200, `relay made ${s.condenses} condenses`);
+  assert.ok(s.flux.gt(0), "stockpile is not drained to zero");
+});
+
+test("the condense relay keeps the flux reserve for amplifiers", () => {
+  const s = fresh();
+  s.relays[E.relayIndex("condense")] = 1;
+  s.flux = E.condenseCost(s).mul(50); // below the 100x reserve
+  const before = s.condenses;
+  E.runAutomation(s, 0);
+  assert.equal(s.condenses, before, "relay must not spend below its reserve");
+});
+
+test("v4 saves migrate to v5 with zero condenses", () => {
+  const v4 = JSON.parse(serialize(fresh()));
+  v4.v = 4;
+  delete v4.condenses;
+  const back = deserialize(JSON.stringify(v4));
+  assert.ok(back);
+  assert.equal(back.v, C.SAVE_VERSION);
+  assert.equal(back.condenses, 0);
+});
+
+test("the condense count survives a save round-trip and tampering is sanitised", () => {
+  const s = fresh();
+  s.condenses = 12;
+  assert.equal(deserialize(serialize(s)).condenses, 12);
+  const o = JSON.parse(serialize(s));
+  o.condenses = -4;
+  assert.equal(deserialize(JSON.stringify(o)).condenses, 0);
+});

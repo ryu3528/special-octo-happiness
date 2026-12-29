@@ -248,6 +248,11 @@ export function clickGain(state, now = Date.now()) {
   return Decimal.max(frac, D(C.CLICK_MIN));
 }
 
+/** Flux price of the next condense in this run. */
+export function condenseCost(state) {
+  return D(C.CONDENSE_FLUX_COST).mul(D(C.CONDENSE_COST_MULT).pow(state.condenses));
+}
+
 export function condenseGain(state, now = Date.now()) {
   const attu = attunementMods(state);
   return Decimal.max(aetherPS(state, now).mul(C.CONDENSE_SECONDS), D(C.CONDENSE_MIN))
@@ -429,6 +434,7 @@ export function createState(now = Date.now()) {
     conduits: new Array(C.GEN_COUNT).fill(0),
     attunements: new Array(C.ATTUNEMENTS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
+    condenses: 0,
     surgeEnd: 0,
     surgeReadyAt: 0,
     runSeconds: 0,
@@ -449,6 +455,7 @@ function resetRun(state) {
   // Resonators are part of the run (bought with aether, wiped with it); the
   // Resonance currency and Harmony Upgrades are permanent.
   state.resGens = new Array(C.RES_COUNT).fill(0);
+  state.condenses = 0;
   state.surgeEnd = 0;
   state.surgeReadyAt = 0;
   state.runSeconds = 0;
@@ -569,9 +576,10 @@ export function buyAmp(state) {
 }
 
 export function condense(state, now = Date.now()) {
-  const cost = D(C.CONDENSE_FLUX_COST);
+  const cost = condenseCost(state);
   if (state.flux.lt(cost)) return { ok: false, reason: "flux" };
   charge(state, "flux", cost);
+  state.condenses += 1;
   const gain = condenseGain(state, now);
   state.aether = state.aether.add(gain);
   state.runAether = state.runAether.add(gain);
@@ -796,7 +804,7 @@ export function runAutomation(state, now = Date.now()) {
   // Condense only surplus flux: keep enough for the next few amplifiers.
   if (owned("condense")) {
     const amp = ampCost(state);
-    const reserve = Decimal.max(amp.flux.mul(2), D(C.CONDENSE_FLUX_COST * 100));
+    const reserve = Decimal.max(amp.flux.mul(2), condenseCost(state).mul(100));
     let guard = 0;
     while (guard++ < 10 && state.flux.gte(reserve) && condense(state, now).ok) actions++;
   }

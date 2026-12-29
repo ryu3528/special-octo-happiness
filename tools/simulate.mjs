@@ -15,7 +15,6 @@ import { D } from "../js/decimal.js";
 const STEP = 10; // simulated seconds per decision
 const MAX_SECONDS = Number(process.env.SIM_SECONDS || 60 * 60 * 24);
 const TICKS_PER_STEP = 10; // sub-ticks per step (1 s each)
-const CI_MIN = C.CONDENSE_FLUX_COST * 1000;
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -174,7 +173,7 @@ function manualPurchases(s, t) {
     else if (g >= 0) E.buyGen(s, g, 1);
     const r = bestResonator(s);
     if (r >= 0) E.buyResGenMax(s, r);
-    if (s.flux.gte(D(CI_MIN))) E.condense(s, t * 1000);
+    if (s.flux.gte(E.condenseCost(s).mul(1000))) E.condense(s, t * 1000);
   }
 }
 

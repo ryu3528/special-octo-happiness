@@ -53,7 +53,13 @@ export const AMP_FLUX_MULT = 6;
 export const AMP_POWER = 2;
 
 // Condense flux into an instant lump of aether.
+// Each condense in a run costs CONDENSE_COST_MULT times more flux than the last.
+// Without this, every condense bought a flat 30 s of production for 10 flux, so a
+// stockpile of flux could be converted into an unbounded amount of aether, and
+// the generator cost curves never applied to that income. The count resets with
+// the run, so the cost is logarithmic in the flux spent (the same shape as Conduits).
 export const CONDENSE_FLUX_COST = 10;
+export const CONDENSE_COST_MULT = 1.5;
 export const CONDENSE_SECONDS = 30;
 export const CONDENSE_MIN = 100;
 
@@ -208,5 +214,5 @@ export const CONVERGE_MULT_EXP = 5;
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export const AUTOSAVE_SECONDS = 10;
