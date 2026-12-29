@@ -32,12 +32,14 @@ export class Decimal {
   _normalize() {
     if (!Number.isFinite(this.m) || !Number.isFinite(this.e)) {
       // Non-finite input is clamped to a sentinel so the game can never
-      // persist NaN/Infinity into a save file.
-      if (Number.isNaN(this.m) || Number.isNaN(this.e)) {
+      // persist NaN/Infinity into a save file. The sign and zero cases matter
+      // for untrusted save strings: a huge negative exponent means zero, not
+      // the positive maximum, and 0 times an infinite exponent is still zero.
+      if (Number.isNaN(this.m) || Number.isNaN(this.e) || this.m === 0 || this.e === -Infinity) {
         this.m = 0;
         this.e = 0;
       } else {
-        this.m = 1;
+        this.m = this.m < 0 ? -1 : 1;
         this.e = 1e15;
       }
       return;

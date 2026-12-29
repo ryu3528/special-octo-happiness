@@ -484,3 +484,100 @@ key is unchanged so existing saves are discovered.
   relative dust on balances (visible only in raw simulator traces, never after `fmt`).
   It is pre-existing, bounded by the 15-significant-digit representation, and cannot
   produce negative balances because `charge` snaps subtractions that land near or below zero.
+
+# Expansion 7 — Code Audit
+
+This iteration added **Confluence**, the seventh reset layer, the permanent **Aeon**
+currency, and the infinite **Aeon Edict** shop. The pre-implementation pass re-read the
+number engine, economy, persistence, UI bootstrap, simulator, styles, and tests. The
+baseline was 164/164 passing tests. Findings continue the numbering above.
+
+## Correctness and exploit fixes
+
+54. **Overflowing save strings could inject a sentinel balance.** `Decimal.fromString`
+    accepted an exponent with hundreds of digits. When `parseFloat` overflowed to negative
+    infinity, `_normalize` took its generic non-finite branch and converted the value to
+    the *positive* maximum; even `0e<huge>` became that maximum. A hand-edited save could
+    therefore turn a tiny or zero balance into `1e1000000000000000`. Non-finite normalization
+    now handles zero, negative exponents, NaN, and signs explicitly: tiny/zero values stay
+    zero, while infinite values retain their sign. Regression tests cover both direct Decimal
+    parsing and the save deserializer.
+
+55. **Wall-clock changes could farm offline or live production.** `applyOffline` moved
+    `state.last` backwards when the clock rolled back, allowing the same interval to be
+    replayed after a forward jump. The live frame loop had the same problem through its
+    `Date.now()` delta. Offline timestamps now never move backwards, and frame deltas use a
+    monotonic clock; wall time remains only for persistence and Surge timestamps. Tests cover
+    rollback/replay, and the existing bootstrap suite covers the live loop.
+
+56. **Adding a relay could silently change old save meanings.** The Confluence Relay is
+    inserted before Realization to preserve the legacy final-relay slot expected by existing
+    saves and tests. `migrateV7` derives the insertion slot from the relay configuration and
+    inserts a zero flag only for the old one-entry-shorter layout. Existing Realization ownership,
+    all earlier flags, and already-migrated payloads are preserved. A dedicated migration test
+    checks the old final slot explicitly.
+
+57. **Invalid display values could leak non-finite text.** `fmtInt` formatted NaN and
+    Infinity directly if called with invalid data, and `fmtTime` could render
+    `Infinityh NaNm`. Both now return a safe zero display for non-finite values; integer
+    counts also clamp negative values, matching the load sanitizer's invariant.
+
+## New number-growth content
+
+58. **Confluence and Aeons.** Confluence requires 1e28 lifetime Novae and increases its
+    requirement ×1e36 per level. Reward is threshold-derived with exponent 1/8, never from
+    overshoot; lifetime Aeons multiply Aether to the eighth power, preserving `(1/8) × 8 = 1`.
+    The reset wipes every lower currency and counter, including the Nova and Essence cycles,
+    while Resonance/Harmony, Conduits, Attunements, Aether Laws, Vows, Edicts, Relays, and
+    banked/lifetime Aeons survive. The one-Aeon Confluence Relay automates the reset
+    deepest-first with the existing minimum run age.
+
+59. **Aeon Edicts.** Six infinite permanent upgrades spend both Aether and banked Aeons:
+    Aether ×2, Flux ×1.8, Resonance ×1.7, Condense ×1.7, Stardust gain ×1.6, and Echo gain
+    ×1.5. Every effect returns to Aether directly or through an existing feeder/reset path.
+    Aether prices grow ×1e30 and Aeon prices grow ×1e12 per level, while effects grow at most
+    ×2, so both currencies stagnate against their payoff. Purchases check and charge both
+    balances atomically; lifetime Aeons keep powering the passive multiplier after spending.
+
+60. **UI and simulation integration.** Aeons appear progressively in the resource header;
+    Edicts live in the scrollable Permanent sections; Confluence joins the reset ladder;
+    Records includes the new counters; and the simulator buys Edicts, performs Confluences,
+    and includes a bounded dual-currency stagnation probe. The internal iteration codename is
+    not rendered in the game UI.
+
+## Post-implementation audit
+
+- **Number safety:** all new formulas use `Decimal`; lifetime Aeons use the same
+  banked/lifetime `max()` guard as the other spendable currencies. Googology-scale rendering
+  covers Aeons, Edicts, and the new requirement without NaN/Infinity/undefined.
+- **Atomicity:** `buyEdict` checks both balances before charging either. Confluence computes
+  its gain before any wipe and reuses the tested run wipe.
+- **Reset ordering:** Confluence is checked before Realization, Unbinding, Convergence,
+  Transcendence, Singularity, and Ascension. A missing Confluence Relay blocks every shallower
+  automatic reset while it is ready.
+- **Loop/race behavior:** offline replay uses the same bounded chunks and automation pass;
+  frame deltas are monotonic; pointer-down render deferral and bounded bulk searches remain
+  unchanged.
+- **Dead/redundant state:** `aeons`, `aeonTotal`, `confluence`, and `edicts` each have distinct
+  multiplier, threshold, or purchase purposes. No expansion iteration number appears in the UI.
+
+## Verification
+
+- `npm test` — **183 tests, 0 failures** at the post-implementation audit point. The new
+  tests cover threshold invariants, reset wipes/permanence, every Edict effect, atomic dual-
+  currency purchases, finite-budget stagnation, save round-trips and tampering, v7 relay
+  migration, deepest-first automation, run-age gating, overflowing save strings, and clock
+  rollback.
+- `git diff --check` — clean.
+- A 48-hour simulator run (`SIM_SECONDS=172800 npm run simulate`) completed successfully.
+  It measured the first Confluence/Aeons at 17 h 28 m and the first Aeon Edict at
+  17 h 29 m, reported 1,824 Convergence events, used all 12 generator tiers and all
+  14 Relays, and ended at lifetime Aether `1.613e11834`. Only one Confluence occurred
+  in that window because the next requirement is intentionally `1e36` times higher;
+  this is documented as deep long-term pacing, not as repeated-Confluence cadence.
+  The final current-cycle counters were `1/0/454/162/7/2/1` for
+  Ascension/Singularity/Transcendence/Convergence/Unbinding/Realization/Confluence.
+- The final post-audit suite was rerun after the documentation and bootstrap-copy
+  edits: **183 tests, 0 failures**. A six-hour post-change simulator run also
+  completed with the expected early milestones, 99 Convergences, lifetime Aether
+  `2.245e3845`, all 12 generator tiers, and no NaN/Infinity/undefined output.

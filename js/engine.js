@@ -258,6 +258,52 @@ export function buyVow(state, i) {
   return { ok: true, cost };
 }
 
+// ---- Aeon Edicts (Aether + Aeon shop) --------------------------------------
+
+function assertEdict(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.AEON_EDICTS.length) {
+    throw new RangeError(`aeon edict index ${i}`);
+  }
+}
+
+/** Aether and banked-Aeon price of the next level of Edict `i`. */
+export function edictCost(state, i) {
+  assertEdict(i);
+  const edict = C.AEON_EDICTS[i];
+  const level = state.edicts[i];
+  return {
+    aether: D(edict.baseAether).mul(D(C.EDICT_AETHER_COST_MULT).pow(level)),
+    aeons: D(edict.baseAeons).mul(D(C.EDICT_AEON_COST_MULT).pow(level)),
+  };
+}
+
+/** Permanent Edict multipliers, keyed by Edict id. */
+export function edictMods(state) {
+  const out = {};
+  for (let i = 0; i < C.AEON_EDICTS.length; i++) {
+    const edict = C.AEON_EDICTS[i];
+    out[edict.id] = D(edict.power).pow(state.edicts[i]);
+  }
+  return out;
+}
+
+/**
+ * Edicts are atomic dual-currency purchases. Check both balances before
+ * charging either one, just like Aether Laws, so a failed purchase cannot
+ * leave a player with a partially paid level.
+ */
+export function buyEdict(state, i) {
+  assertEdict(i);
+  const cost = edictCost(state, i);
+  if (state.aether.lt(cost.aether) || state.aeons.lt(cost.aeons)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "aeons", cost.aeons);
+  state.edicts[i] += 1;
+  return { ok: true, cost };
+}
+
 // ---- Relays (permanent automation) ---------------------------------------
 
 const RELAY_INDEX = Object.fromEntries(C.RELAYS.map((r, i) => [r.id, i]));
@@ -298,27 +344,32 @@ export function globalMult(state, now = Date.now()) {
   const axiomTotal = Decimal.max(state.axioms, state.axiomTotal);
   const essenceTotal = Decimal.max(state.essence, state.essenceTotal);
   const novaTotal = Decimal.max(state.novae, state.novaTotal);
+  const aeonTotal = Decimal.max(state.aeons, state.aeonTotal);
   const axiomMult = D(1).add(axiomTotal).pow(C.CONVERGE_MULT_EXP);
   const essenceMult = D(1).add(essenceTotal).pow(C.UNBIND_MULT_EXP);
   const novaMult = D(1).add(novaTotal).pow(C.REALIZE_MULT_EXP);
+  const aeonMult = D(1).add(aeonTotal).pow(C.CONFLUENCE_MULT_EXP);
   const ampMult = D(C.AMP_POWER).pow(state.amp);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
   const attu = attunementMods(state);
   const laws = lawMods(state);
   const vows = vowMods(state);
+  const edicts = edictMods(state);
   return stardustMult
     .mul(coresMult)
     .mul(echoMult)
     .mul(axiomMult)
     .mul(essenceMult)
     .mul(novaMult)
+    .mul(aeonMult)
     .mul(ampMult)
     .mul(surge)
     .mul(res.aether)
     .mul(attu.aether)
     .mul(laws.aether)
-    .mul(vows.aether);
+    .mul(vows.aether)
+    .mul(edicts.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
@@ -350,7 +401,8 @@ export function fluxPS(state) {
     .mul(resonanceMods(state).flux)
     .mul(attunementMods(state).flux)
     .mul(lawMods(state).flux)
-    .mul(vowMods(state).flux);
+    .mul(vowMods(state).flux)
+    .mul(edictMods(state).flux);
 }
 
 export function clickGain(state, now = Date.now()) {
@@ -390,7 +442,8 @@ export function condenseGain(state, now = Date.now()) {
     .mul(resonanceMods(state).condense)
     .mul(attu.condense)
     .mul(lawMods(state).condense)
-    .mul(vowMods(state).condense);
+    .mul(vowMods(state).condense)
+    .mul(edictMods(state).condense);
 }
 
 // ---- resonance ------------------------------------------------------------
@@ -443,7 +496,8 @@ export function resonancePS(state) {
     .mul(resonanceMods(state).resonator)
     .mul(attunementMods(state).resonance)
     .mul(lawMods(state).resonance)
-    .mul(vowMods(state).resonance);
+    .mul(vowMods(state).resonance)
+    .mul(edictMods(state).resonance);
 }
 
 export function resUpgCost(state, i) {
@@ -476,6 +530,7 @@ export function ascensionGain(state) {
     .mul(attunementMods(state).stardust)
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
+    .mul(edictMods(state).stardust)
     .floor();
 }
 
@@ -525,6 +580,7 @@ export function transcendenceGain(state) {
     .mul(attunementMods(state).echo)
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
+    .mul(edictMods(state).echo)
     .floor();
 }
 
@@ -605,6 +661,30 @@ export function canRealize(state) {
   return state.essenceTotal.gte(realizationReq(state));
 }
 
+// ---- confluence (seventh reset layer) -------------------------------------
+
+export function confluenceReq(state) {
+  return D(C.CONFLUENCE_REQ_NOVA_BASE).mul(D(C.CONFLUENCE_REQ_MULT).pow(state.confluence));
+}
+
+/**
+ * Aeons are derived from the lifetime Nova threshold, never from overshoot.
+ * Law and Vow Recurrence bonuses apply just as they do to the lower layers;
+ * the threshold-derived base keeps the overshoot feedback loop removed.
+ */
+export function confluenceGain(state) {
+  const ratio = confluenceReq(state).div(C.CONFLUENCE_REQ_NOVA_BASE);
+  return ratio
+    .pow(C.CONFLUENCE_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
+    .floor();
+}
+
+export function canConfluence(state) {
+  return state.novaTotal.gte(confluenceReq(state));
+}
+
 // ---- state lifecycle ------------------------------------------------------
 
 export function createState(now = Date.now()) {
@@ -629,18 +709,22 @@ export function createState(now = Date.now()) {
     essenceTotal: D(0),
     novae: D(0),
     novaTotal: D(0),
+    aeons: D(0),
+    aeonTotal: D(0),
     asc: 0,
     sing: 0,
     trans: 0,
     conv: 0,
     unbind: 0,
     realize: 0,
+    confluence: 0,
     resGens: new Array(C.RES_COUNT).fill(0),
     resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     conduits: new Array(C.GEN_COUNT).fill(0),
     attunements: new Array(C.ATTUNEMENTS.length).fill(0),
     laws: new Array(C.AETHER_LAWS.length).fill(0),
     vows: new Array(C.VOWS.length).fill(0),
+    edicts: new Array(C.AEON_EDICTS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     condenses: 0,
     surgeEnd: 0,
@@ -768,8 +852,9 @@ export function realize(state) {
   // lifetime Essence is cycle-local so a new Realization must rebuild Unbinding
   // rather than reusing the previous threshold forever. Permanent investment
   // tracks survive: Resonance/Harmony, Conduits, Attunements, Aether Laws,
-  // Vows and Relays. Banked Novae are never wiped — there is no layer above
-  // them, and the Realization Relay is paid from them.
+  // Vows and Relays. Realization itself never wipes banked Novae, and the
+  // Realization Relay is paid from them; Confluence above it is what restarts
+  // the Nova cycle.
   resetRun(state);
   state.stardust = D(0);
   state.cores = D(0);
@@ -784,6 +869,38 @@ export function realize(state) {
   state.trans = 0;
   state.conv = 0;
   state.unbind = 0;
+  return { ok: true, gain };
+}
+
+export function confluence(state) {
+  if (!canConfluence(state)) return { ok: false, reason: "requirement" };
+  const gain = confluenceGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.aeons = state.aeons.add(gain);
+  state.aeonTotal = state.aeonTotal.add(gain);
+  state.confluence += 1;
+
+  // Confluence is above every existing ladder. It wipes the run, all reset
+  // currencies and counters, and the entire Nova/Essence cycle. Permanent
+  // investment tracks survive, as do banked and lifetime Aeons: there is no
+  // layer above them, and the Confluence Relay is paid from banked Aeons.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.echoes = D(0);
+  state.echoTotal = D(0);
+  state.axioms = D(0);
+  state.axiomTotal = D(0);
+  state.essence = D(0);
+  state.essenceTotal = D(0);
+  state.novae = D(0);
+  state.novaTotal = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  state.trans = 0;
+  state.conv = 0;
+  state.unbind = 0;
+  state.realize = 0;
   return { ok: true, gain };
 }
 
@@ -968,25 +1085,28 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canRealize(state)
-    ? "realize"
-    : canUnbind(state)
-      ? "unbind"
-      : canConverge(state)
-        ? "converge"
-        : canTranscend(state)
-          ? "transcend"
-          : canSingularity(state)
-            ? "singularity"
-            : canAscend(state)
-              ? "ascend"
-              : null;
+  const pending = canConfluence(state)
+    ? "confluence"
+    : canRealize(state)
+      ? "realize"
+      : canUnbind(state)
+        ? "unbind"
+        : canConverge(state)
+          ? "converge"
+          : canTranscend(state)
+            ? "transcend"
+            : canSingularity(state)
+              ? "singularity"
+              : canAscend(state)
+                ? "ascend"
+                : null;
   // Relays only reset a run once it has had time to be productive. Without
   // this floor a fully automated game resets every fraction of a second, and
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
   if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
-    if (pending === "realize") realize(state);
+    if (pending === "confluence") confluence(state);
+    else if (pending === "realize") realize(state);
     else if (pending === "unbind") unbind(state);
     else if (pending === "converge") converge(state);
     else if (pending === "transcend") transcend(state);
@@ -1134,6 +1254,12 @@ export function tick(state, dt, now = Date.now()) {
  */
 export function applyOffline(state, now = Date.now()) {
   if (!Number.isFinite(now) || now < 0) {
+    return { aether: D(0), flux: D(0), resonance: D(0), seconds: 0 };
+  }
+  // A backwards wall-clock change must not move the saved timestamp backwards.
+  // Otherwise a player could roll the clock back and then forwards again to
+  // farm the same offline interval repeatedly. Keep the last valid timestamp.
+  if (now < state.last) {
     return { aether: D(0), flux: D(0), resonance: D(0), seconds: 0 };
   }
   const dt = Math.min((now - state.last) / 1000, C.OFFLINE_CAP_SECONDS);

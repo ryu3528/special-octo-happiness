@@ -101,9 +101,18 @@ const ui = new UI(state, {
     if (r.ok) ui.toast(`Realized: +${fmt(r.gain)} Novae`);
     else ui.toast("Requirement not met");
   },
+  confluence: () => {
+    const r = E.confluence(state);
+    if (r.ok) ui.toast(`Confluence: +${fmt(r.gain)} Aeons`);
+    else ui.toast("Requirement not met");
+  },
   "buy-vow": (d) => {
     const r = E.buyVow(state, Number(d.i));
     if (!r.ok) ui.toast("Not enough Essence");
+  },
+  "buy-edict": (d) => {
+    const r = E.buyEdict(state, Number(d.i));
+    if (!r.ok) ui.toast("Need both aether and Aeons");
   },
   surge: () => E.surge(state),
   "hard-reset": () => {
@@ -134,14 +143,27 @@ if (offline && offline.seconds > 5) {
   );
 }
 
-let lastFrame = Date.now();
+// Frame deltas must be monotonic. Date.now() can move backwards during a
+// system-clock adjustment, and a rollback followed by a jump forward would
+// otherwise grant the same capped production interval more than once.
+const monotonicNow = () => {
+  if (typeof performance !== "undefined" && typeof performance.now === "function") {
+    const value = performance.now();
+    if (Number.isFinite(value)) return value;
+  }
+  return Date.now();
+};
+let lastFrame = monotonicNow();
 setInterval(() => {
   const now = Date.now();
-  const dt = (now - lastFrame) / 1000;
-  lastFrame = now;
+  const frameNow = monotonicNow();
+  const dt = Math.max(0, (frameNow - lastFrame) / 1000);
+  lastFrame = frameNow;
   E.tick(state, dt, now);
   E.runAutomation(state, now);
-  state.last = now;
+  // Never move the persistence timestamp backwards if the system clock is
+  // adjusted; applyOffline relies on it to prevent repeated catch-up farming.
+  state.last = Math.max(state.last, now);
   ui.renderHeader(now);
 }, 100);
 

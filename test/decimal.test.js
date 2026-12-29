@@ -95,6 +95,14 @@ test("non-finite input is clamped, never NaN", () => {
   assert.ok(Number.isFinite(b.m));
 });
 
+test("overflowing string exponents clamp in the correct direction", () => {
+  const huge = "9".repeat(400);
+  assert.equal(Decimal.fromString(`1e-${huge}`).toString(), "0");
+  assert.equal(Decimal.fromString(`0e${huge}`).toString(), "0");
+  assert.ok(Decimal.fromString(`1e${huge}`).gt(D(1e300)));
+  assert.ok(Decimal.fromString(`-1e${huge}`).isNegative());
+});
+
 // Regression: `pow` used to require an integer exponent, so every fractional
 // power (upgrade effects like 1.15^L, prestige gains like ratio^0.5) silently
 // saturated to a whole number of multiplications.

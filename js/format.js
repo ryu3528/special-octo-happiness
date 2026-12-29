@@ -34,7 +34,9 @@ function expStr(e) {
 }
 
 export function fmtTime(seconds) {
-  const s = Math.max(0, Math.floor(seconds));
+  const value = Number(seconds);
+  if (!Number.isFinite(value)) return "0s";
+  const s = Math.max(0, Math.floor(value));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
@@ -44,5 +46,10 @@ export function fmtTime(seconds) {
 }
 
 export function fmtInt(n) {
-  return Math.floor(n).toLocaleString("en-US");
+  const value = Number(n);
+  // Counts are sanitized on load, but keep the renderer safe for direct or
+  // tampered callers too: invalid values must never leak NaN/Infinity into the
+  // page, and negative counts have no meaningful display.
+  if (!Number.isFinite(value)) return "0";
+  return Math.max(0, Math.floor(value)).toLocaleString("en-US");
 }
