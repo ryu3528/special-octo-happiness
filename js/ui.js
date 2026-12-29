@@ -10,25 +10,23 @@ import * as E from "./engine.js";
 import { D } from "./decimal.js";
 import { fmt, fmtTime, fmtInt } from "./format.js";
 
+// Five broad workspaces replace the old ten-tab row. Related mechanics live in
+// a second, scrollable section bar inside Produce and Permanent, so the player
+// never has to remember which of ten peer tabs contains a related purchase.
 const TABS = [
-  { id: "gens", label: "Generators" },
-  { id: "upgs", label: "Upgrades" },
-  { id: "conduits", label: "Conduits" },
-  { id: "amps", label: "Amplifiers" },
-  { id: "flux", label: "Flux" },
-  { id: "res", label: "Resonance" },
-  { id: "attune", label: "Attunements" },
-  { id: "relays", label: "Relays" },
-  { id: "asc", label: "Prestige" },
-  { id: "stats", label: "Stats" },
+  { id: "produce", label: "Produce" },
+  { id: "permanent", label: "Permanent" },
+  { id: "automation", label: "Automation" },
+  { id: "resets", label: "Resets" },
+  { id: "records", label: "Records" },
 ];
 
 const EXPANSIONS = [
-  { name: "Core", tag: "Generators", desc: "Generators, upgrades, amplifiers, flux and the Ascension reset." },
-  { name: "Horizon", tag: "Deep generators", desc: "Event Horizon and Paradox Engine: the deepest aether generators, reached late in a run." },
-  { name: "Resonance", tag: "Permanent", desc: "Aether-bought resonators; Resonance and Harmony Upgrades survive every reset." },
-  { name: "Transcendence", tag: "Deep reset", desc: "Wipes the lower layers and grants Echoes, which multiply all aether production." },
-  { name: "Convergence", tag: "Deepest reset", desc: "Conduits and Attunements make progress permanent; Convergence turns the whole ladder into Axioms." },
+  { name: "Core", tag: "Aether cycle", desc: "Generators, upgrades, flux, amplifiers and Ascension." },
+  { name: "Horizon", tag: "Deep production", desc: "Event Horizon and Paradox Engine extend every run." },
+  { name: "Resonance", tag: "Permanent growth", desc: "Harmony, Conduits and Attunements turn every secondary currency back into aether." },
+  { name: "Convergence", tag: "Axiom cycle", desc: "Convergence grants Axioms; Aether Laws spend Axioms and aether together." },
+  { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence." },
 ];
 
 
@@ -36,7 +34,8 @@ export class UI {
   constructor(state, actions) {
     this.state = state;
     this.actions = actions;
-    this.tab = "gens";
+    this.tab = "produce";
+    this.sections = { produce: "gens", permanent: "res" };
     this.toastTimer = null;
     this._bind();
   }
@@ -55,6 +54,9 @@ export class UI {
       echoes: byId("echoes"),
       echoSub: byId("echoSub"),
       axioms: byId("axioms"),
+      axiomSub: byId("axiomSub"),
+      essence: byId("essence"),
+      essenceSub: byId("essenceSub"),
       tabs: byId("tabs"),
       expansions: byId("expansions"),
       view: byId("view"),
@@ -76,6 +78,13 @@ export class UI {
       this._syncTabs();
     });
     this.el.view.addEventListener("click", (ev) => {
+      const section = ev.target.closest("[data-section]");
+      if (section) {
+        this.sections[section.dataset.group] = section.dataset.section;
+        this._pointerDown = false;
+        this.renderView();
+        return;
+      }
       const b = ev.target.closest("[data-action]");
       if (!b) return;
       this.actions[b.dataset.action](b.dataset);
@@ -137,6 +146,9 @@ export class UI {
     this.el.echoes.textContent = fmt(s.echoes);
     this.el.echoSub.textContent = `total ${fmt(s.echoTotal)}`;
     this.el.axioms.textContent = fmt(s.axioms);
+    this.el.axiomSub.textContent = `total ${fmt(s.axiomTotal)}`;
+    this.el.essence.textContent = fmt(s.essence);
+    this.el.essenceSub.textContent = `total ${fmt(s.essenceTotal)}`;
 
     // Progressive disclosure keeps the header clean in the early game.
     this._show("res-flux", true);
@@ -144,7 +156,8 @@ export class UI {
     this._show("res-cores", s.sing > 0 || s.cores.gt(0));
     this._show("res-resonance", s.resonance.gt(0) || s.resGens.some((x) => x > 0));
     this._show("res-echoes", s.trans > 0 || s.echoes.gt(0));
-    this._show("res-axioms", s.conv > 0 || s.axioms.gt(0));
+    this._show("res-axioms", s.conv > 0 || s.axiomTotal.gt(0));
+    this._show("res-essence", s.unbind > 0 || s.essenceTotal.gt(0));
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -162,6 +175,13 @@ export class UI {
     const s = this.state;
     const now = Date.now();
     const views = {
+      produce: () => this._produce(now),
+      permanent: () => this._permanent(now),
+      automation: () => this._relays(now),
+      resets: () => this._asc(now),
+      records: () => this._stats(now),
+      // Internal aliases keep direct links/tests from older saves or wrappers
+      // useful without putting the old ten-tab layout back on screen.
       gens: () => this._gens(now),
       upgs: () => this._upgs(now),
       conduits: () => this._conduits(now),
@@ -169,13 +189,50 @@ export class UI {
       flux: () => this._flux(now),
       res: () => this._res(now),
       attune: () => this._attune(now),
+      laws: () => this._laws(now),
       relays: () => this._relays(now),
       asc: () => this._asc(now),
       stats: () => this._stats(now),
     };
-    const render = views[this.tab] || views.gens;
+    const render = views[this.tab] || views.produce;
     this.el.view.innerHTML = render();
     this._syncTabs();
+  }
+
+  _sectionNav(group, items) {
+    const active = this.sections[group];
+    return `<nav class="section-tabs" aria-label="${group} sections">${items
+      .map(
+        ([id, label]) =>
+          `<button class="section-tab ${id === active ? "active" : ""}" data-group="${group}" data-section="${id}">${label}</button>`
+      )
+      .join("")}</nav>`;
+  }
+
+  _produce(now) {
+    const nav = this._sectionNav("produce", [
+      ["gens", "Generators"],
+      ["upgs", "Upgrades"],
+      ["boosts", "Amplifier & Flux"],
+    ]);
+    const section = this.sections.produce;
+    if (section === "upgs") return nav + this._upgs(now);
+    if (section === "boosts") return nav + this._amps(now) + this._flux(now);
+    return nav + this._gens(now);
+  }
+
+  _permanent(now) {
+    const nav = this._sectionNav("permanent", [
+      ["res", "Resonance"],
+      ["conduits", "Conduits"],
+      ["attune", "Attunements"],
+      ["laws", "Aether Laws"],
+    ]);
+    const section = this.sections.permanent;
+    if (section === "conduits") return nav + this._conduits(now);
+    if (section === "attune") return nav + this._attune(now);
+    if (section === "laws") return nav + this._laws(now);
+    return nav + this._res(now);
   }
 
   _gens(now) {
@@ -205,7 +262,7 @@ export class UI {
 
   _upgs(now) {
     const s = this.state;
-    let h = `<h2>Upgrades</h2><p class="hint">Each upgrade triples one generator's output. Costs grow ${C.UPG_COST_MULT}x per level while output grows ${C.UPG_POWER}x, so upgrades always outrun production and force a reset eventually.</p>`;
+    let h = `<h2>Upgrades</h2><p class="hint">Each upgrade triples one generator's output. Very deep upgrade/Conduit stacks also raise that tier's future unit prices, so stacking one tier eventually yields to broad growth. Upgrade cost itself grows ${C.UPG_COST_MULT}x per level.</p>`;
     for (let i = 0; i < C.GEN_COUNT; i++) {
       const g = C.GENERATORS[i];
       const cost = E.upgCost(s, i);
@@ -227,7 +284,7 @@ export class UI {
   _conduits(now) {
     const s = this.state;
     let h = `<h2>Conduits</h2>
-      <p class="hint">Conduits are bought with aether but their levels are <strong>permanent</strong> — they survive every reset. Cost grows ${C.CONDUIT_COST_MULT}x per level against a ${C.CONDUITS[0].power}x aether payoff, so a run always settles onto a plateau and the next level has to wait for a reset.</p>
+      <p class="hint">Conduits are bought with aether but their levels are <strong>permanent</strong> — they survive every reset. A level multiplies its tier; beyond a generous free-stack threshold it also raises future unit prices. Its own cost grows ${C.CONDUIT_COST_MULT}x, preventing one enhanced tier from replacing the whole ladder.</p>
       <div class="row"><div class="row-main"><div class="row-title">Total conduit levels</div>
       <div class="row-sub">${fmtInt(s.conduits.reduce((a, b) => a + b, 0))} · attunement multiplier x${fmt(E.attunementMods(s).aether)}</div></div></div>`;
     for (let i = 0; i < C.GEN_COUNT; i++) {
@@ -367,6 +424,33 @@ export class UI {
     return h;
   }
 
+  _laws(now) {
+    const s = this.state;
+    let h = `<h2>Aether Laws</h2>
+      <p class="hint">Laws are permanent and infinite. Every level spends <strong>both aether and banked Axioms</strong>; lifetime Axioms keep powering your global multiplier, so spending cannot weaken you. Aether cost grows 1e${Math.round(Math.log10(C.LAW_AETHER_COST_MULT))}x and Axiom cost grows ${fmt(C.LAW_AXIOM_COST_MULT)}x per level, far faster than every effect.</p>
+      <div class="row"><div class="row-main">
+        <div class="row-title">Axiom record</div>
+        <div class="row-sub">${fmt(s.axioms)} banked · ${fmt(s.axiomTotal)} this cycle → aether x${fmt(D(1).add(s.axiomTotal).pow(C.CONVERGE_MULT_EXP))}</div>
+      </div></div>`;
+    for (let i = 0; i < C.AETHER_LAWS.length; i++) {
+      const law = C.AETHER_LAWS[i];
+      const cost = E.lawCost(s, i);
+      const afford = s.aether.gte(cost.aether) && s.axioms.gte(cost.axioms);
+      const level = s.laws[i];
+      h += `<div class="row ${afford ? "" : "dim"}">
+        <div class="row-main">
+          <div class="row-title">${law.name} <span class="count">Lv ${fmtInt(level)}</span></div>
+          <div class="row-desc">${law.desc} Total x${fmt(D(law.power).pow(level))}.</div>
+          <div class="row-sub">Cost: ${fmt(cost.aether)} aether + ${fmt(cost.axioms)} Axioms</div>
+        </div>
+        <div class="row-actions">
+          <button data-action="buy-law" data-i="${i}" ${afford ? "" : "disabled"}>Enact</button>
+        </div>
+      </div>`;
+    }
+    return h;
+  }
+
   _relays(now) {
     const s = this.state;
     let h = `<h2>Relays</h2>
@@ -374,6 +458,7 @@ export class UI {
     const groups = [
       { title: "Resonance Relays", cur: "resonance", note: "Bought with permanent Resonance." },
       { title: "Echo Relays", cur: "echoes", note: "Bought with banked Echoes (spending them never lowers your multiplier)." },
+      { title: "Essence Relays", cur: "essence", note: "Bought with banked Essence after the first Unbinding; lifetime Essence keeps its multiplier." },
     ];
     for (const grp of groups) {
       h += `<h2>${grp.title}</h2><p class="hint">${grp.note}</p>`;
@@ -430,6 +515,9 @@ export class UI {
     const creq = E.convergenceReq(s);
     const cgain = E.convergenceGain(s);
     const ccan = E.canConverge(s);
+    const ureq = E.unbindingReq(s);
+    const ugain = E.unbindingGain(s);
+    const ucan = E.canUnbind(s);
 
     return `<h2>Ascension</h2>
       <p class="hint">Ascension resets this run (aether, flux, generators, upgrades, amplifiers) and grants Stardust. Stardust permanently multiplies all aether production. Requirements scale ${C.ASC_REQ_MULT}x each time, so resets are never swept.</p>
@@ -465,15 +553,26 @@ export class UI {
         label: "Transcend",
       })}
       <h2>Convergence</h2>
-      <p class="hint">The deepest reset. It wipes the entire Transcendence ladder — run, Stardust, Cores and every Echo — and grants Axioms, which multiply everything permanently. Requirements scale 1e${Math.round(Math.log10(C.CONVERGE_REQ_MULT))}x per level. Conduits, Attunements, Relays, Resonance and Harmony Upgrades survive.</p>
+      <p class="hint">Convergence wipes the Transcendence ladder — run, Stardust, Cores and every Echo — and grants Axioms. Requirements scale 1e${Math.round(Math.log10(C.CONVERGE_REQ_MULT))}x per level. Lifetime Axioms multiply aether even after banked Axioms are spent on Laws.</p>
       ${this._prestigeRow({
         title: "Converge",
         count: `x${fmtInt(s.conv)}`,
         desc: `Need ${fmt(creq)} lifetime Echoes. You have ${fmt(s.echoTotal)}.`,
-        sub: `Gain: ${fmt(cgain)} Axioms · current bonus x${fmt(D(1).add(s.axioms).pow(C.CONVERGE_MULT_EXP))}`,
+        sub: `Gain: ${fmt(cgain)} Axioms · ${fmt(s.axiomTotal)} this cycle → aether x${fmt(D(1).add(s.axiomTotal).pow(C.CONVERGE_MULT_EXP))}`,
         can: ccan,
         action: "converge",
         label: "Converge",
+      })}
+      <h2>Unbinding</h2>
+      <p class="hint">The deepest reset restarts every lower reset ladder, including Axioms, and grants permanent Essence. Aether Laws, Conduits, Attunements, Relays, Resonance and Harmony survive. The requirement jumps 1e${Math.round(Math.log10(C.UNBIND_REQ_MULT))}x each time and rewards are based on that threshold, never overshoot.</p>
+      ${this._prestigeRow({
+        title: "Unbind",
+        count: `x${fmtInt(s.unbind)}`,
+        desc: `Need ${fmt(ureq)} lifetime Axioms this cycle. You have ${fmt(s.axiomTotal)}.`,
+        sub: `Gain: ${fmt(ugain)} Essence · lifetime ${fmt(s.essenceTotal)} → aether x${fmt(D(1).add(s.essenceTotal).pow(C.UNBIND_MULT_EXP))}`,
+        can: ucan,
+        action: "unbind",
+        label: "Unbind",
       })}`;
   }
 
@@ -485,11 +584,13 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Aether this run</div><div class="row-sub">${fmt(s.runAether)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Play time</div><div class="row-sub">${fmtTime(s.playSeconds)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Harvests</div><div class="row-sub">${fmtInt(s.clicks)}</div></div></div>
-      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences / Convergences</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)} / ${fmtInt(s.conv)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences / Convergences / Unbindings</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)} / ${fmtInt(s.conv)} / ${fmtInt(s.unbind)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Echoes (banked / lifetime)</div><div class="row-sub">${fmt(s.echoes)} / ${fmt(s.echoTotal)}</div></div></div>
-      <div class="row"><div class="row-main"><div class="row-title">Axioms</div><div class="row-sub">${fmt(s.axioms)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Axioms (banked / cycle total)</div><div class="row-sub">${fmt(s.axioms)} / ${fmt(s.axiomTotal)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Essence (banked / lifetime)</div><div class="row-sub">${fmt(s.essence)} / ${fmt(s.essenceTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Conduit levels</div><div class="row-sub">${fmtInt(s.conduits.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Attunement levels</div><div class="row-sub">${fmtInt(s.attunements.reduce((a, b) => a + b, 0))}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Aether Law levels</div><div class="row-sub">${fmtInt(s.laws.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Relays active</div><div class="row-sub">${relayCount} / ${C.RELAYS.length}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Global multiplier</div><div class="row-sub">x${fmt(E.globalMult(s, now))}</div></div></div>
       <div class="row"><div class="row-actions">

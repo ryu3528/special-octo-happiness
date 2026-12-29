@@ -360,3 +360,49 @@ Expansion 3. The save format moves to v4.
   step accuracy. `test/ui.test.js` gained checks for the Horizon chip and the Convergence text.
 - `npm run simulate` (one simulated day): the milestones match Expansion 3 to within 10 seconds,
   except the first Ascension (9m 20s, was 9m 30s).
+
+# Expansion 5 — Code Audit
+
+A full pre-implementation pass re-read the number engine, every economy path, all migrations, UI/bootstrap loops, simulator, styles, and the complete test suite. The baseline was 116/116 passing tests. This pass adds Aether Laws, Unbinding/Essence, resolves finding 36, and replaces the ten-way top navigation. Findings continue from the earlier audits. The save payload moves to v6; the storage key remains unchanged so existing saves are discovered.
+
+## Correctness, exploit, and balance findings
+
+38. **Finding 36 resolved: a single enhanced tier permanently dominated every generator above it.** Directly pricing every Upgrade and Conduit into every future unit was re-tested and again produced the previously documented pre-Singularity stall. The final solution has two regions: a generous `GEN_STACK_FREE_MULT` allowance preserves the early acceleration, while stack beyond that allowance surcharges future units by `stack / allowance`. At deep scale, output and marginal unit cost therefore rise together; adding still more stack cannot improve that tier's marginal unit value forever. A six-hour simulation buys all ten tiers, reaching Event Horizon at 1h05m and Paradox Engine at 1h11m. Tests pin both the asymptotic cancellation and multi-tier Relay behavior.
+
+39. **Deep permanent stacks could create a post-reset zero-income deadlock.** Once the new surcharge applies, all first units can cost much more than the fixed one-Aether Harvest minimum. A player without a generator would need an absurd click count; the Priming Relay would suffer the same delay. `clickGain` now closes only the gap to the cheapest first unit over at most `PRIME_CLICKS`. The scaled seed stops immediately when a unit is affordable, preventing it from becoming an unbounded free-Aether farming path. Decimal dust on the closing click receives a one-part-per-trillion cushion. A test uses 1,000 Conduit levels on every tier and proves both bootstrap and cutoff.
+
+40. **The Conduit Relay contradicted its own starvation guard.** Its comment promised one level per pass, but the implementation called `buyConduitMax` and could consume the whole balance before Generator automation ran. The Relay now buys at most `CONDUIT_RELAY_LEVELS` (three), falling back to one affordable level. This becomes especially important when a deep stack surcharges the next unit.
+
+41. **Bulk cost and purchase entry points validated amounts inconsistently.** `resBulkCost` accepted fractional counts; generator/resonator indexes could fall through to undefined configuration; direct purchases could push counts over `MAX_GEN_COUNT`. Generator, Resonator, Conduit, Harmony, and Law paths now use integer/range assertions, and direct unit purchases enforce remaining count capacity. Invalid calls fail or throw a deliberate `RangeError` before touching balances.
+
+42. **Non-finite timestamps could poison live state.** `surge(state, NaN)` wrote NaN cooldown fields, `applyOffline(state, Infinity)` could leave `last = Infinity`, and `createState(NaN)` accepted a broken clock. Surge rejects invalid time, offline application returns a zero-gain no-op without mutating the timestamp, and state creation substitutes a finite current timestamp. Tests cover NaN and Infinity explicitly.
+
+43. **Spendable Axioms would have made their own shop a production trap.** If the existing passive multiplier used the banked balance, every Aether Law purchase would reduce Aether production. v6 introduces `axiomTotal`, initialized from existing Axioms during migration. Convergence adds to both balances; Laws spend only banked Axioms; the multiplier uses the lifetime total for the current Essence cycle. The same banked/lifetime split is used for Essence so purchasing the Unbinding Relay cannot weaken production. Deserialization enforces `total >= banked` after tampering.
+
+44. **The ten equal-weight tabs obscured related mechanics.** The top row now has five workspaces: Produce, Permanent, Automation, Resets, and Records. Produce and Permanent contain scrollable section bars, reducing navigation choice without hiding any mechanic. Old internal panel IDs remain render aliases for compatibility and direct tests, but are not shown as top-level tabs. Mobile rows/actions now stack cleanly below 640px.
+
+## New number-growth content
+
+45. **Aether Laws.** Five infinite permanent upgrades spend both Aether and banked Axioms. They multiply Aether, Flux, Resonance, Condense, or reset rewards, so every effect returns to the primary currency. Per-level prices grow ×1e30 Aether and ×1e4 Axioms against effects of at most ×3. Either price independently outpaces its effect. A paired 1e1000 budget buys only 144 total Law levels in the simulator's stagnation probe.
+
+46. **Unbinding and Essence.** The fifth reset requires 1e120 lifetime Axioms in the current cycle and jumps ×1e60 per level. Reward is threshold-derived with exponent 1/5; lifetime Essence multiplies Aether to the fifth power. Thus the base reward/requirement invariant is `(1/5) × 5 = 1`, while Law bonuses remain bounded by their much steeper prices. Unbinding resets every lower reset currency and counter, including the Axiom cycle, while permanent investment systems survive. The first Unbinding is manual; its one-Essence Relay automates later cycles deepest-first with the same 60-second floor.
+
+47. **Save migration and stale-array handling.** v5→v6 carries current Axioms into `axiomTotal`, initializes Essence, Unbinding, and Laws to zero, and pads the new Relay slot. All new Decimal fields reject negative/non-finite payloads, all arrays are fixed-length and integer-sanitized, and lifetime totals are clamped above banked balances. v1 through v5 migrations still chain into the current schema.
+
+## Post-implementation audit
+
+The complete codebase was reviewed again after integration:
+
+- **Number safety:** all new formulas use `Decimal`; no native multiplication is used on player-scale balances. Threshold rewards ignore overshoot. Googology-scale UI rendering covers Axioms, Essence, Laws, and the fifth requirement without `NaN`, `Infinity`, or `undefined`.
+- **Atomicity:** dual-resource Law purchases check both balances before charging either. Failed purchases leave both untouched. Reset gains are computed before any wipe.
+- **Reset ordering:** Unbinding is checked before Convergence, Transcendence, Singularity, and Ascension. A missing deep Relay blocks a shallower reset from destroying ready progress. Every reset reuses the tested run wipe and explicitly handles its own lower currencies/counters.
+- **Loop/race behavior:** the 100ms economy loop remains single-threaded; the view still defers rebuilds during pointer presses; offline automation uses bounded 30-second steps. All bulk searches remain logarithmic and bounded to 1e12 units.
+- **Dead/redundant state:** the old open one-tier issue and stale Conduit Relay behavior are removed. Lifetime Axiom/Essence totals each have a distinct multiplier/migration purpose. No expansion iteration number is rendered in the game UI.
+- **Primary-currency rule:** every new repeatable purchase consumes Aether, and each new secondary currency/effect directly multiplies Aether or a feeder path. No puzzle, mini-game, or non-growth gate was introduced.
+
+## Verification
+
+- `npm test` — **133 tests, 0 failures**. The 16 new tests in `test/expansion5.test.js` cover generator-stack saturation, tier rotation, deep-run priming, invalid bulk/index/cap inputs, atomic dual-resource Laws, every Law effect, anti-runaway Law curves, Unbinding thresholds/wipes/persistence, Essence multipliers, deepest-first automation, v5 migration, tamper sanitization, and invalid timestamps. Existing migration, Decimal, engine, UI, and real-bootstrap tests remain green.
+- `git diff --check` — clean.
+- `SIM_SECONDS=7200 npm run simulate` — early pacing remains aligned: Ascension 9m40s, Singularity 12m50s, Transcendence 29m20s, Horizon 1h05m, Paradox 1h11m, first Convergence 1h38m.
+- `TRACE=1 SIM_SECONDS=21600 npm run simulate` — first Unbinding 4h08m, second 5h45m, 101 total Convergences across two Essence cycles by six hours; Convergence gaps settle to a two-minute median; all ten generator tiers are used; every Law reaches level 45. No negative/non-finite balance appears.

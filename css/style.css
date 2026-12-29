@@ -79,6 +79,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .tab { white-space: nowrap; }
 .tab.active { background: #23303f; border-color: var(--accent); color: var(--accent); }
 
+.section-tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 0 0 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.section-tab { flex: 0 0 auto; white-space: nowrap; padding: 6px 12px; font-size: 13px; }
+.section-tab.active { background: #1f3544; border-color: var(--accent-2); color: var(--accent-2); }
+
 .expansions {
   display: flex;
   gap: 10px;
@@ -142,3 +154,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 .res.hidden { display: none; }
+
+@media (max-width: 640px) {
+  header { gap: 10px; padding: 10px 12px; }
+  .brand { width: 100%; }
+  .resources { gap: 10px 14px; }
+  .res { min-width: 78px; }
+  .actions { width: 100%; }
+  .actions button { flex: 1; }
+  .tabs, .expansions { padding-left: 12px; padding-right: 12px; }
+  .view { padding: 12px; }
+  .row { align-items: stretch; flex-direction: column; }
+  .row-actions { width: 100%; }
+  .row-actions button { flex: 1; }
+  .chip { max-width: 260px; }
+}
