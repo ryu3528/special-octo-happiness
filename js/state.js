@@ -16,6 +16,11 @@
  *  - v7 adds Novae/Realization (the sixth reset layer) and the permanent Vow
  *    shop. Existing players start the Nova ladder at zero, which is its correct
  *    initial value; Essence and everything else carry over untouched.
+ *  - v8 adds Confluence/Aeons and the permanent Edict shop. The Confluence Relay
+ *    is inserted immediately before Realization in the configured relay list;
+ *    v7 payloads have thirteen relay entries, so the migration inserts a zero
+ *    slot at that boundary instead of assigning an old Realization flag to the
+ *    new relay.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -94,6 +99,31 @@ function migrateV6(o) {
   };
 }
 
+/**
+ * v7 -> v8: add the Aeon fields and insert the new relay without changing the
+ * meaning of existing relay flags. Real v7 saves have one fewer relay entry
+ * (the old Realization was last). A payload already using the new layout is not
+ * remapped a second time; this also keeps test/hand-edited forward payloads
+ * safe.
+ */
+function migrateV7(o) {
+  const relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  const confluenceSlot = C.RELAYS.findIndex((relay) => relay.id === "confluence");
+  const legacyRelayCount = C.RELAYS.length - 1;
+  if (confluenceSlot >= 0 && relays.length === legacyRelayCount) {
+    relays.splice(confluenceSlot, 0, 0);
+  }
+  return {
+    ...o,
+    v: 8,
+    aeons: "0",
+    aeonTotal: "0",
+    confluence: 0,
+    edicts: [],
+    relays,
+  };
+}
+
 /** v3 -> v4: new generator tiers start at zero (padded by safeArr). */
 function migrateV3(o) {
   return { ...o, v: 4 };
@@ -134,18 +164,22 @@ export function serialize(state) {
     essenceTotal: state.essenceTotal.toJSON(),
     novae: state.novae.toJSON(),
     novaTotal: state.novaTotal.toJSON(),
+    aeons: state.aeons.toJSON(),
+    aeonTotal: state.aeonTotal.toJSON(),
     asc: state.asc,
     sing: state.sing,
     trans: state.trans,
     conv: state.conv,
     unbind: state.unbind,
     realize: state.realize,
+    confluence: state.confluence,
     resGens: state.resGens.slice(),
     resUpg: state.resUpg.slice(),
     conduits: state.conduits.slice(),
     attunements: state.attunements.slice(),
     laws: state.laws.slice(),
     vows: state.vows.slice(),
+    edicts: state.edicts.slice(),
     relays: state.relays.slice(),
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -175,6 +209,7 @@ export function deserialize(raw) {
   if (o.v === 4) o = migrateV4(o);
   if (o.v === 5) o = migrateV5(o);
   if (o.v === 6) o = migrateV6(o);
+  if (o.v === 7) o = migrateV7(o);
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());
@@ -193,6 +228,8 @@ export function deserialize(raw) {
   s.essenceTotal = Decimal.max(s.essence, safeDec(o.essenceTotal));
   s.novae = safeDec(o.novae);
   s.novaTotal = Decimal.max(s.novae, safeDec(o.novaTotal));
+  s.aeons = safeDec(o.aeons);
+  s.aeonTotal = Decimal.max(s.aeons, safeDec(o.aeonTotal));
 
   s.gens = safeArr(o.gens, C.GEN_COUNT, 1e12);
   s.upg = safeArr(o.upg, C.GEN_COUNT, 1e9);
@@ -202,6 +239,7 @@ export function deserialize(raw) {
   s.attunements = safeArr(o.attunements, C.ATTUNEMENTS.length, 1e9);
   s.laws = safeArr(o.laws, C.AETHER_LAWS.length, 1e9);
   s.vows = safeArr(o.vows, C.VOWS.length, 1e9);
+  s.edicts = safeArr(o.edicts, C.AEON_EDICTS.length, 1e9);
   s.relays = safeArr(o.relays, C.RELAYS.length, 1);
   s.condenses = safeInt(o.condenses, Number.MAX_SAFE_INTEGER);
 
@@ -212,6 +250,7 @@ export function deserialize(raw) {
   s.conv = safeInt(o.conv);
   s.unbind = safeInt(o.unbind);
   s.realize = safeInt(o.realize);
+  s.confluence = safeInt(o.confluence);
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);

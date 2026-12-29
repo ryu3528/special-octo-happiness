@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { D } from "../js/decimal.js";
-import { fmt, fmtTime } from "../js/format.js";
+import { fmt, fmtTime, fmtInt } from "../js/format.js";
 
 test("plain and suffixed numbers", () => {
   assert.equal(fmt(D(0)), "0");
@@ -34,4 +34,13 @@ test("time formatting", () => {
   assert.equal(fmtTime(45), "45s");
   assert.equal(fmtTime(125), "2m 5s");
   assert.equal(fmtTime(3700), "1h 1m");
+  assert.equal(fmtTime(NaN), "0s");
+  assert.equal(fmtTime(Infinity), "0s");
+});
+
+test("integer formatting never leaks invalid values into the UI", () => {
+  assert.equal(fmtInt(1234.9), "1,234");
+  assert.equal(fmtInt(-2), "0");
+  assert.equal(fmtInt(NaN), "0");
+  assert.equal(fmtInt(Infinity), "0");
 });

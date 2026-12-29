@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -128,6 +128,10 @@ test("every tab renders cleanly at googology scale", () => {
   s.essenceTotal = D("1e1500");
   s.novae = D("1e900");
   s.novaTotal = D("1e940");
+  s.aeons = D("1e800");
+  s.aeonTotal = D("1e900");
+  s.confluence = 7;
+  s.edicts = new Array(C.AEON_EDICTS.length).fill(1234);
   s.asc = 400;
   s.sing = 300;
   s.trans = 15579;
@@ -163,6 +167,7 @@ test("the path strip never mentions the internal iteration codename", () => {
   assert.equal(/expansion/i.test(html), false, "iteration wording belongs in the docs, not the UI");
   assert.equal(/\[\s*5\s*\]/.test(html), false, "internal iteration number leaked into the UI");
   assert.equal(/\[\s*6\s*\]/.test(html), false, "internal iteration number leaked into the UI");
+  assert.equal(/\[\s*7\s*\]/.test(html), false, "internal iteration number leaked into the UI");
 });
 
 test("the relay panel explains the minimum run length", () => {
@@ -188,6 +193,7 @@ test("the header hides currencies that do not exist yet", () => {
   assert.equal(getEl("res-echoes").classList.contains("hidden"), true);
   assert.equal(getEl("res-axioms").classList.contains("hidden"), true);
   assert.equal(getEl("res-essence").classList.contains("hidden"), true);
+  assert.equal(getEl("res-aeons").classList.contains("hidden"), true);
   s.conv = 1;
   s.axioms = D(1);
   s.axiomTotal = D(1);
@@ -204,6 +210,11 @@ test("the header hides currencies that do not exist yet", () => {
   s.novaTotal = D(1);
   ui.renderHeader(1000);
   assert.equal(getEl("res-novae").classList.contains("hidden"), false);
+  s.confluence = 1;
+  s.aeons = D(1);
+  s.aeonTotal = D(1);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-aeons").classList.contains("hidden"), false);
 });
 
 test("the Horizon tier is listed in the expansion strip, with no version number", () => {
@@ -212,6 +223,7 @@ test("the Horizon tier is listed in the expansion strip, with no version number"
   const html = ui.el.expansions.innerHTML;
   assert.ok(html.includes("Horizon"));
   assert.ok(html.includes("Equilibrium"));
+  assert.ok(html.includes("Confluence"));
   assert.equal(/expansion/i.test(html), false);
   assert.equal(/\b4\b/.test(html), false, "no version numbers in the strip");
   assert.equal(/\b6\b/.test(html), false, "no version numbers in the strip");
@@ -221,4 +233,17 @@ test("the Convergence requirement multiplier reads as a power of ten", () => {
   const html = render(E.createState(1000), "asc");
   assert.ok(html.includes("1e6x"), "should read 1e6x");
   assert.equal(html.includes("1Mx"), false);
+});
+
+test("the Aeon Edict and Confluence panels expose their growth controls", () => {
+  const s = E.createState(1000);
+  const edicts = render(s, "edicts");
+  assert.ok(edicts.includes("Aeon Edicts"));
+  assert.ok(edicts.includes("1e30x"));
+  assert.ok(edicts.includes("1e12x"));
+  assert.ok(edicts.includes('data-action="buy-edict"'));
+  const resets = render(s, "resets");
+  assert.ok(resets.includes("Confluence"));
+  assert.ok(resets.includes('data-action="confluence"'));
+  assert.ok(resets.includes("lifetime Novae"));
 });

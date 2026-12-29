@@ -14,10 +14,13 @@
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
- *    1e36x), and gains derive from the threshold rather than overshoot. The
- *    first three, fifth and sixth reset layers have gain exponent * multiplier
- *    exponent = 1; Convergence uses 2.5 to traverse its long ladder, bounded by
- *    its threshold jumps and the Relay's minimum run age.
+ *    1e36x / 1e36x), and gains derive from the threshold rather than overshoot.
+ *    The first three, fifth, sixth and seventh reset layers have gain exponent *
+ *    multiplier exponent = 1; Convergence uses 2.5 to traverse its long ladder,
+ *    bounded by its threshold jumps and the Relay's minimum run age.
+ *  - Aeon Edicts spend both Aether and banked Aeons. Aether prices grow 1e30x
+ *    and Aeon prices grow 1e12x per level while effects grow at most 2x, so the
+ *    deepest shop remains infinite without becoming a runaway production loop.
  */
 
 export const GEN_COST_MULT = 1.15;
@@ -198,6 +201,11 @@ export const RELAYS = [
   { id: "transcend", name: "Transcendence Relay", currency: "echoes",  cost: 2000,  desc: "Transcends automatically when the requirement is met." },
   { id: "converge", name: "Convergence Relay",  currency: "echoes",    cost: 1e6,   desc: "Converges automatically when the requirement is met." },
   { id: "unbind",   name: "Unbinding Relay",    currency: "essence",   cost: 1,     desc: "Unbinds automatically when the Axiom requirement is met." },
+  // Keep Realization last in the configured list: older saves use that slot as
+  // their final relay, and the v7 migration inserts the new Confluence slot
+  // before it explicitly. Automation itself is ordered by reset depth, not by
+  // this array's position.
+  { id: "confluence", name: "Confluence Relay", currency: "aeons",   cost: 1,     desc: "Confluences automatically when the Nova requirement is met, restarting every lower ladder." },
   { id: "realize",  name: "Realization Relay",  currency: "novae",     cost: 1,     desc: "Realizes automatically when the Essence requirement is met, restarting every ladder below." },
 ];
 
@@ -290,9 +298,9 @@ export const VOWS = [
 export const VOW_COST_MULT = 100;
 
 // ---- Realization (sixth reset layer) ---------------------------------------
-// The deepest reset. It requires a lifetime Essence total (the currency the
-// Unbinding ladder accumulates), wipes every lower reset currency AND the whole
-// Essence cycle, and grants permanent Novae.
+// A deep reset below Confluence. It requires a lifetime Essence total (the
+// currency the Unbinding ladder accumulates), wipes every lower reset currency
+// AND the whole Essence cycle, and grants permanent Novae.
 //
 // Balance: the requirement jumps 1e36x per level and the gain is derived from
 // that threshold, never from overshoot. (1/6 gain) * (power 6) = 1, so the Nova
@@ -305,8 +313,40 @@ export const REALIZE_REQ_MULT = 1e36;
 export const REALIZE_GAIN_EXP = 1 / 6;
 export const REALIZE_MULT_EXP = 6;
 
+// ---- Confluence (seventh reset layer) --------------------------------------
+// Confluence is the deepest reset. It requires a lifetime Nova total, wipes
+// every lower reset currency and counter (including the Nova cycle), and grants
+// permanent Aeons. The lifetime Aeon total multiplies Aether; banked Aeons buy
+// the Edict shop below. As with the other threshold-based layers, overshoot
+// never increases the reward.
+//
+// (1/8 gain) * (power 8) = 1: each Confluence requirement jump is matched by
+// the same exponent of Aeon multiplier growth. The 1e36 requirement jump is
+// deliberately sharp, so a ready reset cannot be swept accidentally.
+export const CONFLUENCE_REQ_NOVA_BASE = 1e28;
+export const CONFLUENCE_REQ_MULT = 1e36;
+export const CONFLUENCE_GAIN_EXP = 1 / 8;
+export const CONFLUENCE_MULT_EXP = 8;
+
+// ---- Aeon Edicts (infinite Aether + Aeon shop) ------------------------------
+// Every Edict spends both the primary currency and banked Aeons. Lifetime Aeons
+// keep powering the passive multiplier, so spending banked Aeons can never
+// weaken the player. These tracks feed Aether directly or through Flux,
+// Resonance, Condense, Stardust or Echoes. Neither price grows anywhere near
+// as slowly as the payoff, which keeps the shop infinite but stagnating.
+export const AEON_EDICTS = [
+  { id: "aether",    name: "Edict of Abundance", baseAether: 1e80,  baseAeons: 1,  power: 2,   desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Edict of Current",   baseAether: 1e90,  baseAeons: 2,  power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Edict of Harmony",   baseAether: 1e100, baseAeons: 4,  power: 1.7, desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Edict of Return",    baseAether: 1e110, baseAeons: 8,  power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "stardust",  name: "Edict of Ascent",    baseAether: 1e120, baseAeons: 16, power: 1.6, desc: "Stardust gain x1.6 per level; Stardust multiplies all aether production." },
+  { id: "echo",      name: "Edict of Echo",      baseAether: 1e130, baseAeons: 32, power: 1.5, desc: "Echo gain x1.5 per level; lifetime Echoes multiply all aether production." },
+];
+export const EDICT_AETHER_COST_MULT = 1e30;
+export const EDICT_AEON_COST_MULT = 1e12;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 export const AUTOSAVE_SECONDS = 10;
