@@ -31,13 +31,15 @@
  *    -> stagnate.
  *  - Horizon Mirrors cost 1e84x Aether / 1e66x Horizons and give at most 2x
  *    -> stagnate.
+ *  - Eschaton Verdicts cost 1e90x Aether / 1e72x Eschatons and give at most 2x
+ *    -> stagnate.
  *  - Generator count milestones give x1.25 per doubling from 25 units, a power
  *    law that the x1.15 exponential unit price still outruns at every scale.
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
  *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x / 1e96x / 1e120x / 1e144x /
- *    1e168x / 1e192x / 1e216x), and gains derive from the
+ *    1e168x / 1e192x / 1e216x / 1e240x), and gains derive from the
  *    threshold rather than overshoot. Every reset layer except Convergence has
  *    gain exponent * multiplier exponent = 1; Convergence uses 2.5 to traverse
  *    its long ladder, bounded by its threshold jumps and the Relay's minimum
@@ -163,6 +165,16 @@ export const GENERATORS = [
   // near the Graham Engine's.
   { id: "tree", name: "TREE Function Engine", baseCost: 2e57, aether: 1.35e53, flux: 3e51, desc: "Counts the gap between layers of a finite-but-unreachable tree; every level of the tree pays the aether that the level below could not name." },
   { id: "rayo", name: "Rayo Generator", baseCost: 3.2e59, aether: 1.7e55, flux: 3.6e53, desc: "Names the smallest number that a first-order formula can define in a googol symbols; the definition itself pays aether as it is spoken." },
+  // ---- Eschaton tier -------------------------------------------------------
+  // Same pattern as the Summit pair: each tier's value per aether sits just
+  // below the one before it (5.3e-5 -> 4.3e-5 -> 3.5e-5), so the new tiers are
+  // bought during the deepest Horizon-cycle climb rather than ignored or
+  // dominating. The Rayo Generator's marginal unit value drops 1.15x per unit
+  // owned, so the Strong Critical Graph overtakes it after a few purchases.
+  // Flux scales with aether output, keeping each tier's aether-to-flux ratio
+  // near the Rayo Generator's.
+  { id: "scg", name: "Strong Critical Graph", baseCost: 5e61, aether: 2.15e57, flux: 4.5e55, desc: "Draws the strongest critical graph of its size; the graph outgrows the TREE count of its own shape and pays aether for every node it contains." },
+  { id: "loader", name: "Loader Number Engine", baseCost: 8e63, aether: 2.8e59, flux: 5.9e57, desc: "Loads its own definition one level deeper each run; every level pays out a number the previous level could not name." },
 ];
 
 export const GEN_COUNT = GENERATORS.length;
@@ -244,6 +256,13 @@ export const RESONATORS = [
   // owned, so the Horizon tiers overtake it naturally.
   { id: "horizonfork", name: "Horizon Tuning Fork", baseCost: 3.8e15, res: 4.2e10 },
   { id: "rayochime", name: "Rayo Chime", baseCost: 1e17, res: 8.8e11 },
+  // ---- deep resonator tiers (Eschaton) --------------------------------------
+  // Value per aether continues the descent (8.8e-6 -> 6.9e-6 -> 5.7e-6), so the
+  // new tiers are bought during normal deepest runs instead of one dominating.
+  // The Rayo Chime's marginal unit value drops 1.15x per unit owned, so the
+  // Graham Tuning Fork overtakes it naturally.
+  { id: "grahamfork", name: "Graham Tuning Fork", baseCost: 2.6e18, res: 1.8e13 },
+  { id: "loaderchime", name: "Loader Chime", baseCost: 6.8e19, res: 3.9e14 },
 ];
 export const RES_COUNT = RESONATORS.length;
 export const RES_COST_MULT = 1.15; // same stagnation profile as generators
@@ -334,8 +353,10 @@ export const RELAYS = [
   // v13 -> v14 migration inserted the Apex Relay ahead of Paragon, the
   // v14 -> v15 migration inserted the Ultima Relay ahead of Apex, the
   // v15 -> v16 migration inserted the Pinnacle Relay ahead of Ultima, the
-  // v16 -> v17 migration inserted the Summit Relay ahead of Pinnacle, and the
-  // v17 -> v18 migration inserts the Horizon Relay ahead of Summit.
+  // v16 -> v17 migration inserted the Summit Relay ahead of Pinnacle, the
+  // v17 -> v18 migration inserted the Horizon Relay ahead of Summit, and the
+  // v18 -> v19 migration inserts the Eschaton Relay ahead of Horizon.
+  { id: "eschaton", name: "Eschaton Relay", currency: "eschatons", cost: 1, desc: "Reaches Eschaton automatically when the Horizon requirement is met, restarting every lower ladder." },
   { id: "horizon", name: "Horizon Relay", currency: "horizons", cost: 1, desc: "Reaches Horizon automatically when the Summit requirement is met, restarting every lower ladder." },
   { id: "summit", name: "Summit Relay", currency: "summits", cost: 1, desc: "Reaches Summit automatically when the Pinnacle requirement is met, restarting every lower ladder." },
   { id: "pinnacle", name: "Pinnacle Relay", currency: "pinnacles", cost: 1, desc: "Reaches Pinnacle automatically when the Ultima requirement is met, restarting every lower ladder." },
@@ -825,8 +846,43 @@ export const HORIZON_MIRRORS = [
 export const MIRROR_AETHER_COST_MULT = 1e84;
 export const MIRROR_HORIZON_COST_MULT = 1e66;
 
+// ---- Eschaton (eighteenth reset layer) --------------------------------------
+// Eschaton sits above Horizon. It requires the lifetime Horizon record of the
+// current cycle, grants a permanent Eschaton balance, and restarts every lower
+// ladder including the Horizon cycle. The jump (1e240 per level) continues the
+// deep layers' +24 exponent step (48 / 60 / 72 / 96 / 120 / 144 / 168 / 192 /
+// 216 / 240), and the threshold-derived gain keeps the 1/19 x 19 invariant that
+// every other layer obeys. The base gate (1e24 Horizons, like the
+// Zenith/Eternity/Infinitude/Apex/Ultima/Pinnacle/Summit/Horizon gates) sits
+// above the bare first Horizon gain of 1, so the first Eschaton needs a second
+// Horizon rather than chaining two deepest-layer resets back to back. Eschatons
+// power Aether through the lifetime multiplier (nineteenth power) and are spent
+// in the Verdict shop below.
+export const ESCHATON_REQ_HORIZON_BASE = 1e24;
+export const ESCHATON_REQ_MULT = 1e240;
+export const ESCHATON_GAIN_EXP = 1 / 19;
+export const ESCHATON_MULT_EXP = 19;
+
+// ---- Eschaton Verdicts (infinite Aether + Eschaton shop) ---------------------
+// Every Verdict consumes Aether and banked Eschatons. Lifetime Eschatons keep
+// the passive multiplier active, so spending cannot weaken production. Each track
+// feeds Aether directly or through a production or reset path, and both price
+// curves (1e90 Aether and 1e72 Eschatons per level, each continuing the +6
+// exponent step of the previous deep shops) outgrow the at-most-2x effects, so
+// the shop stagnates. String prices stay above Number.MAX_VALUE.
+export const ESCHATON_VERDICTS = [
+  { id: "aether",    name: "Verdict of Abundance", baseAether: "1e1000", baseEschatons: 1,  power: 2,   desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Verdict of Current",   baseAether: "1e1010", baseEschatons: 2,  power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Verdict of Harmony",   baseAether: "1e1020", baseEschatons: 4,  power: 1.7, desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Verdict of Return",    baseAether: "1e1030", baseEschatons: 8,  power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "prestige",  name: "Verdict of Recurrence", baseAether: "1e1040", baseEschatons: 16, power: 1.5, desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "horizon",   name: "Verdict of the Horizon", baseAether: "1e1050", baseEschatons: 32, power: 1.6, desc: "Horizon gain x1.6 per level; Horizons feed the Eschaton requirement." },
+];
+export const VERDICT_AETHER_COST_MULT = 1e90;
+export const VERDICT_ESCHATON_COST_MULT = 1e72;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 18;
+export const SAVE_VERSION = 19;
 export const AUTOSAVE_SECONDS = 10;

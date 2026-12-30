@@ -28,6 +28,8 @@ const ultimaTimes = [];
 const pinnacleTimes = [];
 const summitTimes = [];
 const horizonTimes = [];
+const eschatonTimes = [];
+let lastEschaton = 0;
 let lastSummit = 0;
 let lastHorizon = 0;
 let lastApex = 0;
@@ -46,7 +48,7 @@ const maxGens = new Array(C.GEN_COUNT).fill(0);
 function note(label, t, s) {
   if (seen.has(label)) return;
   seen.add(label);
-    milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence, apotheosis: s.apotheosis, zenith: s.zenith, eternity: s.eternity, infinitude: s.infinitude, paragon: s.paragon, apex: s.apex, ultima: s.ultima, horizon: s.horizon });
+    milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence, apotheosis: s.apotheosis, zenith: s.zenith, eternity: s.eternity, infinitude: s.infinitude, paragon: s.paragon, apex: s.apex, ultima: s.ultima, pinnacle: s.pinnacle, summit: s.summit, horizon: s.horizon, eschaton: s.eschaton });
 }
 
 function trackGenerators(s, t) {
@@ -69,6 +71,8 @@ function trackGenerators(s, t) {
   if (s.gens[23] > 0) note("first graham engine", t, s);
   if (s.gens[24] > 0) note("first TREE function engine", t, s);
   if (s.gens[25] > 0) note("first rayo generator", t, s);
+  if (s.gens[26] > 0) note("first strong critical graph", t, s);
+  if (s.gens[27] > 0) note("first loader number engine", t, s);
 }
 
 function bestGenerator(s) {
@@ -420,6 +424,26 @@ function cheapestMirror(s) {
   return best;
 }
 
+function cheapestVerdict(s) {
+  let best = -1;
+  let bestEschatons = null;
+  let bestAether = null;
+  for (let i = 0; i < C.ESCHATON_VERDICTS.length; i++) {
+    const cost = E.verdictCost(s, i);
+    if (s.aether.lt(cost.aether) || s.eschatons.lt(cost.eschatons)) continue;
+    if (
+      bestEschatons === null ||
+      cost.eschatons.lt(bestEschatons) ||
+      (cost.eschatons.eq(bestEschatons) && cost.aether.lt(bestAether))
+    ) {
+      bestEschatons = cost.eschatons;
+      bestAether = cost.aether;
+      best = i;
+    }
+  }
+  return best;
+}
+
 function cheapestTenet(s) {
   let best = -1;
   let bestInfinitudes = null;
@@ -443,6 +467,11 @@ function cheapestTenet(s) {
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    if (E.canEschaton(s)) {
+      const n = s.eschaton + 1;
+      const result = E.eschaton(s);
+      if (result.ok) note(`eschaton #${n}`, t, s);
+    }
     if (E.canHorizon(s)) {
       const n = s.horizon + 1;
       const result = E.horizon(s);
@@ -662,6 +691,11 @@ while (t < MAX_SECONDS) {
     if (mirror < 0) break;
     E.buyMirror(s, mirror);
   }
+  for (let guard = 0; guard < 50; guard++) {
+    const verdict = cheapestVerdict(s);
+    if (verdict < 0) break;
+    E.buyVerdict(s, verdict);
+  }
 
   if (s.unbind !== lastUnbind) {
     // A Realization wipes the Unbinding counter; only ever note forward progress.
@@ -723,6 +757,11 @@ while (t < MAX_SECONDS) {
     horizonTimes.push(t);
   }
   lastHorizon = s.horizon;
+  if (s.eschaton > lastEschaton) {
+    note(`eschaton #${s.eschaton}`, t, s);
+    eschatonTimes.push(t);
+  }
+  lastEschaton = s.eschaton;
   if (s.conv > lastConv) {
     convTimes.push(t);
     if (process.env.TRACE && (s.conv <= 8 || s.conv % 10 === 0)) {
@@ -779,6 +818,8 @@ while (t < MAX_SECONDS) {
   if (s.crowns.some((x) => x > 0)) note("first Summit Crown", t, s);
   if (s.horizonTotal.gt(0)) note("first Horizons", t, s);
   if (s.mirrors.some((x) => x > 0)) note("first Horizon Mirror", t, s);
+  if (s.eschatonTotal.gt(0)) note("first Eschatons", t, s);
+  if (s.verdicts.some((x) => x > 0)) note("first Eschaton Verdict", t, s);
   if (s.gens.some((n) => E.genMilestoneSteps(n) > 0)) note("first tier milestone", t, s);
 }
 
@@ -791,7 +832,7 @@ const fmt = (sec) => {
 console.log("=== Aetherbound balance simulation ===");
 for (const m of milestones) {
   console.log(
-    `${m.label.padEnd(22)} ${fmt(m.t).padStart(9)}  lifeAether=${m.aether.toString()}  asc=${m.asc} sing=${m.sing} trans=${m.trans} conv=${m.conv} unbind=${m.unbind} realize=${m.realize} confluence=${m.confluence} apotheosis=${m.apotheosis} zenith=${m.zenith} eternity=${m.eternity} infinitude=${m.infinitude} paragon=${m.paragon} ultima=${m.ultima} horizon=${m.horizon}`
+    `${m.label.padEnd(22)} ${fmt(m.t).padStart(9)}  lifeAether=${m.aether.toString()}  asc=${m.asc} sing=${m.sing} trans=${m.trans} conv=${m.conv} unbind=${m.unbind} realize=${m.realize} confluence=${m.confluence} apotheosis=${m.apotheosis} zenith=${m.zenith} eternity=${m.eternity} infinitude=${m.infinitude} paragon=${m.paragon} apex=${m.apex} ultima=${m.ultima} pinnacle=${m.pinnacle} summit=${m.summit} horizon=${m.horizon} eschaton=${m.eschaton}`
   );
 }
 console.log("\nFinal state:");
@@ -815,12 +856,13 @@ console.log("  ultimates     ", s.ultimates.toString(), "(lifetime", s.ultimaTot
 console.log("  pinnacles     ", s.pinnacles.toString(), "(lifetime", s.pinnacleTotal.toString() + ")");
 console.log("  summits       ", s.summits.toString(), "(lifetime", s.summitTotal.toString() + ")");
 console.log("  horizons      ", s.horizons.toString(), "(lifetime", s.horizonTotal.toString() + ")");
+console.log("  eschatons     ", s.eschatons.toString(), "(lifetime", s.eschatonTotal.toString() + ")");
 {
   const steps = s.gens.reduce((a, n) => a + E.genMilestoneSteps(n), 0);
   const peak = s.gens.reduce((a, n) => Math.max(a, E.genMilestoneSteps(n)), 0);
   console.log("  generator milestones", steps, "(deepest tier", peak, "steps, x", E.genMilestoneMultFor(25 * 2 ** Math.max(0, peak - 1)).toString() + ")");
 }
-console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex/ultima/pinnacle/summit/horizon", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex, "/", s.ultima, "/", s.pinnacle, "/", s.summit, "/", s.horizon);
+console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex/ultima/pinnacle/summit/horizon/eschaton", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex, "/", s.ultima, "/", s.pinnacle, "/", s.summit, "/", s.horizon, "/", s.eschaton);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
 console.log("  generators    ", s.gens.join(","));
 console.log("  attunements   ", s.attunements.join(","));
@@ -837,6 +879,7 @@ console.log("  Ultima Mandates", s.mandates.join(","));
 console.log("  Pinnacle Crests", s.crests.join(","));
 console.log("  Summit Crowns", s.crowns.join(","));
 console.log("  Horizon Mirrors", s.mirrors.join(","));
+console.log("  Eschaton Verdicts", s.verdicts.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -892,6 +935,11 @@ if (summitTimes.length) {
 if (horizonTimes.length) {
   const shown = horizonTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   console.log(`  horizons (${horizonTimes.length}): ${shown}`);
+}
+
+if (eschatonTimes.length) {
+  const shown = eschatonTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log(`  eschatons (${eschatonTimes.length}): ${shown}`);
 }
 
 if (apexTimes.length) {
@@ -1089,6 +1137,19 @@ for (let pass = 0; pass < 10000; pass++) {
   mirrorLevels++;
 }
 console.log("  Horizon Mirror levels from 1e1000 budgets:", mirrorLevels, "(finite => Mirrors stagnate)");
+
+const xc2 = E.createState(0);
+xc2.aether = D("1e1200");
+xc2.eschatons = D("1e1200");
+xc2.eschatonTotal = xc2.eschatons;
+let verdictLevels = 0;
+for (let pass = 0; pass < 10000; pass++) {
+  const verdict = cheapestVerdict(xc2);
+  if (verdict < 0) break;
+  E.buyVerdict(xc2, verdict);
+  verdictLevels++;
+}
+console.log("  Eschaton Verdict levels from 1e1200 budgets:", verdictLevels, "(finite => Verdicts stagnate)");
 
 // Milestone curve: a power law that the exponential unit price outruns, so the
 // marginal value of a unit must still fall as the count grows.

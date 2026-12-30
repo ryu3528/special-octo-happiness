@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -354,4 +354,35 @@ test("the Infinitude panels expose growth controls without iteration labels", ()
   assert.ok(resets.includes("lifetime Eternities"));
   assert.equal(/expansion/i.test(tenets + resets), false);
   assert.equal(/\[\s*11\s*\]/.test(tenets + resets), false);
+});
+
+test("the Eschaton panels expose the deepest growth controls without iteration labels", () => {
+  const s = E.createState(1000);
+  const verdicts = render(s, "verdicts");
+  assert.ok(verdicts.includes("Eschaton Verdicts"));
+  assert.ok(verdicts.includes("1e90x"));
+  assert.ok(verdicts.includes("1e72x"));
+  assert.ok(verdicts.includes('data-action="buy-verdict"'));
+  const resets = render(s, "resets");
+  assert.ok(resets.includes("Eschaton"));
+  assert.ok(resets.includes('data-action="eschaton"'));
+  assert.ok(resets.includes("lifetime Horizons"));
+  assert.ok(render(s, "automation").includes("Eschaton Relay"));
+  assert.equal(/expansion/i.test(verdicts + resets), false);
+  assert.equal(/\[\s*19\s*\]/.test(verdicts + resets), false);
+  // Only the Eschaton section may call itself the deepest reset.
+  assert.equal((resets.match(/The deepest reset\./g) || []).length, 1);
+});
+
+test("the header discloses Eschatons only after they exist", () => {
+  const s = E.createState(1000);
+  const ui = new UI(s, anyAction);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-eschatons").classList.contains("hidden"), true);
+  s.eschaton = 1;
+  s.eschatons = D(1);
+  s.eschatonTotal = D(1);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-eschatons").classList.contains("hidden"), false);
+  assert.equal(getEl("eschatons").textContent, "1.00");
 });
