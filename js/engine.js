@@ -50,6 +50,33 @@ function maxAffordableBulk(bulkCost, affordable, room) {
   return lo;
 }
 
+// ---- memoised level powers -------------------------------------------------
+
+/**
+ * `D(base).pow(level)`, memoised.
+ *
+ * Every multiplier and every price in the game is a fixed base raised to a
+ * purchase level, and a level only changes when the player buys something. The
+ * 10 Hz automation pass, the 400 ms panel refresh and the per-second header all
+ * recompute the same few hundred powers over and over (a deep state runs ~1.4 ms
+ * of automation per pass without this). `Decimal` instances are immutable, so a
+ * cache keyed on `(base, level)` is exact — it can never go stale — and turns
+ * the hot path into a map lookup. The cache is bounded so a long session cannot
+ * grow it without limit.
+ */
+const LEVEL_POW_CACHE = new Map();
+const LEVEL_POW_CACHE_LIMIT = 8192;
+
+function powLevel(base, level) {
+  const key = `${base}:${level}`;
+  const cached = LEVEL_POW_CACHE.get(key);
+  if (cached !== undefined) return cached;
+  const value = D(base).pow(level);
+  if (LEVEL_POW_CACHE.size >= LEVEL_POW_CACHE_LIMIT) LEVEL_POW_CACHE.clear();
+  LEVEL_POW_CACHE.set(key, value);
+  return value;
+}
+
 // ---- derived values -------------------------------------------------------
 
 function assertGenerator(i) {
@@ -61,9 +88,7 @@ function assertGenerator(i) {
 /** The multiplier a tier has earned from its own Upgrades and Conduits. */
 export function genStackMult(state, i) {
   assertGenerator(i);
-  return D(C.UPG_POWER)
-    .pow(state.upg[i])
-    .mul(D(C.CONDUITS[i].power).pow(state.conduits[i]));
+  return powLevel(C.UPG_POWER, state.upg[i]).mul(powLevel(C.CONDUITS[i].power, state.conduits[i]));
 }
 
 /**
@@ -81,7 +106,7 @@ export function genUnitCost(state, i) {
   assertGenerator(i);
   const g = C.GENERATORS[i];
   return D(g.baseCost)
-    .mul(D(C.GEN_COST_MULT).pow(state.gens[i]))
+    .mul(powLevel(C.GEN_COST_MULT, state.gens[i]))
     .mul(genStackCostMult(state, i));
 }
 
@@ -114,13 +139,13 @@ export function maxAffordableGen(state, i) {
 export function upgCost(state, i) {
   assertGenerator(i);
   const g = C.GENERATORS[i];
-  return D(g.baseCost * C.UPG_COST_BASE).mul(D(C.UPG_COST_MULT).pow(state.upg[i]));
+  return D(g.baseCost * C.UPG_COST_BASE).mul(powLevel(C.UPG_COST_MULT, state.upg[i]));
 }
 
 export function ampCost(state) {
   return {
-    aether: D(C.AMP_AETHER_BASE).mul(D(C.AMP_AETHER_MULT).pow(state.amp)),
-    flux: D(C.AMP_FLUX_BASE).mul(D(C.AMP_FLUX_MULT).pow(state.amp)),
+    aether: D(C.AMP_AETHER_BASE).mul(powLevel(C.AMP_AETHER_MULT, state.amp)),
+    flux: D(C.AMP_FLUX_BASE).mul(powLevel(C.AMP_FLUX_MULT, state.amp)),
   };
 }
 
@@ -134,18 +159,18 @@ function assertConduit(i) {
 
 export function conduitAetherMult(state, i) {
   assertConduit(i);
-  return D(C.CONDUITS[i].power).pow(state.conduits[i]);
+  return powLevel(C.CONDUITS[i].power, state.conduits[i]);
 }
 
 export function conduitFluxMult(state, i) {
   assertConduit(i);
-  return D(C.CONDUITS[i].fluxPower).pow(state.conduits[i]);
+  return powLevel(C.CONDUITS[i].fluxPower, state.conduits[i]);
 }
 
 export function conduitUnitCost(state, i) {
   assertConduit(i);
   const c = C.CONDUITS[i];
-  return D(c.baseCost).mul(D(C.CONDUIT_COST_MULT).pow(state.conduits[i]));
+  return D(c.baseCost).mul(powLevel(C.CONDUIT_COST_MULT, state.conduits[i]));
 }
 
 export function conduitBulkCost(state, i, k) {
@@ -183,7 +208,7 @@ export function conduitValue(state, i) {
   const c = C.CONDUITS[i];
   const out = D(C.GENERATORS[i].aether)
     .mul(state.gens[i])
-    .mul(D(C.UPG_POWER).pow(state.upg[i]))
+    .mul(powLevel(C.UPG_POWER, state.upg[i]))
     .mul(conduitAetherMult(state, i));
   if (out.isZero()) return D(0);
   return out.mul(c.power - 1).div(conduitUnitCost(state, i));
@@ -199,7 +224,7 @@ function assertAttunement(i) {
 
 export function attuCost(state, i) {
   assertAttunement(i);
-  return D(C.ATTUNEMENTS[i].baseCost).mul(D(C.ATTUNEMENT_COST_MULT).pow(state.attunements[i]));
+  return D(C.ATTUNEMENTS[i].baseCost).mul(powLevel(C.ATTUNEMENT_COST_MULT, state.attunements[i]));
 }
 
 /** Permanent multipliers bought with banked Echoes. */
@@ -207,7 +232,7 @@ export function attunementMods(state) {
   const out = {};
   for (let i = 0; i < C.ATTUNEMENTS.length; i++) {
     const a = C.ATTUNEMENTS[i];
-    out[a.id] = D(a.power).pow(state.attunements[i]);
+    out[a.id] = powLevel(a.power, state.attunements[i]);
   }
   return out;
 }
@@ -225,8 +250,8 @@ export function lawCost(state, i) {
   const law = C.AETHER_LAWS[i];
   const level = state.laws[i];
   return {
-    aether: D(law.baseAether).mul(D(C.LAW_AETHER_COST_MULT).pow(level)),
-    axioms: D(law.baseAxioms).mul(D(C.LAW_AXIOM_COST_MULT).pow(level)),
+    aether: D(law.baseAether).mul(powLevel(C.LAW_AETHER_COST_MULT, level)),
+    axioms: D(law.baseAxioms).mul(powLevel(C.LAW_AXIOM_COST_MULT, level)),
   };
 }
 
@@ -235,7 +260,7 @@ export function lawMods(state) {
   const out = {};
   for (let i = 0; i < C.AETHER_LAWS.length; i++) {
     const law = C.AETHER_LAWS[i];
-    out[law.id] = D(law.power).pow(state.laws[i]);
+    out[law.id] = powLevel(law.power, state.laws[i]);
   }
   return out;
 }
@@ -252,7 +277,7 @@ function assertVow(i) {
 export function vowCost(state, i) {
   assertVow(i);
   const v = C.VOWS[i];
-  return D(v.baseCost).mul(D(C.VOW_COST_MULT).pow(state.vows[i]));
+  return D(v.baseCost).mul(powLevel(C.VOW_COST_MULT, state.vows[i]));
 }
 
 /** Permanent Vow multipliers, keyed by Vow id. */
@@ -260,7 +285,7 @@ export function vowMods(state) {
   const out = {};
   for (let i = 0; i < C.VOWS.length; i++) {
     const v = C.VOWS[i];
-    out[v.id] = D(v.power).pow(state.vows[i]);
+    out[v.id] = powLevel(v.power, state.vows[i]);
   }
   return out;
 }
@@ -288,8 +313,8 @@ export function edictCost(state, i) {
   const edict = C.AEON_EDICTS[i];
   const level = state.edicts[i];
   return {
-    aether: D(edict.baseAether).mul(D(C.EDICT_AETHER_COST_MULT).pow(level)),
-    aeons: D(edict.baseAeons).mul(D(C.EDICT_AEON_COST_MULT).pow(level)),
+    aether: D(edict.baseAether).mul(powLevel(C.EDICT_AETHER_COST_MULT, level)),
+    aeons: D(edict.baseAeons).mul(powLevel(C.EDICT_AEON_COST_MULT, level)),
   };
 }
 
@@ -298,7 +323,7 @@ export function edictMods(state) {
   const out = {};
   for (let i = 0; i < C.AEON_EDICTS.length; i++) {
     const edict = C.AEON_EDICTS[i];
-    out[edict.id] = D(edict.power).pow(state.edicts[i]);
+    out[edict.id] = powLevel(edict.power, state.edicts[i]);
   }
   return out;
 }
@@ -334,8 +359,8 @@ export function accordCost(state, i) {
   const accord = C.LUMINARY_ACCORDS[i];
   const level = state.accords[i];
   return {
-    aether: D(accord.baseAether).mul(D(C.ACCORD_AETHER_COST_MULT).pow(level)),
-    luminaries: D(accord.baseLuminaries).mul(D(C.ACCORD_LUMINARY_COST_MULT).pow(level)),
+    aether: D(accord.baseAether).mul(powLevel(C.ACCORD_AETHER_COST_MULT, level)),
+    luminaries: D(accord.baseLuminaries).mul(powLevel(C.ACCORD_LUMINARY_COST_MULT, level)),
   };
 }
 
@@ -344,7 +369,7 @@ export function accordMods(state) {
   const out = {};
   for (let i = 0; i < C.LUMINARY_ACCORDS.length; i++) {
     const accord = C.LUMINARY_ACCORDS[i];
-    out[accord.id] = D(accord.power).pow(state.accords[i]);
+    out[accord.id] = powLevel(accord.power, state.accords[i]);
   }
   return out;
 }
@@ -380,8 +405,8 @@ export function decreeCost(state, i) {
   const decree = C.ZENITH_DECREES[i];
   const level = state.decrees[i];
   return {
-    aether: D(decree.baseAether).mul(D(C.DECREE_AETHER_COST_MULT).pow(level)),
-    zeniths: D(decree.baseZeniths).mul(D(C.DECREE_ZENITH_COST_MULT).pow(level)),
+    aether: D(decree.baseAether).mul(powLevel(C.DECREE_AETHER_COST_MULT, level)),
+    zeniths: D(decree.baseZeniths).mul(powLevel(C.DECREE_ZENITH_COST_MULT, level)),
   };
 }
 
@@ -390,7 +415,7 @@ export function decreeMods(state) {
   const out = {};
   for (let i = 0; i < C.ZENITH_DECREES.length; i++) {
     const decree = C.ZENITH_DECREES[i];
-    out[decree.id] = D(decree.power).pow(state.decrees[i]);
+    out[decree.id] = powLevel(decree.power, state.decrees[i]);
   }
   return out;
 }
@@ -422,8 +447,8 @@ export function doctrineCost(state, i) {
   const doctrine = C.ETERNITY_DOCTRINES[i];
   const level = state.doctrines[i];
   return {
-    aether: D(doctrine.baseAether).mul(D(C.DOCTRINE_AETHER_COST_MULT).pow(level)),
-    eternities: D(doctrine.baseEternities).mul(D(C.DOCTRINE_ETERNITY_COST_MULT).pow(level)),
+    aether: D(doctrine.baseAether).mul(powLevel(C.DOCTRINE_AETHER_COST_MULT, level)),
+    eternities: D(doctrine.baseEternities).mul(powLevel(C.DOCTRINE_ETERNITY_COST_MULT, level)),
   };
 }
 
@@ -432,7 +457,7 @@ export function doctrineMods(state) {
   const out = {};
   for (let i = 0; i < C.ETERNITY_DOCTRINES.length; i++) {
     const doctrine = C.ETERNITY_DOCTRINES[i];
-    out[doctrine.id] = D(doctrine.power).pow(state.doctrines[i]);
+    out[doctrine.id] = powLevel(doctrine.power, state.doctrines[i]);
   }
   return out;
 }
@@ -464,8 +489,8 @@ export function tenetCost(state, i) {
   const tenet = C.INFINITUDE_TENETS[i];
   const level = state.tenets[i];
   return {
-    aether: D(tenet.baseAether).mul(D(C.TENET_AETHER_COST_MULT).pow(level)),
-    infinitudes: D(tenet.baseInfinitudes).mul(D(C.TENET_INFINITUDE_COST_MULT).pow(level)),
+    aether: D(tenet.baseAether).mul(powLevel(C.TENET_AETHER_COST_MULT, level)),
+    infinitudes: D(tenet.baseInfinitudes).mul(powLevel(C.TENET_INFINITUDE_COST_MULT, level)),
   };
 }
 
@@ -474,7 +499,7 @@ export function tenetMods(state) {
   const out = {};
   for (let i = 0; i < C.INFINITUDE_TENETS.length; i++) {
     const tenet = C.INFINITUDE_TENETS[i];
-    out[tenet.id] = D(tenet.power).pow(state.tenets[i]);
+    out[tenet.id] = powLevel(tenet.power, state.tenets[i]);
   }
   return out;
 }
@@ -489,6 +514,48 @@ export function buyTenet(state, i) {
   charge(state, "aether", cost.aether);
   charge(state, "infinitudes", cost.infinitudes);
   state.tenets[i] += 1;
+  return { ok: true, cost };
+}
+
+// ---- Continuum Canons (Aether + Continuum shop) ---------------------------
+
+function assertCanon(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.CONTINUUM_CANONS.length) {
+    throw new RangeError(`continuum canon index ${i}`);
+  }
+}
+
+/** Aether and banked-Continuum price of the next Canon level. */
+export function canonCost(state, i) {
+  assertCanon(i);
+  const canon = C.CONTINUUM_CANONS[i];
+  const level = state.canons[i];
+  return {
+    aether: D(canon.baseAether).mul(powLevel(C.CANON_AETHER_COST_MULT, level)),
+    continuums: D(canon.baseContinuums).mul(powLevel(C.CANON_CONTINUUM_COST_MULT, level)),
+  };
+}
+
+/** Permanent Canon multipliers, keyed by Canon id. */
+export function canonMods(state) {
+  const out = {};
+  for (let i = 0; i < C.CONTINUUM_CANONS.length; i++) {
+    const canon = C.CONTINUUM_CANONS[i];
+    out[canon.id] = powLevel(canon.power, state.canons[i]);
+  }
+  return out;
+}
+
+/** Canons are atomic dual-currency purchases, like every deep shop. */
+export function buyCanon(state, i) {
+  assertCanon(i);
+  const cost = canonCost(state, i);
+  if (state.aether.lt(cost.aether) || state.continuums.lt(cost.continuums)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "continuums", cost.continuums);
+  state.canons[i] += 1;
   return { ok: true, cost };
 }
 
@@ -518,7 +585,7 @@ export function resonanceMods(state) {
   const out = {};
   for (let i = 0; i < C.RES_UPGRADES.length; i++) {
     const u = C.RES_UPGRADES[i];
-    out[u.id] = D(u.power).pow(state.resUpg[i]);
+    out[u.id] = powLevel(u.power, state.resUpg[i]);
   }
   return out;
 }
@@ -537,6 +604,7 @@ export function globalMult(state, now = Date.now()) {
   const zenithTotal = Decimal.max(state.zeniths, state.zenithTotal);
   const eternityTotal = Decimal.max(state.eternities, state.eternityTotal);
   const infinitudeTotal = Decimal.max(state.infinitudes, state.infinitudeTotal);
+  const continuumTotal = Decimal.max(state.continuums, state.continuumTotal);
   const axiomMult = D(1).add(axiomTotal).pow(C.CONVERGE_MULT_EXP);
   const essenceMult = D(1).add(essenceTotal).pow(C.UNBIND_MULT_EXP);
   const novaMult = D(1).add(novaTotal).pow(C.REALIZE_MULT_EXP);
@@ -545,7 +613,8 @@ export function globalMult(state, now = Date.now()) {
   const zenithMult = D(1).add(zenithTotal).pow(C.ZENITH_MULT_EXP);
   const eternityMult = D(1).add(eternityTotal).pow(C.ETERNITY_MULT_EXP);
   const infinitudeMult = D(1).add(infinitudeTotal).pow(C.INFINITUDE_MULT_EXP);
-  const ampMult = D(C.AMP_POWER).pow(state.amp);
+  const continuumMult = D(1).add(continuumTotal).pow(C.CONTINUUM_MULT_EXP);
+  const ampMult = powLevel(C.AMP_POWER, state.amp);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
   const attu = attunementMods(state);
@@ -556,6 +625,7 @@ export function globalMult(state, now = Date.now()) {
   const decrees = decreeMods(state);
   const doctrines = doctrineMods(state);
   const tenets = tenetMods(state);
+  const canons = canonMods(state);
   return stardustMult
     .mul(coresMult)
     .mul(echoMult)
@@ -567,6 +637,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(zenithMult)
     .mul(eternityMult)
     .mul(infinitudeMult)
+    .mul(continuumMult)
     .mul(ampMult)
     .mul(surge)
     .mul(res.aether)
@@ -577,7 +648,8 @@ export function globalMult(state, now = Date.now()) {
     .mul(accords.aether)
     .mul(decrees.aether)
     .mul(doctrines.aether)
-    .mul(tenets.aether);
+    .mul(tenets.aether)
+    .mul(canons.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
@@ -587,7 +659,7 @@ export function baseAetherPS(state) {
     if (state.gens[i] === 0) continue;
     const g = C.GENERATORS[i];
     total = total.add(
-      D(g.aether).mul(state.gens[i]).mul(D(C.UPG_POWER).pow(state.upg[i])).mul(conduitAetherMult(state, i))
+      D(g.aether).mul(state.gens[i]).mul(powLevel(C.UPG_POWER, state.upg[i])).mul(conduitAetherMult(state, i))
     );
   }
   return total;
@@ -614,7 +686,8 @@ export function fluxPS(state) {
     .mul(accordMods(state).flux)
     .mul(decreeMods(state).flux)
     .mul(doctrineMods(state).flux)
-    .mul(tenetMods(state).flux);
+    .mul(tenetMods(state).flux)
+    .mul(canonMods(state).flux);
 }
 export function clickGain(state, now = Date.now()) {
   const ps = aetherPS(state, now);
@@ -644,7 +717,7 @@ export function clickGain(state, now = Date.now()) {
 
 /** Flux price of the next condense in this run. */
 export function condenseCost(state) {
-  return D(C.CONDENSE_FLUX_COST).mul(D(C.CONDENSE_COST_MULT).pow(state.condenses));
+  return D(C.CONDENSE_FLUX_COST).mul(powLevel(C.CONDENSE_COST_MULT, state.condenses));
 }
 
 export function condenseGain(state, now = Date.now()) {
@@ -658,7 +731,8 @@ export function condenseGain(state, now = Date.now()) {
     .mul(accordMods(state).condense)
     .mul(decreeMods(state).condense)
     .mul(doctrineMods(state).condense)
-    .mul(tenetMods(state).condense);
+    .mul(tenetMods(state).condense)
+    .mul(canonMods(state).condense);
 }
 
 // ---- resonance ------------------------------------------------------------
@@ -672,7 +746,7 @@ function assertResonator(i) {
 export function resUnitCost(state, i) {
   assertResonator(i);
   const r = C.RESONATORS[i];
-  return D(r.baseCost).mul(D(C.RES_COST_MULT).pow(state.resGens[i]));
+  return D(r.baseCost).mul(powLevel(C.RES_COST_MULT, state.resGens[i]));
 }
 
 export function resBulkCost(state, i, k) {
@@ -716,7 +790,8 @@ export function resonancePS(state) {
     .mul(accordMods(state).resonance)
     .mul(decreeMods(state).resonance)
     .mul(doctrineMods(state).resonance)
-    .mul(tenetMods(state).resonance);
+    .mul(tenetMods(state).resonance)
+    .mul(canonMods(state).resonance);
 }
 
 export function resUpgCost(state, i) {
@@ -724,13 +799,13 @@ export function resUpgCost(state, i) {
     throw new RangeError(`harmony upgrade index ${i}`);
   }
   const u = C.RES_UPGRADES[i];
-  return D(u.baseCost).mul(D(C.RES_UPG_COST_MULT).pow(state.resUpg[i]));
+  return D(u.baseCost).mul(powLevel(C.RES_UPG_COST_MULT, state.resUpg[i]));
 }
 
 // ---- prestige -------------------------------------------------------------
 
 export function ascensionReq(state) {
-  return D(C.ASC_REQ_BASE).mul(D(C.ASC_REQ_MULT).pow(state.asc));
+  return D(C.ASC_REQ_BASE).mul(powLevel(C.ASC_REQ_MULT, state.asc));
 }
 
 /**
@@ -754,6 +829,7 @@ export function ascensionGain(state) {
     .mul(decreeMods(state).prestige)
     .mul(doctrineMods(state).prestige)
     .mul(tenetMods(state).prestige)
+    .mul(canonMods(state).prestige)
     .floor();
 }
 
@@ -762,7 +838,7 @@ export function canAscend(state) {
 }
 
 export function singularityReq(state) {
-  return D(C.SING_REQ_BASE).mul(D(C.SING_REQ_MULT).pow(state.sing));
+  return D(C.SING_REQ_BASE).mul(powLevel(C.SING_REQ_MULT, state.sing));
 }
 
 export function singularityGain(state) {
@@ -777,6 +853,7 @@ export function singularityGain(state) {
     .mul(decreeMods(state).prestige)
     .mul(doctrineMods(state).prestige)
     .mul(tenetMods(state).prestige)
+    .mul(canonMods(state).prestige)
     .floor();
 }
 
@@ -790,7 +867,7 @@ export function canSingularity(state) {
 // ---- transcendence (third reset layer) -------------------------------------
 
 export function transcendenceReq(state) {
-  return D(C.TRANSCEND_REQ_BASE).mul(D(C.TRANSCEND_REQ_MULT).pow(state.trans));
+  return D(C.TRANSCEND_REQ_BASE).mul(powLevel(C.TRANSCEND_REQ_MULT, state.trans));
 }
 
 /**
@@ -812,6 +889,7 @@ export function transcendenceGain(state) {
     .mul(decreeMods(state).prestige)
     .mul(doctrineMods(state).prestige)
     .mul(tenetMods(state).prestige)
+    .mul(canonMods(state).prestige)
     .floor();
 }
 
@@ -825,7 +903,7 @@ export function canTranscend(state) {
 // ---- convergence (fourth reset layer) --------------------------------------
 
 export function convergenceReq(state) {
-  return D(C.CONVERGE_REQ_ECHO_BASE).mul(D(C.CONVERGE_REQ_MULT).pow(state.conv));
+  return D(C.CONVERGE_REQ_ECHO_BASE).mul(powLevel(C.CONVERGE_REQ_MULT, state.conv));
 }
 
 /**
@@ -845,6 +923,7 @@ export function convergenceGain(state) {
     .mul(decreeMods(state).prestige)
     .mul(doctrineMods(state).prestige)
     .mul(tenetMods(state).prestige)
+    .mul(canonMods(state).prestige)
     .floor();
 }
 
@@ -855,7 +934,7 @@ export function canConverge(state) {
 // ---- unbinding (fifth reset layer) ----------------------------------------
 
 export function unbindingReq(state) {
-  return D(C.UNBIND_REQ_AXIOM_BASE).mul(D(C.UNBIND_REQ_MULT).pow(state.unbind));
+  return D(C.UNBIND_REQ_AXIOM_BASE).mul(powLevel(C.UNBIND_REQ_MULT, state.unbind));
 }
 
 export function unbindingGain(state) {
@@ -868,6 +947,7 @@ export function unbindingGain(state) {
     .mul(decreeMods(state).prestige)
     .mul(doctrineMods(state).prestige)
     .mul(tenetMods(state).prestige)
+    .mul(canonMods(state).prestige)
     .floor();
 }
 
@@ -878,7 +958,7 @@ export function canUnbind(state) {
 // ---- realization (sixth reset layer) ---------------------------------------
 
 export function realizationReq(state) {
-  return D(C.REALIZE_REQ_ESSENCE_BASE).mul(D(C.REALIZE_REQ_MULT).pow(state.realize));
+  return D(C.REALIZE_REQ_ESSENCE_BASE).mul(powLevel(C.REALIZE_REQ_MULT, state.realize));
 }
 
 /**
@@ -896,6 +976,7 @@ export function realizationGain(state) {
     .mul(decreeMods(state).prestige)
     .mul(doctrineMods(state).prestige)
     .mul(tenetMods(state).prestige)
+    .mul(canonMods(state).prestige)
     .mul(vowMods(state).nova)
     .floor();
 }
@@ -907,7 +988,7 @@ export function canRealize(state) {
 // ---- confluence (seventh reset layer) -------------------------------------
 
 export function confluenceReq(state) {
-  return D(C.CONFLUENCE_REQ_NOVA_BASE).mul(D(C.CONFLUENCE_REQ_MULT).pow(state.confluence));
+  return D(C.CONFLUENCE_REQ_NOVA_BASE).mul(powLevel(C.CONFLUENCE_REQ_MULT, state.confluence));
 }
 
 /**
@@ -925,6 +1006,7 @@ export function confluenceGain(state) {
     .mul(decreeMods(state).prestige)
     .mul(doctrineMods(state).prestige)
     .mul(tenetMods(state).prestige)
+    .mul(canonMods(state).prestige)
     .mul(accordMods(state).aeon)
     .floor();
 }
@@ -936,7 +1018,7 @@ export function canConfluence(state) {
 // ---- apotheosis (eighth reset layer) --------------------------------------
 
 export function apotheosisReq(state) {
-  return D(C.APOTHEOSIS_REQ_AEON_BASE).mul(D(C.APOTHEOSIS_REQ_MULT).pow(state.apotheosis));
+  return D(C.APOTHEOSIS_REQ_AEON_BASE).mul(powLevel(C.APOTHEOSIS_REQ_MULT, state.apotheosis));
 }
 
 /**
@@ -955,6 +1037,7 @@ export function apotheosisGain(state) {
     .mul(decreeMods(state).prestige)
     .mul(doctrineMods(state).prestige)
     .mul(tenetMods(state).prestige)
+    .mul(canonMods(state).prestige)
     .mul(decreeMods(state).luminary)
     .floor();
 }
@@ -966,7 +1049,7 @@ export function canApotheosis(state) {
 // ---- zenith (ninth reset layer) -------------------------------------------
 
 export function zenithReq(state) {
-  return D(C.ZENITH_REQ_LUMINARY_BASE).mul(D(C.ZENITH_REQ_MULT).pow(state.zenith));
+  return D(C.ZENITH_REQ_LUMINARY_BASE).mul(powLevel(C.ZENITH_REQ_MULT, state.zenith));
 }
 
 /**
@@ -977,6 +1060,10 @@ export function zenithReq(state) {
  */
 export function zenithGain(state) {
   const ratio = zenithReq(state).div(C.ZENITH_REQ_LUMINARY_BASE);
+  // Only a track that actually sells "Zenith gain" may multiply this reward.
+  // Decree of Radiance sells *Luminary* gain; it strengthens the Zenith cycle
+  // through the Luminary total that the requirement reads, not by adding a
+  // second, undocumented multiplier to the Zenith reward itself.
   return ratio
     .pow(C.ZENITH_GAIN_EXP)
     .mul(lawMods(state).prestige)
@@ -984,9 +1071,9 @@ export function zenithGain(state) {
     .mul(accordMods(state).prestige)
     .mul(decreeMods(state).prestige)
     .mul(doctrineMods(state).prestige)
-    .mul(decreeMods(state).luminary)
     .mul(doctrineMods(state).zenith)
     .mul(tenetMods(state).prestige)
+    .mul(canonMods(state).prestige)
     .floor();
 }
 
@@ -997,7 +1084,7 @@ export function canZenith(state) {
 // ---- eternity (tenth reset layer) -------------------------------------------
 
 export function eternityReq(state) {
-  return D(C.ETERNITY_REQ_ZENITH_BASE).mul(D(C.ETERNITY_REQ_MULT).pow(state.eternity));
+  return D(C.ETERNITY_REQ_ZENITH_BASE).mul(powLevel(C.ETERNITY_REQ_MULT, state.eternity));
 }
 
 /**
@@ -1017,6 +1104,7 @@ export function eternityGain(state) {
     .mul(decreeMods(state).prestige)
     .mul(doctrineMods(state).prestige)
     .mul(tenetMods(state).prestige)
+    .mul(canonMods(state).prestige)
     .mul(tenetMods(state).eternity)
     .floor();
 }
@@ -1028,7 +1116,7 @@ export function canEternity(state) {
 // ---- infinitude (eleventh reset layer) -------------------------------------
 
 export function infinitudeReq(state) {
-  return D(C.INFINITUDE_REQ_ETERNITY_BASE).mul(D(C.INFINITUDE_REQ_MULT).pow(state.infinitude));
+  return D(C.INFINITUDE_REQ_ETERNITY_BASE).mul(powLevel(C.INFINITUDE_REQ_MULT, state.infinitude));
 }
 
 /**
@@ -1048,11 +1136,45 @@ export function infinitudeGain(state) {
     .mul(decreeMods(state).prestige)
     .mul(doctrineMods(state).prestige)
     .mul(tenetMods(state).prestige)
+    .mul(canonMods(state).prestige)
     .floor();
 }
 
 export function canInfinitude(state) {
   return state.eternityTotal.gte(infinitudeReq(state));
+}
+
+// ---- continuum (twelfth reset layer) --------------------------------------
+
+export function continuumReq(state) {
+  return D(C.CONTINUUM_REQ_INFINITUDE_BASE).mul(powLevel(C.CONTINUUM_REQ_MULT, state.continuum));
+}
+
+/**
+ * Continuums are based only on the current threshold. Overshoot is never fed
+ * back into the reward, and the 1/13 gain exponent matches the thirteenth-power
+ * lifetime multiplier, preserving the (1/13) * 13 = 1 invariant shared by every
+ * threshold-derived layer. The Canon of Continuance is the only other factor,
+ * and its price (1e36 Continuums per level) always outruns its 1.6x payoff, so
+ * the deepest layer stays an infinite long-term goal instead of a reset printer.
+ */
+export function continuumGain(state) {
+  const ratio = continuumReq(state).div(C.CONTINUUM_REQ_INFINITUDE_BASE);
+  return ratio
+    .pow(C.CONTINUUM_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
+    .mul(tenetMods(state).prestige)
+    .mul(canonMods(state).continuum)
+    .mul(canonMods(state).prestige)
+    .floor();
+}
+
+export function canContinuum(state) {
+  return state.infinitudeTotal.gte(continuumReq(state));
 }
 
 // ---- state lifecycle ------------------------------------------------------
@@ -1089,6 +1211,8 @@ export function createState(now = Date.now()) {
     eternityTotal: D(0),
     infinitudes: D(0),
     infinitudeTotal: D(0),
+    continuums: D(0),
+    continuumTotal: D(0),
     asc: 0,
     sing: 0,
     trans: 0,
@@ -1100,6 +1224,7 @@ export function createState(now = Date.now()) {
     zenith: 0,
     eternity: 0,
     infinitude: 0,
+    continuum: 0,
     resGens: new Array(C.RES_COUNT).fill(0),
     resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     conduits: new Array(C.GEN_COUNT).fill(0),
@@ -1111,6 +1236,7 @@ export function createState(now = Date.now()) {
     decrees: new Array(C.ZENITH_DECREES.length).fill(0),
     doctrines: new Array(C.ETERNITY_DOCTRINES.length).fill(0),
     tenets: new Array(C.INFINITUDE_TENETS.length).fill(0),
+    canons: new Array(C.CONTINUUM_CANONS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     condenses: 0,
     surgeEnd: 0,
@@ -1447,6 +1573,55 @@ export function infinitude(state) {
   return { ok: true, gain };
 }
 
+export function continuum(state) {
+  if (!canContinuum(state)) return { ok: false, reason: "requirement" };
+  const gain = continuumGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.continuums = state.continuums.add(gain);
+  state.continuumTotal = state.continuumTotal.add(gain);
+  addCounter(state, "continuum");
+
+  // Continuum restarts the complete Infinitude-and-below cycle. The Continuum
+  // balance, its lifetime total, Canons, and every older permanent investment
+  // survive; banked Continuums can therefore buy the new shop and the Continuum
+  // Relay immediately after the reset. Every lower currency and counter is
+  // wiped, including the whole Infinitude cycle, because the layer above is the
+  // only place those records are re-earned.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.echoes = D(0);
+  state.echoTotal = D(0);
+  state.axioms = D(0);
+  state.axiomTotal = D(0);
+  state.essence = D(0);
+  state.essenceTotal = D(0);
+  state.novae = D(0);
+  state.novaTotal = D(0);
+  state.aeons = D(0);
+  state.aeonTotal = D(0);
+  state.luminaries = D(0);
+  state.luminaryTotal = D(0);
+  state.zeniths = D(0);
+  state.zenithTotal = D(0);
+  state.eternities = D(0);
+  state.eternityTotal = D(0);
+  state.infinitudes = D(0);
+  state.infinitudeTotal = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  state.trans = 0;
+  state.conv = 0;
+  state.unbind = 0;
+  state.realize = 0;
+  state.confluence = 0;
+  state.apotheosis = 0;
+  state.zenith = 0;
+  state.eternity = 0;
+  state.infinitude = 0;
+  return { ok: true, gain };
+}
+
 // ---- purchases ------------------------------------------------------------
 
 /**
@@ -1636,7 +1811,9 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canInfinitude(state)
+  const pending = canContinuum(state)
+    ? "continuum"
+    : canInfinitude(state)
     ? "infinitude"
     : canEternity(state)
     ? "eternity"
@@ -1664,7 +1841,8 @@ export function runAutomation(state, now = Date.now()) {
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
   if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
-    if (pending === "infinitude") infinitude(state);
+    if (pending === "continuum") continuum(state);
+    else if (pending === "infinitude") infinitude(state);
     else if (pending === "eternity") eternity(state);
     else if (pending === "zenith") zenith(state);
     else if (pending === "apotheosis") apotheosis(state);
@@ -1740,7 +1918,7 @@ export function runAutomation(state, now = Date.now()) {
       const cost = genUnitCost(state, i);
       if (state.aether.lt(cost)) continue;
       const out = D(C.GENERATORS[i].aether)
-        .mul(D(C.UPG_POWER).pow(state.upg[i]))
+        .mul(powLevel(C.UPG_POWER, state.upg[i]))
         .mul(conduitAetherMult(state, i));
       const ratio = out.div(cost);
       if (ratio.gt(bestRatio)) {
@@ -1782,6 +1960,125 @@ export function runAutomation(state, now = Date.now()) {
     let guard = 0;
     while (guard++ < 10 && state.flux.gte(reserve) && condense(state, now).ok) actions++;
   }
+
+  if (owned("steward")) actions += stewardPass(state);
+
+  return actions;
+}
+
+/**
+ * The Steward Relay, step by step.
+ *
+ * Every permanent shop is a manual purchase by design — but a deep player owns
+ * ten of them with six tracks each, and clicking hundreds of stagnating levels
+ * is tedium, not strategy. The Steward automates exactly the purchase a player
+ * could make by hand, at the same price:
+ *
+ *  - Currency-only shops (Harmony, Attunements, Vows) have no opportunity cost
+ *    in aether, and their lifetime totals keep powering every multiplier, so the
+ *    Steward buys at most one level of each per pass.
+ *  - Shops that also charge Aether (Laws, Edicts, Accords, Decrees, Doctrines,
+ *    Tenets, Canons) share the run's balance with generators and conduits, so
+ *    the Steward buys at most one such level per pass, only the cheapest
+ *    affordable option, and only while STEWARD_AETHER_SHARE of the balance stays
+ *    available. It can never drain a run.
+ *
+ * Every price curve outruns its payoff, so this removes clicks without adding a
+ * separate production source: the Steward spends the same stagnating budgets the
+ * player would spend by hand.
+ */
+/**
+ * The cheapest still-unowned relay priced in `currency`, or null.
+ *
+ * Relays are the only thing a banked currency buys besides its shop, so an
+ * automated Steward must not spend the balance a player is saving for the next
+ * relay. Without this reservation, buying the Steward would silently make the
+ * *earlier* relays unreachable — the exact trap the manual relay ordering was
+ * fixed for (AUDIT finding 23).
+ */
+export function relayReserve(state, currency) {
+  let reserve = null;
+  for (let i = 0; i < C.RELAYS.length; i++) {
+    const r = C.RELAYS[i];
+    if (r.currency !== currency) continue;
+    if (state.relays[i] > 0) continue;
+    const cost = D(r.cost);
+    if (reserve === null || cost.lt(reserve)) reserve = cost;
+  }
+  return reserve;
+}
+
+export function stewardPass(state) {
+  // Guard here as well as in `runAutomation`: the pass is exported for tests,
+  // the simulator and any future automation host, and an unowned relay must
+  // never buy anything.
+  if (!relayOwned(state, "steward")) return 0;
+  let actions = 0;
+
+  /** True when `balance - cost` still leaves the next relay affordable. */
+  const keepsRelayReserve = (balance, cost, currency) => {
+    const reserve = relayReserve(state, currency);
+    if (reserve === null) return true;
+    return balance.sub(cost).gte(reserve);
+  };
+
+  // ---- currency-only shops -------------------------------------------------
+  // One level of each per pass. Every effect these shops sell is permanent and
+  // the lifetime totals that power the multipliers are untouched by spending,
+  // so the cheapest affordable level is always a strict upgrade.
+  const soloBuys = [
+    { balance: state.resonance, currency: "resonance", cost: (i) => resUpgCost(state, i), buy: (i) => buyResUpg(state, i), len: C.RES_UPGRADES.length },
+    { balance: state.echoes, currency: "echoes", cost: (i) => attuCost(state, i), buy: (i) => buyAttunement(state, i), len: C.ATTUNEMENTS.length },
+    { balance: state.essence, currency: "essence", cost: (i) => vowCost(state, i), buy: (i) => buyVow(state, i), len: C.VOWS.length },
+  ];
+  for (const shop of soloBuys) {
+    let best = -1;
+    let bestCost = null;
+    for (let i = 0; i < shop.len; i++) {
+      const cost = shop.cost(i);
+      if (shop.balance.lt(cost)) continue;
+      if (!keepsRelayReserve(shop.balance, cost, shop.currency)) continue;
+      if (bestCost === null || cost.lt(bestCost)) {
+        bestCost = cost;
+        best = i;
+      }
+    }
+    if (best >= 0 && shop.buy(best).ok) actions++;
+  }
+
+  // ---- shops that also charge the primary currency -------------------------
+  const budget = state.aether.mul(C.STEWARD_AETHER_SHARE);
+  const dualBuys = [
+    { cost: (i) => lawCost(state, i), buy: (i) => buyLaw(state, i), len: C.AETHER_LAWS.length },
+    { cost: (i) => edictCost(state, i), buy: (i) => buyEdict(state, i), len: C.AEON_EDICTS.length },
+    { cost: (i) => accordCost(state, i), buy: (i) => buyAccord(state, i), len: C.LUMINARY_ACCORDS.length },
+    { cost: (i) => decreeCost(state, i), buy: (i) => buyDecree(state, i), len: C.ZENITH_DECREES.length },
+    { cost: (i) => doctrineCost(state, i), buy: (i) => buyDoctrine(state, i), len: C.ETERNITY_DOCTRINES.length },
+    { cost: (i) => tenetCost(state, i), buy: (i) => buyTenet(state, i), len: C.INFINITUDE_TENETS.length },
+    { cost: (i) => canonCost(state, i), buy: (i) => buyCanon(state, i), len: C.CONTINUUM_CANONS.length },
+  ];
+  let pick = null;
+  for (const shop of dualBuys) {
+    for (let i = 0; i < shop.len; i++) {
+      const cost = shop.cost(i);
+      if (cost.aether.gt(budget) || state.aether.lt(cost.aether)) continue;
+      // A shop level is atomic: if *any* of its currencies is short (an Aeon, a
+      // Zenith, an Infinitude, ...), the purchase is not even a candidate.
+      let affordable = true;
+      for (const [currency, amount] of Object.entries(cost)) {
+        if (currency === "aether") continue;
+        // The banked currency must cover the level *and* leave room for the
+        // next relay priced in that currency.
+        if (!state[currency] || !keepsRelayReserve(state[currency], amount, currency)) {
+          affordable = false;
+          break;
+        }
+      }
+      if (!affordable) continue;
+      if (pick === null || cost.aether.lt(pick.cost.aether)) pick = { shop, i, cost };
+    }
+  }
+  if (pick && pick.shop.buy(pick.i).ok) actions++;
 
   return actions;
 }

@@ -126,6 +126,11 @@ const ui = new UI(state, {
     if (r.ok) ui.toast(`Infinitude: +${fmt(r.gain)} Infinitudes`);
     else ui.toast("Requirement not met");
   },
+  continuum: () => {
+    const r = E.continuum(state);
+    if (r.ok) ui.toast(`Continuum: +${fmt(r.gain)} Continuums`);
+    else ui.toast("Requirement not met");
+  },
   "buy-vow": (d) => {
     const r = E.buyVow(state, Number(d.i));
     if (!r.ok) ui.toast("Not enough Essence");
@@ -149,6 +154,10 @@ const ui = new UI(state, {
   "buy-tenet": (d) => {
     const r = E.buyTenet(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Infinitudes");
+  },
+  "buy-canon": (d) => {
+    const r = E.buyCanon(state, Number(d.i));
+    if (!r.ok) ui.toast("Need both aether and Continuums");
   },
   surge: () => E.surge(state),
   "hard-reset": () => {

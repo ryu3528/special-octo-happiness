@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "canons"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -161,6 +161,10 @@ test("every tab renders cleanly at googology scale", () => {
   s.infinitudeTotal = D("1e500");
   s.infinitude = 2;
   s.tenets = new Array(C.INFINITUDE_TENETS.length).fill(900);
+  s.continuums = D("1e200");
+  s.continuumTotal = D("1e400");
+  s.continuum = 2;
+  s.canons = new Array(C.CONTINUUM_CANONS.length).fill(900);
   s.relays = new Array(C.RELAYS.length).fill(1);
   s.runSeconds = 90;
   s.playSeconds = 259200;
@@ -249,6 +253,14 @@ test("the header hides currencies that do not exist yet", () => {
   s.infinitudeTotal = D(1);
   ui.renderHeader(1000);
   assert.equal(getEl("res-infinitudes").classList.contains("hidden"), false);
+  assert.equal(getEl("res-continuums").classList.contains("hidden"), true, "Continuums appear only at the new depth");
+  s.continuum = 1;
+  s.continuums = D(1);
+  s.continuumTotal = D(1);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-continuums").classList.contains("hidden"), false);
+  assert.ok(getEl("continuums").textContent.length > 0);
+  assert.ok(getEl("continuumSub").textContent.startsWith("total"));
 });
 
 test("the Horizon tier is listed in the expansion strip, with no version number", () => {
@@ -324,4 +336,43 @@ test("the Infinitude panels expose growth controls without iteration labels", ()
   assert.ok(resets.includes("lifetime Eternities"));
   assert.equal(/expansion/i.test(tenets + resets), false);
   assert.equal(/\[\s*11\s*\]/.test(tenets + resets), false);
+});
+
+test("the Continuum panels expose growth controls without iteration labels", () => {
+  const s = E.createState(1000);
+  const canons = render(s, "canons");
+  assert.ok(canons.includes("Continuum Canons"));
+  assert.ok(canons.includes("1e54x"));
+  assert.ok(canons.includes("1e36x"));
+  assert.ok(canons.includes('data-action="buy-canon"'));
+  const resets = render(s, "resets");
+  assert.ok(resets.includes("Continuum"));
+  assert.ok(resets.includes('data-action="continuum"'));
+  assert.ok(resets.includes("lifetime Infinitudes"));
+  assert.equal(/expansion/i.test(canons + resets), false);
+  assert.equal(/\[\s*12\s*\]/.test(canons + resets), false);
+});
+
+test("the automation panel lists the Steward Relay", () => {
+  const html = render(E.createState(1000), "relays");
+  assert.ok(html.includes("Steward Relay"));
+  assert.ok(html.includes('data-action="buy-relay"'));
+  assert.equal(/expansion/i.test(html), false);
+});
+
+test("the panel is only rebuilt when its markup actually changes", () => {
+  const s = E.createState(1000);
+  const ui = new UI(s, anyAction);
+  ui.tab = "gens";
+  ui.renderView();
+  const first = ui.el.view.innerHTML;
+  assert.ok(first.includes("Generators"));
+  // Same state, same markup: the DOM string must be left untouched.
+  ui.el.view.innerHTML = "SENTINEL";
+  ui.renderView();
+  assert.equal(ui.el.view.innerHTML, "SENTINEL", "an unchanged panel is not rebuilt");
+  // A purchase changes the markup, so the panel is rebuilt.
+  s.gens[0] = 1;
+  ui.renderView();
+  assert.ok(ui.el.view.innerHTML.includes('class="count">x1<'));
 });

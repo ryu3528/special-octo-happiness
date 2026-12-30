@@ -40,6 +40,13 @@
  *    Eternity; v11 payloads have seventeen relay entries, so the migration uses
  *    that historical count and preserves every old relay flag. The two new
  *    generator tiers again need no explicit padding.
+ *  - v13 adds Continuums (the twelfth reset layer) and the permanent Canon
+ *    shop. Two relays are inserted: the Continuum Relay at the head of the deep
+ *    block (immediately before Infinitude) and the Steward Relay after the
+ *    Convergence Relay. A v12 payload has eighteen relay entries; the migration
+ *    splices both slots using that historical count, so no existing flag ever
+ *    changes meaning. The two new generator tiers and the Canon array need no
+ *    explicit padding (`safeArr` sizes them to the configuration).
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -239,6 +246,38 @@ function migrateV11(o) {
   };
 }
 
+/**
+ * v12 -> v13: add Continuums / Canons and insert the two new relays without
+ * changing the meaning of existing relay flags.
+ *
+ * A v12 payload has eighteen entries in the order
+ *   prime, gen, resonator, upgrade, amplifier, conduit, condense,
+ *   ascend, singularity, transcend, converge, unbind,
+ *   infinitude, eternity, zenith, apotheosis, confluence, realize
+ * The Continuum Relay belongs at the head of the deep block (index 12, i.e.
+ * `length - 6`), and the Steward Relay belongs after the Convergence Relay
+ * (index 11). The Continuum splice runs first so the second index stays inside
+ * the unshifted echo block; both indices are derived from the historical layout,
+ * never from the current configured length.
+ */
+const V12_RELAY_COUNT = 18;
+function migrateV12(o) {
+  const relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  if (relays.length === V12_RELAY_COUNT) {
+    relays.splice(relays.length - 6, 0, 0); // Continuum before Infinitude
+    relays.splice(11, 0, 0); // Steward after Convergence
+  }
+  return {
+    ...o,
+    v: 13,
+    continuums: "0",
+    continuumTotal: "0",
+    continuum: 0,
+    canons: [],
+    relays,
+  };
+}
+
 /** v3 -> v4: new generator tiers start at zero (padded by safeArr). */
 function migrateV3(o) {
   return { ...o, v: 4 };
@@ -300,6 +339,9 @@ export function serialize(state) {
     zenith: state.zenith,
     eternity: state.eternity,
     infinitude: state.infinitude,
+    continuums: state.continuums.toJSON(),
+    continuumTotal: state.continuumTotal.toJSON(),
+    continuum: state.continuum,
     resGens: state.resGens.slice(),
     resUpg: state.resUpg.slice(),
     conduits: state.conduits.slice(),
@@ -311,6 +353,7 @@ export function serialize(state) {
     decrees: state.decrees.slice(),
     doctrines: state.doctrines.slice(),
     tenets: state.tenets.slice(),
+    canons: state.canons.slice(),
     relays: state.relays.slice(),
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -345,6 +388,7 @@ export function deserialize(raw) {
   if (o.v === 9) o = migrateV9(o);
   if (o.v === 10) o = migrateV10(o);
   if (o.v === 11) o = migrateV11(o);
+  if (o.v === 12) o = migrateV12(o);
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());
@@ -373,6 +417,8 @@ export function deserialize(raw) {
   s.eternityTotal = Decimal.max(s.eternities, safeDec(o.eternityTotal));
   s.infinitudes = safeDec(o.infinitudes);
   s.infinitudeTotal = Decimal.max(s.infinitudes, safeDec(o.infinitudeTotal));
+  s.continuums = safeDec(o.continuums);
+  s.continuumTotal = Decimal.max(s.continuums, safeDec(o.continuumTotal));
 
   s.gens = safeArr(o.gens, C.GEN_COUNT, 1e12);
   s.upg = safeArr(o.upg, C.GEN_COUNT, 1e9);
@@ -387,6 +433,7 @@ export function deserialize(raw) {
   s.decrees = safeArr(o.decrees, C.ZENITH_DECREES.length, 1e9);
   s.doctrines = safeArr(o.doctrines, C.ETERNITY_DOCTRINES.length, 1e9);
   s.tenets = safeArr(o.tenets, C.INFINITUDE_TENETS.length, 1e9);
+  s.canons = safeArr(o.canons, C.CONTINUUM_CANONS.length, 1e9);
   s.relays = safeArr(o.relays, C.RELAYS.length, 1);
   s.condenses = safeInt(o.condenses, Number.MAX_SAFE_INTEGER);
 
@@ -402,6 +449,7 @@ export function deserialize(raw) {
   s.zenith = safeInt(o.zenith);
   s.eternity = safeInt(o.eternity);
   s.infinitude = safeInt(o.infinitude);
+  s.continuum = safeInt(o.continuum);
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);

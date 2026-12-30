@@ -3,7 +3,7 @@
  * manual purchases and manual resets until Relays take over, then the real
  * `runAutomation` at the real 10 Hz tick rate — and reports pacing.
  *
- * Run: npm run simulate              (one simulated day, ~5 minutes)
+ * Run: npm run simulate              (one simulated day, ~6 minutes)
  *      SIM_SECONDS=259200 npm run simulate   (a simulated week, ~15 minutes)
  *      TRACE=1 npm run simulate              (per-Convergence trace)
  */
@@ -22,6 +22,7 @@ const confluenceTimes = [];
 const zenithTimes = [];
 const eternityTimes = [];
 const infinitudeTimes = [];
+const continuumTimes = [];
 let lastConv = 0;
 let lastUnbind = 0;
 let lastRealize = 0;
@@ -29,6 +30,7 @@ let lastConfluence = 0;
 let lastZenith = 0;
 let lastEternity = 0;
 let lastInfinitude = 0;
+let lastContinuum = 0;
 const maxGens = new Array(C.GEN_COUNT).fill(0);
 
 function note(label, t, s) {
@@ -49,6 +51,8 @@ function trackGenerators(s, t) {
   if (s.gens[15] > 0) note("first absolute monolith", t, s);
   if (s.gens[16] > 0) note("first ouroboros reactor", t, s);
   if (s.gens[17] > 0) note("first boundless spire", t, s);
+  if (s.gens[18] > 0) note("first continuum anchor", t, s);
+  if (s.gens[19] > 0) note("first aetherbound nexus", t, s);
 }
 
 function bestGenerator(s) {
@@ -304,9 +308,38 @@ function cheapestTenet(s) {
   return best;
 }
 
+function cheapestCanon(s) {
+  let best = -1;
+  let bestContinuums = null;
+  let bestAether = null;
+  for (let i = 0; i < C.CONTINUUM_CANONS.length; i++) {
+    const cost = E.canonCost(s, i);
+    if (s.aether.lt(cost.aether) || s.continuums.lt(cost.continuums)) continue;
+    if (
+      bestContinuums === null ||
+      cost.continuums.lt(bestContinuums) ||
+      (cost.continuums.eq(bestContinuums) && cost.aether.lt(bestAether))
+    ) {
+      bestContinuums = cost.continuums;
+      bestAether = cost.aether;
+      best = i;
+    }
+  }
+  return best;
+}
+
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    if (E.canContinuum(s)) {
+      const n = s.continuum + 1;
+      const result = E.continuum(s);
+      if (result.ok) {
+        note(`continuum #${n}`, t, s);
+        continuumTimes.push(t);
+        lastContinuum = s.continuum;
+      }
+    }
     if (E.canInfinitude(s)) {
       const n = s.infinitude + 1;
       const result = E.infinitude(s);
@@ -454,6 +487,11 @@ while (t < MAX_SECONDS) {
     if (tenet < 0) break;
     E.buyTenet(s, tenet);
   }
+  for (let guard = 0; guard < 50; guard++) {
+    const canon = cheapestCanon(s);
+    if (canon < 0) break;
+    E.buyCanon(s, canon);
+  }
 
   if (s.unbind !== lastUnbind) {
     // A Realization wipes the Unbinding counter; only ever note forward progress.
@@ -485,6 +523,11 @@ while (t < MAX_SECONDS) {
     infinitudeTimes.push(t);
   }
   lastInfinitude = s.infinitude;
+  if (s.continuum > lastContinuum) {
+    note(`continuum #${s.continuum}`, t, s);
+    continuumTimes.push(t);
+  }
+  lastContinuum = s.continuum;
   if (s.conv > lastConv) {
     convTimes.push(t);
     if (process.env.TRACE && (s.conv <= 8 || s.conv % 10 === 0)) {
@@ -529,6 +572,8 @@ while (t < MAX_SECONDS) {
   if (s.doctrines.some((x) => x > 0)) note("first Eternity Doctrine", t, s);
   if (s.infinitudeTotal.gt(0)) note("first Infinitudes", t, s);
   if (s.tenets.some((x) => x > 0)) note("first Infinitude Tenet", t, s);
+  if (s.continuumTotal.gt(0)) note("first Continuums", t, s);
+  if (s.canons.some((x) => x > 0)) note("first Continuum Canon", t, s);
 }
 
 const fmt = (sec) => {
@@ -558,7 +603,8 @@ console.log("  luminaries     ", s.luminaries.toString(), "(lifetime", s.luminar
 console.log("  zeniths        ", s.zeniths.toString(), "(lifetime", s.zenithTotal.toString() + ")");
 console.log("  eternities     ", s.eternities.toString(), "(lifetime", s.eternityTotal.toString() + ")");
 console.log("  infinitudes    ", s.infinitudes.toString(), "(lifetime", s.infinitudeTotal.toString() + ")");
-console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude);
+console.log("  continuums     ", s.continuums.toString(), "(lifetime", s.continuumTotal.toString() + ")");
+console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/continuum", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.continuum);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
 console.log("  generators    ", s.gens.join(","));
 console.log("  attunements   ", s.attunements.join(","));
@@ -569,6 +615,7 @@ console.log("  Luminary Accords", s.accords.join(","));
 console.log("  Zenith Decrees", s.decrees.join(","));
 console.log("  Eternity Doctrines", s.doctrines.join(","));
 console.log("  Infinitude Tenets ", s.tenets.join(","));
+console.log("  Continuum Canons  ", s.canons.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -594,6 +641,11 @@ if (eternityTimes.length) {
   const shown = eternityTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   const tail = eternityTimes.length > 8 ? `  … #${eternityTimes.length}@${fmt(eternityTimes[eternityTimes.length - 1])}` : "";
   console.log(`  eternities (${eternityTimes.length}): ${shown}${tail}`);
+}
+if (continuumTimes.length) {
+  const shown = continuumTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  const tail = continuumTimes.length > 8 ? `  … #${continuumTimes.length}@${fmt(continuumTimes[continuumTimes.length - 1])}` : "";
+  console.log(`  continuums (${continuumTimes.length}): ${shown}${tail}`);
 }
 if (infinitudeTimes.length) {
   const shown = infinitudeTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
@@ -713,6 +765,19 @@ for (let pass = 0; pass < 10000; pass++) {
   tenetLevels++;
 }
 console.log("  Infinitude Tenet levels from 1e1000 budgets:", tenetLevels, "(finite => Tenets stagnate)");
+
+const cc2 = E.createState(0);
+cc2.aether = D("1e1000");
+cc2.continuums = D("1e1000");
+cc2.continuumTotal = cc2.continuums;
+let canonLevels = 0;
+for (let pass = 0; pass < 10000; pass++) {
+  const canon = cheapestCanon(cc2);
+  if (canon < 0) break;
+  E.buyCanon(cc2, canon);
+  canonLevels++;
+}
+console.log("  Continuum Canon levels from 1e1000 budgets:", canonLevels, "(finite => Canons stagnate)");
 
 const usedTiers = maxGens.filter((n) => n > 0).length;
 console.log("  generator tiers used:", usedTiers, "/", C.GEN_COUNT, "peak counts", maxGens.join(","));

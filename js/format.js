@@ -16,10 +16,16 @@ export function fmt(d) {
     const n = a.toNumber();
     out = n >= 100 ? Math.floor(n).toString() : n.toFixed(2);
   } else if (a.e >= 3 && a.e <= 33) {
-    const tier = Math.floor(a.e / 3);
+    let tier = Math.floor(a.e / 3);
     // One rounding via the decimal literal keeps 4.56e5 at "456.00K" instead
     // of drifting an ulp around the 100-boundary suffix switch.
-    const mant = Number(`${a.m.toPrecision(12)}e${a.e - tier * 3}`);
+    let mant = Number(`${a.m.toPrecision(12)}e${a.e - tier * 3}`);
+    // A mantissa that rounds up to 1000 must promote to the next suffix:
+    // 999999.5 used to print as "1000K" instead of "1.00M".
+    if (mant >= 999.5 && tier + 1 < SUFFIX.length) {
+      mant /= 1000;
+      tier += 1;
+    }
     out = `${mant.toFixed(mant >= 100 ? 0 : 2)}${SUFFIX[tier]}`;
   } else {
     // Small negative exponents and anything past Dc use scientific notation.
