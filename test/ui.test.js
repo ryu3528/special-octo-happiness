@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -98,14 +98,14 @@ test("every tab renders cleanly mid-run", () => {
   const s = E.createState(1000);
   s.aether = D("1.5e12");
   s.runAether = D("1.5e12");
-  s.gens = [40, 25, 12, 6, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0];
-  s.upg = [3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  s.gens = [40, 25, 12, 6, 3, 1, ...new Array(C.GEN_COUNT - 6).fill(0)];
+  s.upg = [3, 2, 1, 1, ...new Array(C.GEN_COUNT - 4).fill(0)];
   s.amp = 2;
   s.flux = D("1.2e6");
   s.resonance = D("3.4e4");
   s.resGens = [8, 3, 1, 0, 0, 0];
   s.resUpg = [2, 1, 0, 0, 0, 0, 0];
-  s.conduits = [4, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  s.conduits = [4, 2, 1, ...new Array(C.GEN_COUNT - 3).fill(0)];
   for (const tab of TABS) assertClean(render(s, tab), `mid/${tab}`);
 });
 
@@ -114,7 +114,7 @@ test("every tab renders cleanly at googology scale", () => {
   s.aether = D("1.2e203434");
   s.lifeAether = D("2.4e203434");
   s.runAether = D("1.2e203434");
-  s.gens = [5000, 4000, 3000, 2000, 1000, 500, 200, 100, 0, 0, 0, 0, 0, 0];
+  s.gens = [5000, 4000, 3000, 2000, 1000, 500, 200, 100, ...new Array(C.GEN_COUNT - 8).fill(0)];
   s.upg = new Array(C.GEN_COUNT).fill(150);
   s.amp = 900;
   s.flux = D("1e5000");
@@ -142,7 +142,7 @@ test("every tab renders cleanly at googology scale", () => {
   s.resonance = D("1e12000");
   s.resGens = [300, 200, 100, 50, 20, 10];
   s.resUpg = new Array(7).fill(400);
-  s.conduits = [188500, 10, 6, 5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  s.conduits = [188500, 10, 6, 5, 1, ...new Array(C.GEN_COUNT - 5).fill(0)];
   s.attunements = new Array(C.ATTUNEMENTS.length).fill(21347);
   s.laws = new Array(C.AETHER_LAWS.length).fill(5432);
   s.accords = new Array(C.LUMINARY_ACCORDS.length).fill(900);
@@ -153,6 +153,10 @@ test("every tab renders cleanly at googology scale", () => {
   s.zeniths = D("1e500");
   s.zenithTotal = D("1e700");
   s.zenith = 4;
+  s.eternities = D("1e300");
+  s.eternityTotal = D("1e500");
+  s.eternity = 2;
+  s.doctrines = new Array(C.ETERNITY_DOCTRINES.length).fill(900);
   s.relays = new Array(C.RELAYS.length).fill(1);
   s.runSeconds = 90;
   s.playSeconds = 259200;
@@ -229,6 +233,12 @@ test("the header hides currencies that do not exist yet", () => {
   s.zenithTotal = D(1);
   ui.renderHeader(1000);
   assert.equal(getEl("res-zeniths").classList.contains("hidden"), false);
+  assert.equal(getEl("res-eternities").classList.contains("hidden"), true);
+  s.eternity = 1;
+  s.eternities = D(1);
+  s.eternityTotal = D(1);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-eternities").classList.contains("hidden"), false);
 });
 
 test("the Horizon tier is listed in the expansion strip, with no version number", () => {
@@ -238,6 +248,7 @@ test("the Horizon tier is listed in the expansion strip, with no version number"
   assert.ok(html.includes("Horizon"));
   assert.ok(html.includes("Equilibrium"));
   assert.ok(html.includes("Confluence"));
+  assert.ok(html.includes("Eternity"));
   assert.equal(/expansion/i.test(html), false);
   assert.equal(/\b4\b/.test(html), false, "no version numbers in the strip");
   assert.equal(/\b6\b/.test(html), false, "no version numbers in the strip");
@@ -260,6 +271,20 @@ test("the Aeon Edict and Confluence panels expose their growth controls", () => 
   assert.ok(resets.includes("Confluence"));
   assert.ok(resets.includes('data-action="confluence"'));
   assert.ok(resets.includes("lifetime Novae"));
+});
+
+test("the Eternity panels expose the deepest growth controls without iteration labels", () => {
+  const s = E.createState(1000);
+  const doctrines = render(s, "doctrines");
+  assert.ok(doctrines.includes("Eternity Doctrines"));
+  assert.ok(doctrines.includes("1e42x"));
+  assert.ok(doctrines.includes("1e24x"));
+  assert.ok(doctrines.includes('data-action="buy-doctrine"'));
+  const resets = render(s, "resets");
+  assert.ok(resets.includes("Eternity"));
+  assert.ok(resets.includes('data-action="eternity"'));
+  assert.ok(resets.includes("lifetime Zeniths"));
+  assert.equal(/expansion/i.test(doctrines + resets), false);
 });
 
 test("the Zenith panels expose the final growth controls without iteration labels", () => {

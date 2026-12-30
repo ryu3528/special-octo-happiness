@@ -18,12 +18,13 @@
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
- *    1e36x / 1e36x / 1e48x), and gains derive from the threshold rather
- *    than overshoot. Every reset layer except Convergence has gain exponent *
- *    multiplier exponent = 1; Convergence uses 2.5 to traverse its long ladder,
- *    bounded by its threshold jumps and the Relay's minimum run age.
+ *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x), and gains derive from the
+ *    threshold rather than overshoot. Every reset layer except Convergence has
+ *    gain exponent * multiplier exponent = 1; Convergence uses 2.5 to traverse
+ *    its long ladder, bounded by its threshold jumps and the Relay's minimum
+ *    run age.
  *  - Deep reset shops spend both Aether and their banked currency. The deepest
- *    Decrees remain infinite without becoming a runaway production loop.
+ *    Doctrines remain infinite without becoming a runaway production loop.
  */
 
 export const GEN_COST_MULT = 1.15;
@@ -63,6 +64,14 @@ export const GENERATORS = [
   // bought during the Transcendence-cycle climb rather than ignored or dominating.
   { id: "forge",  name: "Ascendant Forge",  baseCost: 2.2e22,  aether: 1.2e19,  flux: 2.2e11, desc: "Forges aether from the memory of every aether that ever was. The forge never cools." },
   { id: "loom",   name: "Infinite Loom",    baseCost: 3e27,    aether: 1.4e24,  flux: 2.6e16, desc: "Weaves aether into a thread that has no end; each weave pays out the whole spool." },
+  // ---- Transfinite tier (Expansion 10) --------------------------------------
+  // Same pattern as the Ascension pair: each tier's value per aether sits just
+  // below the one before it (4.7e-4 -> 4.0e-4 -> 3.4e-4), so the new tiers are
+  // bought during the deep Convergence/Unbinding climb rather than ignored or
+  // dominating. The Loom's marginal unit value drops 1.15x per unit owned, so
+  // the Aleph Cascade overtakes it after roughly a dozen Loom purchases.
+  { id: "aleph",    name: "Aleph Cascade",       baseCost: 4e32,   aether: 1.6e29,  flux: 3e21,   desc: "A waterfall of every countable thing, pouring through the smallest eternity." },
+  { id: "absolute", name: "Absolute Monolith",   baseCost: 5.6e37, aether: 1.9e34,  flux: 4e26,   desc: "A monolith beyond every cardinal; it pays aether as if counting toward the uncountable." },
 ];
 
 export const GEN_COUNT = GENERATORS.length;
@@ -211,7 +220,8 @@ export const RELAYS = [
   { id: "converge", name: "Convergence Relay",  currency: "echoes",    cost: 1e6,   desc: "Converges automatically when the requirement is met." },
   { id: "unbind",   name: "Unbinding Relay",    currency: "essence",   cost: 1,     desc: "Unbinds automatically when the Axiom requirement is met." },
   // Deep relays stay in deepest-first order. Realization remains the final
-  // legacy slot; the v9 -> v10 migration inserts Zenith before this block.
+  // legacy slot; the v10 -> v11 migration inserts Eternity before this block.
+  { id: "eternity", name: "Eternity Relay",     currency: "eternities", cost: 1,   desc: "Reaches Eternity automatically when the Zenith requirement is met, restarting every lower ladder." },
   { id: "zenith",   name: "Zenith Relay",       currency: "zeniths",   cost: 1,     desc: "Reaches Zenith automatically when the Luminary requirement is met, restarting every lower ladder." },
   { id: "apotheosis", name: "Apotheosis Relay", currency: "luminaries", cost: 1,   desc: "Apotheoses automatically when the Aeon requirement is met, restarting every lower ladder." },
   { id: "confluence", name: "Confluence Relay", currency: "aeons",   cost: 1,     desc: "Confluences automatically when the Nova requirement is met, restarting every lower ladder." },
@@ -414,8 +424,44 @@ export const ZENITH_DECREES = [
 export const DECREE_AETHER_COST_MULT = 1e36;
 export const DECREE_ZENITH_COST_MULT = 1e18;
 
+// ---- Eternity (tenth reset layer) ------------------------------------------
+// Eternity sits above Zenith. It requires the lifetime Zenith record, grants a
+// permanent Eternity balance, and restarts every lower ladder including the
+// Zenith cycle. The requirement jump is sharper than Zenith's own (1e60 vs
+// 1e48), and threshold-derived gains with the matching 1/11 x 11 invariant keep
+// the new layer an infinite long-term objective instead of a reset printer.
+// The base gate sits above the prestige-modified gain of the very first Zenith,
+// so the first Eternity needs a second Zenith rather than chaining two deep
+// resets back to back. Eternities power Aether directly through the lifetime
+// multiplier (eleventh power) and are also spent in the Doctrine shop below;
+// lifetime Eternities keep that multiplier active after banked Eternities are
+// spent.
+export const ETERNITY_REQ_ZENITH_BASE = 1e24;
+export const ETERNITY_REQ_MULT = 1e60;
+export const ETERNITY_GAIN_EXP = 1 / 11;
+export const ETERNITY_MULT_EXP = 11;
+
+// ---- Eternity Doctrines (infinite Aether + Eternity shop) -------------------
+// Every Doctrine consumes Aether as well as banked Eternities. Lifetime
+// Eternities keep powering the passive multiplier, so spending banked
+// Eternities can never weaken the player. The final track feeds the Zenith
+// cycle, so the deepest shop still returns to the primary currency even when
+// its direct effect is not Aether production. Both price curves (1e42 Aether
+// and 1e24 Eternities per level) eventually dominate their at-most-2x effects,
+// preserving a soft stagnation point.
+export const ETERNITY_DOCTRINES = [
+  { id: "aether",    name: "Doctrine of Abundance",  baseAether: 1e260, baseEternities: 1,  power: 2,    desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Doctrine of Current",    baseAether: 1e270, baseEternities: 2,  power: 1.8,  desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Doctrine of Harmony",    baseAether: 1e280, baseEternities: 4,  power: 1.7,  desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Doctrine of Return",     baseAether: 1e290, baseEternities: 8,  power: 1.7,  desc: "All condensed aether x1.7 per level." },
+  { id: "prestige",  name: "Doctrine of Recurrence", baseAether: 1e310, baseEternities: 16, power: 1.5,  desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "zenith",    name: "Doctrine of Radiance",   baseAether: 1e320, baseEternities: 32, power: 1.6,  desc: "Zenith gain x1.6 per level; Zeniths feed the Eternity requirement." },
+];
+export const DOCTRINE_AETHER_COST_MULT = 1e42;
+export const DOCTRINE_ETERNITY_COST_MULT = 1e24;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 export const AUTOSAVE_SECONDS = 10;

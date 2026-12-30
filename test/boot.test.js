@@ -164,7 +164,7 @@ test("the surge button and autosave are wired", () => {
   assert.ok(store.has(C.SAVE_KEY));
   const saved = JSON.parse(store.get(C.SAVE_KEY));
   assert.equal(saved.v, C.SAVE_VERSION);
-  for (const k of ["conduits", "attunements", "relays", "axioms", "echoTotal", "runSeconds", "aeons", "aeonTotal", "edicts", "confluence", "zeniths", "zenithTotal", "decrees", "zenith"]) {
+  for (const k of ["conduits", "attunements", "relays", "axioms", "echoTotal", "runSeconds", "aeons", "aeonTotal", "edicts", "confluence", "zeniths", "zenithTotal", "decrees", "zenith", "eternities", "eternityTotal", "eternity", "doctrines"]) {
     assert.ok(k in saved, `${k} missing from the save`);
   }
 });

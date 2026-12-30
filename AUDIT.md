@@ -811,3 +811,128 @@ baseline was 201/201 passing tests.
   the new deepest reset is a patient long-term objective rather than a sweep of
   the existing day-scale loop. The simulator also reports 135 bounded Zenith
   Decree levels from the fixed-budget stagnation probe.
+
+# Expansion 10 — Code Audit
+
+This iteration added **Eternity**, the tenth reset layer, the permanent
+Eternity currency, the infinite Eternity Doctrine shop, the Aleph Cascade and
+Absolute Monolith generator tiers, and the Eternity Relay. Before adding the
+content, the audit reread the Decimal implementation, every economy path, all
+ten gain functions, state migrations, reset wipe semantics, offline replay,
+bootstrap timers, all rendered sections, the simulator, and the complete
+existing test suite. The baseline was 219/219 passing tests.
+
+## Pre-implementation findings and fixes
+
+70. **Dead serialized state: the `started` timestamp was never read.** Every
+    save created, migrated, and sanitized a `started` field that no engine,
+    UI, or test code path ever consumed (verified by grep across the whole
+    codebase). Dead state invites save-format drift, so it now has a defined
+    role: the Records tab reports the save's age from that timestamp, with a
+    clamp that keeps a backwards system clock from rendering a negative
+    duration.
+
+71. **Stale measured-pacing documentation.** The README's deep-generator
+    milestones no longer matched a deterministic run of the committed code —
+    the base commit's simulator reaches the Ascendant Forge at 1 h 20 m and
+    the Infinite Loom at 1 h 22 m, not the documented 1 h 24 m / 1 h 31 m.
+    Measured pacing is now treated as part of post-implementation
+    verification: the table is refreshed from a fresh run of the real
+    simulator after every balance change.
+
+## New number-growth content
+
+72. **Eternity and Eternities.** Eternity requires `1e24` lifetime Zeniths —
+    deliberately above the prestige-modified gain of a first Zenith, so the
+    automation cannot chain two deepest-layer resets back to back — and raises
+    that threshold by `1e60` each level, sharper than Zenith's own `1e48`. Its
+    reward is computed from the threshold only, with exponent `1/11`; lifetime
+    Eternities multiply Aether by the eleventh power, preserving
+    `(1/11) × 11 = 1`. Eternity wipes every lower currency and counter,
+    including the full Zenith cycle, while Resonance/Harmony, Conduits,
+    Attunements, Aether Laws, Vows, Edicts, Accords, Decrees, Relays, and
+    Eternity investment survive.
+
+73. **Eternity Doctrines.** Six infinite Aether-and-Eternity upgrades cover
+    Aether, Flux, Resonance, Condense, reset rewards, and Zenith gain. Their
+    prices grow `1e42` in Aether and `1e24` in Eternities per level while
+    effects are at most `2x`, a sharper curve than the Decree shop beneath
+    them. Dual-currency purchases are atomic, lifetime Eternities keep the
+    passive bonus active after spending, and Radiance feeds the Zenith path
+    that reaches the next Eternity threshold. Every repeatable new purchase
+    therefore spends Aether and returns to Aether directly or through an
+    existing feeder/reset path.
+
+74. **Transfinite generator tiers.** The Aleph Cascade (`4e32` base cost) and
+    the Absolute Monolith (`5.6e37`) continue the value-per-aether decay chain
+    (`4.67e-4 → 4.0e-4 → 3.39e-4`) so both are bought during normal deep runs
+    instead of dominating or idling. Their Conduits derive automatically from
+    the generator table, and the gens/upgrades/conduits state arrays pad
+    through `safeArr`, so no migration code is needed for the new tiers. The
+    measured run buys both (1 h 23 m and 1 h 25 m) well before the first
+    Convergence (1 h 38 m), which lands at exactly the same time as the base
+    commit — the new tiers join the economy without shifting the reset
+    cadence.
+
+75. **Version-11 persistence.** v10 payloads have sixteen historical relay
+    slots. The v10→v11 migration inserts exactly one Eternity slot before the
+    historical Zenith slot, then pads and sanitizes every new
+    Eternity/Doctrine field. As in v9→v10, the source relay count is explicit
+    (`V10_RELAY_COUNT = 16`), so the migration cannot misassign legacy
+    Zenith, Apotheosis, Confluence, or Realization ownership if later relay
+    types are added.
+
+## Post-implementation audit
+
+- **Reset ordering:** automation checks Eternity before Zenith, Apotheosis,
+  Confluence, Realization, Unbinding, Convergence, Transcendence,
+  Singularity, and Ascension. A missing Eternity Relay blocks every shallower
+  automatic reset while Eternity is ready, and the 60-second run-age floor
+  still applies at the new depth (regression-tested).
+- **Number safety:** all Eternity formulas and Doctrine prices use Decimal;
+  the lifetime/banked `max()` guard prevents spending from lowering the
+  passive multiplier; threshold-derived gains keep overshoot out of the
+  reward. Tampered saves sanitize `eternities`, `eternityTotal`, `eternity`,
+  and `doctrines` field by field, and the new currency name deliberately
+  avoids the JavaScript `Infinity` literal so the UI's leaked-value audit can
+  stay strict.
+- **Atomicity and wipes:** Eternity computes its gain before any wipe, charges
+  no currency itself, preserves all permanent investment tracks, and only
+  resets the layers it owns. Doctrines check both balances before either is
+  charged.
+- **Progression balance:** Eternity's `1e60` threshold growth outpaces every
+  payoff beneath it. Doctrine cost curves (`1e42` and `1e24`) dwarf their
+  at-most-2x effects, and the finite-budget probe buys a bounded number of
+  levels from paired `1e1000` budgets. The new tiers spend Aether, produce
+  Aether and Flux, and the Doctrine shop spends Aether with banked Eternities
+  — the primary currency remains part of every new mechanic, and no loop
+  creates a standalone secondary-currency victory path.
+- **UI and race behavior:** Eternity is integrated into the scrollable
+  Permanent and Resets sections, the resource header is progressively
+  disclosed, the relay list gains an Eternity group, and the expansion strip
+  gains a chip without any internal iteration number or version label.
+  Pointer-down render deferral, monotonic frame deltas, bounded bulk
+  searches, and chunked offline automation remain active.
+- **Dead state check:** `eternities`, `eternityTotal`, `eternity`, and
+  `doctrines` each have distinct threshold, multiplier, purchase, or
+  automation roles; the previously dead `started` field is now displayed.
+  The relay list is seventeen entries with Realization still the final legacy
+  slot, verified by the migration and ordering tests.
+
+## Verification
+
+- `npm test` — **242 tests, 0 failures**. The new Eternity suite covers the
+  threshold invariant, lifetime gating, overshoot immunity, full reset wipe
+  and permanence semantics, every Doctrine route, atomic purchases,
+  finite-budget stagnation, relay ordering and run-age gating, v10 migration,
+  tamper repair, the transfinite tiers' value ordering and play integration,
+  and the Doctrine reward tracks.
+- `git diff --check` — clean after the post-implementation documentation pass.
+- A 24-hour `npm run simulate` completed successfully with the real 100 ms
+  interleaving (see the refreshed pacing table in the README): all sixteen
+  generator tiers in use, the two transfinite tiers bought during the first
+  Transcendence-cycle climb, the same Convergence cadence as the base commit,
+  and no Eternity yet. That is intentional: the first Eternity gate is a
+  lifetime `1e24` Zeniths target that sits above the first Zenith's own gain,
+  so the new deepest reset remains a patient long-term objective rather than
+  a sweep of the day-scale loop.

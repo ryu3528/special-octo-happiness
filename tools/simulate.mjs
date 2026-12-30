@@ -20,11 +20,13 @@ const seen = new Set();
 const convTimes = [];
 const confluenceTimes = [];
 const zenithTimes = [];
+const eternityTimes = [];
 let lastConv = 0;
 let lastUnbind = 0;
 let lastRealize = 0;
 let lastConfluence = 0;
 let lastZenith = 0;
+let lastEternity = 0;
 const maxGens = new Array(C.GEN_COUNT).fill(0);
 
 function note(label, t, s) {
@@ -41,6 +43,8 @@ function trackGenerators(s, t) {
   if (s.gens[11] > 0) note("first omega bloom", t, s);
   if (s.gens[12] > 0) note("first ascendant forge", t, s);
   if (s.gens[13] > 0) note("first infinite loom", t, s);
+  if (s.gens[14] > 0) note("first aleph cascade", t, s);
+  if (s.gens[15] > 0) note("first absolute monolith", t, s);
 }
 
 function bestGenerator(s) {
@@ -256,9 +260,34 @@ function cheapestDecree(s) {
   return best;
 }
 
+function cheapestDoctrine(s) {
+  let best = -1;
+  let bestInf = null;
+  let bestAether = null;
+  for (let i = 0; i < C.ETERNITY_DOCTRINES.length; i++) {
+    const cost = E.doctrineCost(s, i);
+    if (s.aether.lt(cost.aether) || s.eternities.lt(cost.eternities)) continue;
+    if (
+      bestInf === null ||
+      cost.eternities.lt(bestInf) ||
+      (cost.eternities.eq(bestInf) && cost.aether.lt(bestAether))
+    ) {
+      bestInf = cost.eternities;
+      bestAether = cost.aether;
+      best = i;
+    }
+  }
+  return best;
+}
+
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    if (E.canEternity(s)) {
+      const n = s.eternity + 1;
+      const result = E.eternity(s);
+      if (result.ok) note(`eternity #${n}`, t, s);
+    }
     if (E.canZenith(s)) {
       const n = s.zenith + 1;
       const result = E.zenith(s);
@@ -386,6 +415,11 @@ while (t < MAX_SECONDS) {
     if (decree < 0) break;
     E.buyDecree(s, decree);
   }
+  for (let guard = 0; guard < 50; guard++) {
+    const doctrine = cheapestDoctrine(s);
+    if (doctrine < 0) break;
+    E.buyDoctrine(s, doctrine);
+  }
 
   if (s.unbind !== lastUnbind) {
     // A Realization wipes the Unbinding counter; only ever note forward progress.
@@ -407,6 +441,11 @@ while (t < MAX_SECONDS) {
     zenithTimes.push(t);
   }
   lastZenith = s.zenith;
+  if (s.eternity > lastEternity) {
+    note(`eternity #${s.eternity}`, t, s);
+    eternityTimes.push(t);
+  }
+  lastEternity = s.eternity;
   if (s.conv > lastConv) {
     convTimes.push(t);
     if (process.env.TRACE && (s.conv <= 8 || s.conv % 10 === 0)) {
@@ -447,6 +486,8 @@ while (t < MAX_SECONDS) {
   if (s.edicts.some((x) => x > 0)) note("first Aeon Edict", t, s);
   if (s.zenithTotal.gt(0)) note("first Zeniths", t, s);
   if (s.decrees.some((x) => x > 0)) note("first Zenith Decree", t, s);
+  if (s.eternityTotal.gt(0)) note("first Eternities", t, s);
+  if (s.doctrines.some((x) => x > 0)) note("first Eternity Doctrine", t, s);
 }
 
 const fmt = (sec) => {
@@ -474,7 +515,8 @@ console.log("  novae         ", s.novae.toString(), "(lifetime", s.novaTotal.toS
 console.log("  aeons          ", s.aeons.toString(), "(lifetime", s.aeonTotal.toString() + ")");
 console.log("  luminaries     ", s.luminaries.toString(), "(lifetime", s.luminaryTotal.toString() + ")");
 console.log("  zeniths        ", s.zeniths.toString(), "(lifetime", s.zenithTotal.toString() + ")");
-console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith);
+console.log("  infinities     ", s.eternities.toString(), "(lifetime", s.eternityTotal.toString() + ")");
+console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
 console.log("  generators    ", s.gens.join(","));
 console.log("  attunements   ", s.attunements.join(","));
@@ -483,6 +525,7 @@ console.log("  Vows          ", s.vows.join(","));
 console.log("  Aeon Edicts   ", s.edicts.join(","));
 console.log("  Luminary Accords", s.accords.join(","));
 console.log("  Zenith Decrees", s.decrees.join(","));
+console.log("  Eternity Doctrines", s.doctrines.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -503,6 +546,11 @@ if (zenithTimes.length) {
   const shown = zenithTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   const tail = zenithTimes.length > 8 ? `  … #${zenithTimes.length}@${fmt(zenithTimes[zenithTimes.length - 1])}` : "";
   console.log(`  zeniths (${zenithTimes.length}): ${shown}${tail}`);
+}
+if (eternityTimes.length) {
+  const shown = eternityTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  const tail = eternityTimes.length > 8 ? `  … #${eternityTimes.length}@${fmt(eternityTimes[eternityTimes.length - 1])}` : "";
+  console.log(`  infinities (${eternityTimes.length}): ${shown}${tail}`);
 }
 
 // Stagnation checks: each cost curve must outrun its own payoff.
@@ -591,6 +639,19 @@ for (let pass = 0; pass < 10000; pass++) {
   decreeLevels++;
 }
 console.log("  Zenith Decree levels from 1e1000 budgets:", decreeLevels, "(finite => Decrees stagnate)");
+
+const ic = E.createState(0);
+ic.aether = D("1e1000");
+ic.eternities = D("1e1000");
+ic.eternityTotal = ic.eternities;
+let doctrineLevels = 0;
+for (let pass = 0; pass < 10000; pass++) {
+  const doctrine = cheapestDoctrine(ic);
+  if (doctrine < 0) break;
+  E.buyDoctrine(ic, doctrine);
+  doctrineLevels++;
+}
+console.log("  Eternity Doctrine levels from 1e1000 budgets:", doctrineLevels, "(finite => Doctrines stagnate)");
 
 const usedTiers = maxGens.filter((n) => n > 0).length;
 console.log("  generator tiers used:", usedTiers, "/", C.GEN_COUNT, "peak counts", maxGens.join(","));

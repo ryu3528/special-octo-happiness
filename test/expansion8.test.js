@@ -22,7 +22,7 @@ test("Apotheosis keeps the threshold and multiplier invariants", () => {
 });
 
 test("the Ascension tiers extend the generator ladder with strictly worse value", () => {
-  assert.equal(C.GEN_COUNT, 14);
+  assert.ok(C.GEN_COUNT >= 14);
   assert.equal(C.GENERATORS[12].id, "forge");
   assert.equal(C.GENERATORS[13].id, "loom");
   for (let i = 1; i < C.GEN_COUNT; i++) {
