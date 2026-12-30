@@ -27,12 +27,15 @@
  *    -> stagnate.
  *  - Pinnacle Crests cost 1e72x Aether / 1e54x Pinnacles and give at most 2x
  *    -> stagnate.
+ *  - Summit Crowns cost 1e78x Aether / 1e60x Summits and give at most 2x
+ *    -> stagnate.
  *  - Generator count milestones give x1.25 per doubling from 25 units, a power
  *    law that the x1.15 exponential unit price still outruns at every scale.
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
- *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x / 1e96x / 1e120x / 1e144x), and gains derive from the
+ *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x / 1e96x / 1e120x / 1e144x /
+ *    1e168x / 1e192x), and gains derive from the
  *    threshold rather than overshoot. Every reset layer except Convergence has
  *    gain exponent * multiplier exponent = 1; Convergence uses 2.5 to traverse
  *    its long ladder, bounded by its threshold jumps and the Relay's minimum
@@ -138,6 +141,16 @@ export const GENERATORS = [
   // Ackermann Reactor's.
   { id: "busybeaver", name: "Busy Beaver Engine", baseCost: 4.1e48, aether: 5.7e44, flux: 1.3e43, desc: "Runs the busiest machine on every tape there is; the longest silence it survives pays out more aether than everything shorter combined." },
   { id: "goodstein",  name: "Goodstein Reactor",  baseCost: 6.2e50, aether: 7.4e46, flux: 1.6e45, desc: "Counts a sequence that always reaches zero yet outgrows every tower of exponentials on the way down, and pays at every step." },
+  // ---- Summit tier -----------------------------------------------------------
+  // Same pattern as the Ultima pair: each tier's value per aether sits just
+  // below the one before it (1.2e-4 -> 9.8e-5 -> 8.2e-5), so the new tiers are
+  // bought during the deepest Pinnacle-cycle climb rather than ignored or
+  // dominating. The Goodstein Reactor's marginal unit value drops 1.15x per
+  // unit owned, so the Hydra Reactor overtakes it after a few Reactor
+  // purchases. Flux scales with aether output, keeping each tier's
+  // aether-to-flux ratio near the Goodstein Reactor's.
+  { id: "hydra", name: "Hydra Reactor", baseCost: 9.4e52, aether: 9.2e48, flux: 2.1e47, desc: "Grows a new head for every head cut and pays out the whole writhing tangle; the battle only ends because the sequence is finite." },
+  { id: "graham", name: "Graham Engine", baseCost: 1.4e55, aether: 1.15e51, flux: 2.6e49, desc: "Runs a tower of arrows so tall it has no name; every level of the tower pays what all the levels below it could not count." },
 ];
 
 export const GEN_COUNT = GENERATORS.length;
@@ -210,6 +223,8 @@ export const RESONATORS = [
   // so the tiers are bought during normal play instead of one dominating.
   { id: "choir",    name: "Fractal Choir",      baseCost: 9.2e9,  res: 2.2e5 },
   { id: "tuning",   name: "Absolute Tuning Fork", baseCost: 2.4e11, res: 4.6e6 },
+  { id: "omegafork", name: "Omega Tuning Fork", baseCost: 5.8e12, res: 9.3e7 },
+  { id: "eternalchoir", name: "Eternal Choir", baseCost: 1.5e14, res: 2.0e9 },
 ];
 export const RES_COUNT = RESONATORS.length;
 export const RES_COST_MULT = 1.15; // same stagnation profile as generators
@@ -298,8 +313,10 @@ export const RELAYS = [
   // the v11 -> v12 migration inserted Infinitude at its head, the v12 -> v13
   // migration inserted the Paragon Relay ahead of Infinitude, the
   // v13 -> v14 migration inserted the Apex Relay ahead of Paragon, the
-  // v14 -> v15 migration inserted the Ultima Relay ahead of Apex, and the
-  // v15 -> v16 migration inserts the Pinnacle Relay ahead of Ultima.
+  // v14 -> v15 migration inserted the Ultima Relay ahead of Apex, the
+  // v15 -> v16 migration inserted the Pinnacle Relay ahead of Ultima, and the
+  // v16 -> v17 migration inserts the Summit Relay ahead of Pinnacle.
+  { id: "summit", name: "Summit Relay", currency: "summits", cost: 1, desc: "Reaches Summit automatically when the Pinnacle requirement is met, restarting every lower ladder." },
   { id: "pinnacle", name: "Pinnacle Relay", currency: "pinnacles", cost: 1, desc: "Reaches Pinnacle automatically when the Ultima requirement is met, restarting every lower ladder." },
   { id: "ultima", name: "Ultima Relay", currency: "ultimates", cost: 1, desc: "Reaches Ultima automatically when the Apex requirement is met, restarting every lower ladder." },
   { id: "apex", name: "Apex Relay", currency: "apexes", cost: 1, desc: "Reaches Apex automatically when the Paragon requirement is met, restarting every lower ladder." },
@@ -717,8 +734,43 @@ export const PINNACLE_CRESTS = [
 export const CREST_AETHER_COST_MULT = 1e72;
 export const CREST_PINNACLE_COST_MULT = 1e54;
 
+// ---- Summit (sixteenth reset layer) ------------------------------------------
+// Summit sits above Pinnacle. It requires the lifetime Pinnacle record of the
+// current cycle, grants a permanent Summit balance, and restarts every lower
+// ladder including the Pinnacle cycle. The jump (1e192 per level) continues
+// the deep layers' +24 exponent step (48 / 60 / 72 / 96 / 120 / 144 / 168 /
+// 192), and the threshold-derived gain keeps the 1/17 x 17 invariant that
+// every other layer obeys. The base gate (1e24 Pinnacles, like the
+// Zenith/Eternity/Infinitude/Apex/Ultima/Pinnacle gates) sits above the bare
+// first Pinnacle gain of 1, so the first Summit needs a second Pinnacle rather
+// than chaining two deepest-layer resets back to back. Summits power Aether
+// through the lifetime multiplier (seventeenth power) and are spent in the
+// Crown shop below.
+export const SUMMIT_REQ_PINNACLE_BASE = 1e24;
+export const SUMMIT_REQ_MULT = 1e192;
+export const SUMMIT_GAIN_EXP = 1 / 17;
+export const SUMMIT_MULT_EXP = 17;
+
+// ---- Summit Crowns (infinite Aether + Summit shop) ---------------------------
+// Every Crown consumes Aether and banked Summits. Lifetime Summits keep the
+// passive multiplier active, so spending cannot weaken production. Each track
+// feeds Aether directly or through a production or reset path, and both price
+// curves (1e78 Aether and 1e60 Summits per level, each continuing the +6
+// exponent step of the previous deep shops) outgrow the at-most-2x effects, so
+// the shop stagnates. String prices stay above Number.MAX_VALUE.
+export const SUMMIT_CROWNS = [
+  { id: "aether",    name: "Crown of Abundance",  baseAether: "1e880", baseSummits: 1,  power: 2,   desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Crown of Current",    baseAether: "1e890", baseSummits: 2,  power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Crown of Harmony",    baseAether: "1e900", baseSummits: 4,  power: 1.7, desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Crown of Return",     baseAether: "1e910", baseSummits: 8,  power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "prestige",  name: "Crown of Recurrence", baseAether: "1e920", baseSummits: 16, power: 1.5, desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "pinnacle",  name: "Crown of the Pinnacle", baseAether: "1e930", baseSummits: 32, power: 1.6, desc: "Pinnacle gain x1.6 per level; Pinnacles feed the Summit requirement." },
+];
+export const CROWN_AETHER_COST_MULT = 1e78;
+export const CROWN_SUMMIT_COST_MULT = 1e60;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 16;
+export const SAVE_VERSION = 17;
 export const AUTOSAVE_SECONDS = 10;

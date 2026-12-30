@@ -1513,3 +1513,141 @@ was 332/332 passing tests.
   lift. Zenith through Pinnacle sit beyond the window by design, and every
   finite-budget stagnation probe stays bounded, including 16 Crest levels from
   paired `1e1000` budgets.
+
+# Expansion 17 — Code Audit
+
+This iteration added **Summit**, the sixteenth reset layer, the permanent
+Summit currency, the six-track Summit Crown shop, the Summit Relay at the
+deepest end of the relay order, the Hydra Reactor / Graham Engine generator
+tiers, and the Omega Tuning Fork / Eternal Choir resonator tiers. The save
+format moves to v17 with a `migrateV16` path. The baseline was 365/365 passing
+tests.
+
+## Pre-implementation findings and fixes
+
+122. **Stale "deepest" copy.** The Ultima expansion-strip chip and the Ultima
+    reset panel still called Ultima the deepest reset, one layer after
+    Pinnacle took that title. The chip and panel now read "the reset above
+    Apex", and the Summit panel owns "deepest" copy.
+123. **Historical relay-layout fixtures.** The Expansion 10/11/13/14/15/16
+    migration suites built their legacy relay layouts by filtering only their
+    own era's newest relay out of the *current* relay list. Adding the Summit
+    relay would leave those fixtures one (or more) entries too long, so the
+    explicit historical source counts in the chained migrations would skip
+    their splice and misalign every legacy flag after the insertion point.
+    Each fixture now excludes every relay added after its own era, restoring
+    the true historical counts (16/17/18/19/20/21). The four suites that
+    pinned `GEN_COUNT === 22` now pin 24, matching the new ladder size.
+124. **Probes that came back clean.** A recursive scan found no non-finite
+    numeric constants in the config, the Crest feeder probe confirmed the
+    Ultima track lifts only the Ultima reward (no wrong-layer double-dip of
+    the finding-104 shape), and hostile `dt` probes (`NaN`, `Infinity`,
+    negative, `1e308`) stayed finite. The baseline suite was 365/365 green.
+
+## Bugs closed during implementation
+
+125. **New generator tiers drafted 10x too weak.** The first Hydra/Graham
+    output values put their value-per-aether at `9.8e-6`/`8.2e-6` instead of
+    the intended `9.8e-5`/`8.2e-5` — a full order-of-magnitude cliff after the
+    Goodstein Reactor's `1.19e-4` that would have made both tiers dead weight.
+    A value-chain probe caught it before the tests were written; outputs and
+    flux were scaled up 10x and the full chain is now pinned by test.
+
+## New number-growth content
+
+126. **Summit layer.** Requirement is `1e24` lifetime Pinnacles in the current
+    cycle, multiplied by `1e192` per level (continuing the deep layers' +24
+    exponent step: 48 / 60 / 72 / 96 / 120 / 144 / 168 / 192). Gain is
+    `(req/1e24)^(1/17)`, and lifetime Summits multiply Aether by the
+    seventeenth power, preserving `(1/17) × 17 = 1`. The reset wipes every
+    lower currency and counter, including the Pinnacle cycle. Summits,
+    lifetime Summits, Crowns, and older permanent investments survive.
+    Overshoot cannot increase the reward, and a failed reset does not mutate
+    state. The `1e24` base gate sits above the bare first Pinnacle gain of 1,
+    so the first Summit needs a second Pinnacle rather than chaining two
+    deepest-layer resets back to back.
+127. **Summit Crowns.** Six tracks: Abundance (×2 Aether), Current (×1.8 flux),
+    Harmony (×1.7 resonance), Return (×1.7 condensed Aether), Recurrence
+    (×1.5 every reset reward), and Pinnacle (×1.6 Pinnacle gain). Each level
+    costs `1e78×` Aether and `1e60×` Summits — each continuing the previous
+    deep shops' +6 exponent step — against effects of at most ×2. Prices are
+    decimal strings above `1e880`. Purchases are atomic dual-currency charges,
+    and every track is wired into production or a reset reward (`fluxPS`,
+    `resonancePS`, `condenseGain`, all fifteen prestige gains, and
+    `pinnacleGain` for the Pinnacle feeder; the Recurrence track additionally
+    lifts `summitGain`). The feeder is regression-tested in both directions:
+    the Pinnacle track lifts only the Pinnacle reward, never the Summit or
+    Ultima rewards.
+128. **Summit tiers.** Hydra Reactor (`9.4e52` base, `9.2e48` Aether/unit) and
+    Graham Engine (`1.4e55`, `1.15e51`) continue the strictly decreasing
+    value-per-Aether chain (1.19e-4 → 9.8e-5 → 8.2e-5). Their Conduits and
+    upgrade state come from the existing tables, so they join production,
+    automation, and saves with no parallel code path. The Omega Tuning Fork
+    (`5.8e12`) and Eternal Choir (`1.5e14`) extend the resonator value chain
+    the same way (1.92e-5 → 1.60e-5 → 1.33e-5).
+129. **Summit Relay and save v17.** The relay is inserted at the head of the
+    deep relay tail, so it is checked first by `runAutomation`; a missing
+    Summit Relay blocks every shallower automatic reset under a ready Summit,
+    and the existing 60-second run-age floor applies. `migrateV16` inserts
+    the Summit slot at the historical twenty-two-entry boundary (before
+    Pinnacle) and preserves every legacy relay flag; v15 payloads chain
+    through both insertions. The new generator and resonator tiers pad to
+    zero via `safeArr`. The two new state pairs (`summits`/`summitTotal`,
+    `summit`, `crowns`) are serialized and sanitized field by field.
+
+## Post-implementation audit
+
+- **Number safety:** probes across Summit levels `0` to `1e6`, Crown levels
+  `0` to `1e9`, and saturated 24-tier stacks produced finite requirements,
+  gains, costs, and shop multipliers. Exact-funds Crown purchases leave `0`,
+  never a negative balance. A `1e1e6`-scale balance round-trips through the
+  save, `tick`/`advance` with `NaN` / infinite / negative / huge `dt` never
+  yield a non-finite gain, and a recursive config scan found no non-finite
+  numeric constants (every new deep price is a Decimal-safe string).
+- **Save integrity:** v16 migrations insert the Summit slot at the historical
+  twenty-two-entry boundary and preserve every legacy relay flag; v15
+  payloads chain through both deep insertions. A v17 save with the new relay
+  slot is not remapped again. Tampered Summit fields are repaired to zero,
+  and the lifetime/banked `max()` guard keeps the passive multiplier intact
+  after Crown purchases.
+- **Exploits and dead code:** every new state key has a threshold,
+  multiplier, purchase, automation, UI, or simulation role. Threshold-derived
+  gains keep overshoot out of the reward; lifetime-versus-banked gating
+  prevents spending from weakening production; both Crown balances are
+  checked before either is charged. A Pinnacle reset does not wipe Summits
+  or Crowns (regression-tested in both directions). An action audit over
+  `js/ui.js` found every concrete `data-action` handled in `js/main.js` and
+  every reset layer reachable from both the Resets panel and automation.
+- **Performance:** on a saturated 24-tier, googology-scale state a tick
+  costs ~0.9 ms and a full global-multiplier pass ~0.16 ms. The header
+  updates per frame without a DOM rebuild; panels stay on the 400 ms cadence
+  with pointer-down deferral. The new panels add no per-frame work beyond
+  computing one more shop's mods inside the existing multiplier passes.
+- **UI:** the Permanent section gains "Summit Crowns", Resets gains
+  "Summit", Automation gains a "Summit Relays" group, Records includes the
+  counters, the header discloses Summits progressively, and the expansion
+  strip gains a Summit chip. No internal iteration codename or version
+  number is rendered, and a UI test enforces it.
+
+## Verification
+
+- `npm test` — **389 tests, 0 failures**. The new `test/expansion17.test.js`
+  covers the threshold and multiplier invariants, lifetime gating, overshoot
+  immunity, complete wipes and survivals (including Summits surviving a
+  Pinnacle reset), failed-reset atomicity, deepest-first automation and the
+  run-age floor, Crown atomicity and price-decimal safety, every Crown route
+  back to Aether, the feeder-direction regressions, the finite-budget
+  stagnation probe, the generator/resonator value chains and tier
+  integration, v16 (and chained v15) migration, tamper repair, and UI
+  wiring. The older migration fixtures and generator-count pins were updated
+  for the new layout and remain green.
+- `npm run simulate` (one simulated day) completed with exit code 0 and no
+  `NaN` / `Infinity` / `undefined` markers in the log. All twenty-four
+  generator tiers are used; the Hydra Reactor and Graham Engine land at
+  1 h 25 m and 1 h 26 m; the first Convergence stays at 1 h 29 m and the
+  first Unbinding at 4 h 6 m. The run reaches 829 Convergences with the
+  usual two-minute median gap, 90 levels of every Aether Law, and two levels
+  of every Aeon Edict and Luminary Accord. Zenith through Summit sit beyond
+  the 24-hour window by design, and a paired `1e1000` Aether/Summit budget
+  buys 11 Crown levels, which is bounded. The measured pacing table in the
+  README was refreshed from this run.
