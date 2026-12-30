@@ -112,6 +112,20 @@ export class Decimal {
   }
 
   _normalizeBig() {
+    // The nested-exponent constructor is public, so it must be as defensive as
+    // the plain-number path. A crafted Decimal or an overflowing intermediate
+    // must never leave a NaN mantissa behind: NaN makes every later comparison
+    // false and can turn an affordability check into an accidental free buy.
+    if (!Number.isFinite(this.m)) {
+      if (Number.isNaN(this.m) || this.m === 0) {
+        this.m = 0;
+        this.e = 0;
+      } else {
+        this.m = this.m < 0 ? -1 : 1;
+        this.e = 1e15;
+      }
+      return;
+    }
     if (this.m === 0) {
       this.e = 0;
       return;
@@ -153,13 +167,34 @@ export class Decimal {
 
   static fromJSON(o) {
     if (!o || typeof o !== "object") return Decimal.ZERO;
-    const m = Number(o.m);
-    if (!Number.isFinite(m)) return Decimal.ZERO;
-    let e;
-    if (typeof o.e === "number" && Number.isFinite(o.e)) e = o.e;
-    else if (o.e && typeof o.e === "object") e = Decimal.fromJSON(o.e);
-    else e = 0;
-    return new Decimal(m, e);
+    // Saves are untrusted input. Walk exponent towers iteratively so a
+    // hand-edited payload cannot exhaust the call stack during load while still
+    // leaving ample room for every practical googology-scale value.
+    const mantissas = [];
+    let node = o;
+    let exponent = 0;
+    for (let depth = 0; node && typeof node === "object"; depth++) {
+      if (depth > 128) return Decimal.ZERO;
+      const m = Number(node.m);
+      if (!Number.isFinite(m)) return Decimal.ZERO;
+      mantissas.push(m);
+      if (typeof node.e === "number" && Number.isFinite(node.e)) {
+        exponent = node.e;
+        break;
+      }
+      if (node.e && typeof node.e === "object") {
+        node = node.e;
+        continue;
+      }
+      exponent = 0;
+      break;
+    }
+    if (!mantissas.length || !node || typeof node !== "object") return Decimal.ZERO;
+    let value = new Decimal(mantissas[mantissas.length - 1], exponent);
+    for (let i = mantissas.length - 2; i >= 0; i--) {
+      value = new Decimal(mantissas[i], value);
+    }
+    return value;
   }
 
   toJSON() {

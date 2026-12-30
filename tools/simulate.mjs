@@ -19,16 +19,18 @@ const milestones = [];
 const seen = new Set();
 const convTimes = [];
 const confluenceTimes = [];
+const zenithTimes = [];
 let lastConv = 0;
 let lastUnbind = 0;
 let lastRealize = 0;
 let lastConfluence = 0;
+let lastZenith = 0;
 const maxGens = new Array(C.GEN_COUNT).fill(0);
 
 function note(label, t, s) {
   if (seen.has(label)) return;
   seen.add(label);
-  milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence });
+  milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence, zenith: s.zenith });
 }
 
 function trackGenerators(s, t) {
@@ -234,9 +236,34 @@ function cheapestAccord(s) {
   return best;
 }
 
+function cheapestDecree(s) {
+  let best = -1;
+  let bestZenith = null;
+  let bestAether = null;
+  for (let i = 0; i < C.ZENITH_DECREES.length; i++) {
+    const cost = E.decreeCost(s, i);
+    if (s.aether.lt(cost.aether) || s.zeniths.lt(cost.zeniths)) continue;
+    if (
+      bestZenith === null ||
+      cost.zeniths.lt(bestZenith) ||
+      (cost.zeniths.eq(bestZenith) && cost.aether.lt(bestAether))
+    ) {
+      bestZenith = cost.zeniths;
+      bestAether = cost.aether;
+      best = i;
+    }
+  }
+  return best;
+}
+
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    if (E.canZenith(s)) {
+      const n = s.zenith + 1;
+      const result = E.zenith(s);
+      if (result.ok) note(`zenith #${n}`, t, s);
+    }
     if (E.canApotheosis(s)) {
       const n = s.apotheosis + 1;
       const result = E.apotheosis(s);
@@ -354,6 +381,11 @@ while (t < MAX_SECONDS) {
     if (accord < 0) break;
     E.buyAccord(s, accord);
   }
+  for (let guard = 0; guard < 50; guard++) {
+    const decree = cheapestDecree(s);
+    if (decree < 0) break;
+    E.buyDecree(s, decree);
+  }
 
   if (s.unbind !== lastUnbind) {
     // A Realization wipes the Unbinding counter; only ever note forward progress.
@@ -370,6 +402,11 @@ while (t < MAX_SECONDS) {
     confluenceTimes.push(t);
   }
   lastConfluence = s.confluence;
+  if (s.zenith > lastZenith) {
+    note(`zenith #${s.zenith}`, t, s);
+    zenithTimes.push(t);
+  }
+  lastZenith = s.zenith;
   if (s.conv > lastConv) {
     convTimes.push(t);
     if (process.env.TRACE && (s.conv <= 8 || s.conv % 10 === 0)) {
@@ -408,6 +445,8 @@ while (t < MAX_SECONDS) {
   if (s.aeonTotal.gt(0)) note("first Aeons", t, s);
   if (s.confluence > 0) note("first Confluence", t, s);
   if (s.edicts.some((x) => x > 0)) note("first Aeon Edict", t, s);
+  if (s.zenithTotal.gt(0)) note("first Zeniths", t, s);
+  if (s.decrees.some((x) => x > 0)) note("first Zenith Decree", t, s);
 }
 
 const fmt = (sec) => {
@@ -419,7 +458,7 @@ const fmt = (sec) => {
 console.log("=== Aetherbound balance simulation ===");
 for (const m of milestones) {
   console.log(
-    `${m.label.padEnd(22)} ${fmt(m.t).padStart(9)}  lifeAether=${m.aether.toString()}  asc=${m.asc} sing=${m.sing} trans=${m.trans} conv=${m.conv} unbind=${m.unbind} realize=${m.realize} confluence=${m.confluence}`
+    `${m.label.padEnd(22)} ${fmt(m.t).padStart(9)}  lifeAether=${m.aether.toString()}  asc=${m.asc} sing=${m.sing} trans=${m.trans} conv=${m.conv} unbind=${m.unbind} realize=${m.realize} confluence=${m.confluence} zenith=${m.zenith}`
   );
 }
 console.log("\nFinal state:");
@@ -432,9 +471,10 @@ console.log("  echoes        ", s.echoes.toString(), "(lifetime", s.echoTotal.to
 console.log("  axioms        ", s.axioms.toString(), "(cycle", s.axiomTotal.toString() + ")");
 console.log("  essence       ", s.essence.toString(), "(lifetime", s.essenceTotal.toString() + ")");
 console.log("  novae         ", s.novae.toString(), "(lifetime", s.novaTotal.toString() + ")");
-console.log("  aeons         ", s.aeons.toString(), "(lifetime", s.aeonTotal.toString() + ")");
-console.log("  luminaries    ", s.luminaries.toString(), "(lifetime", s.luminaryTotal.toString() + ")");
-console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis);
+console.log("  aeons          ", s.aeons.toString(), "(lifetime", s.aeonTotal.toString() + ")");
+console.log("  luminaries     ", s.luminaries.toString(), "(lifetime", s.luminaryTotal.toString() + ")");
+console.log("  zeniths        ", s.zeniths.toString(), "(lifetime", s.zenithTotal.toString() + ")");
+console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
 console.log("  generators    ", s.gens.join(","));
 console.log("  attunements   ", s.attunements.join(","));
@@ -442,6 +482,7 @@ console.log("  Aether Laws   ", s.laws.join(","));
 console.log("  Vows          ", s.vows.join(","));
 console.log("  Aeon Edicts   ", s.edicts.join(","));
 console.log("  Luminary Accords", s.accords.join(","));
+console.log("  Zenith Decrees", s.decrees.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -457,6 +498,11 @@ if (confluenceTimes.length) {
   const shown = confluenceTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   const tail = confluenceTimes.length > 8 ? `  … #${confluenceTimes.length}@${fmt(confluenceTimes[confluenceTimes.length - 1])}` : "";
   console.log(`  confluences (${confluenceTimes.length}): ${shown}${tail}`);
+}
+if (zenithTimes.length) {
+  const shown = zenithTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  const tail = zenithTimes.length > 8 ? `  … #${zenithTimes.length}@${fmt(zenithTimes[zenithTimes.length - 1])}` : "";
+  console.log(`  zeniths (${zenithTimes.length}): ${shown}${tail}`);
 }
 
 // Stagnation checks: each cost curve must outrun its own payoff.
@@ -532,6 +578,19 @@ for (let pass = 0; pass < 10000; pass++) {
   accordLevels++;
 }
 console.log("  Luminary Accord levels from 1e1000 budgets:", accordLevels, "(finite => Accords stagnate)");
+
+const dc = E.createState(0);
+dc.aether = D("1e1000");
+dc.zeniths = D("1e1000");
+dc.zenithTotal = dc.zeniths;
+let decreeLevels = 0;
+for (let pass = 0; pass < 10000; pass++) {
+  const decree = cheapestDecree(dc);
+  if (decree < 0) break;
+  E.buyDecree(dc, decree);
+  decreeLevels++;
+}
+console.log("  Zenith Decree levels from 1e1000 budgets:", decreeLevels, "(finite => Decrees stagnate)");
 
 const usedTiers = maxGens.filter((n) => n > 0).length;
 console.log("  generator tiers used:", usedTiers, "/", C.GEN_COUNT, "peak counts", maxGens.join(","));
