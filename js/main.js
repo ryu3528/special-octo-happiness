@@ -126,6 +126,15 @@ const ui = new UI(state, {
     if (r.ok) ui.toast(`Infinitude: +${fmt(r.gain)} Infinitudes`);
     else ui.toast("Requirement not met");
   },
+  paragon: () => {
+    const r = E.paragon(state);
+    if (r.ok) ui.toast(`Paragon: +${fmt(r.gain)} Paragons`);
+    else ui.toast("Requirement not met");
+  },
+  "buy-sigil": (d) => {
+    const r = E.buySigil(state, Number(d.i));
+    if (!r.ok) ui.toast("Need both aether and Paragons");
+  },
   "buy-vow": (d) => {
     const r = E.buyVow(state, Number(d.i));
     if (!r.ok) ui.toast("Not enough Essence");

@@ -1033,3 +1033,92 @@ and the simulator. The baseline was 242/242 passing tests.
   shift. Zenith, Eternity, and Infinitude remain intentionally beyond the 24-hour
   window. The simulator log is retained outside the repository at
   `/tmp/aetherbound-sim.log` for this session's inspection.
+
+# Expansion 13 — Code Audit
+
+This iteration added **Paragon**, the twelfth reset layer, the permanent Paragon
+currency, the six-track Paragon Sigil shop, and the Paragon Relay at the deepest
+end of the relay order. The save format moves to v13 with a `migrateV12` path.
+The baseline was 263/263 passing tests.
+
+## Pre-implementation findings and fixes
+
+82. **Stale "deepest" copy.** The Apotheosis panel still called itself "the
+    deepest reset" after Eternity and Infinitude existed. The copy now reads "a
+    deep reset", and the Paragon panel owns the "deepest" description.
+83. **Inconsistent layer name.** The Apotheosis title and button said
+    "Apotheose" while every other surface said "Apotheosis". Both are corrected.
+84. **Relay copy.** The Infinitude relay description was checked against the
+    Eternity requirement it actually uses and found correct; no change was needed.
+85. **Decimal infinity sentinel (retained).** `Decimal.fromNumber(±Infinity)`
+    maps to the `±9.999e(1e15)` sentinel rather than `Number.MAX_VALUE`. It is a
+    googology-scale ceiling, not a JavaScript wall, so it is kept. The sentinel
+    never reaches a save, because `deserialize` rejects non-finite mantissas.
+
+## New number-growth content
+
+86. **Paragon layer.** Requirement is `1e8` lifetime Infinitudes in the current
+    cycle, multiplied by `1e96` per level. Gain is `(req/1e8)^(1/13)`, and lifetime
+    Paragons multiply Aether by the thirteenth power, preserving `(1/13) × 13 = 1`.
+    The reset wipes every lower currency and counter, including the Infinitude
+    cycle. Paragons, lifetime Paragons, Sigils, and older permanent investments
+    survive. Overshoot cannot increase the reward. A failed reset does not mutate
+    state. The first Paragon needs three Infinitude resets (total ≈ `1e12` > `1e8`).
+87. **Paragon Sigils.** Six tracks: Abundance (×2 Aether), Current (×1.8 flux),
+    Harmony (×1.7 resonance), Return (×1.7 condensed Aether), Recurrence (×1.5 every
+    reset reward), and Perpetuity (×1.6 Infinitude gain). Each level costs
+    `1e54×` Aether and `1e36×` Paragons, against effects of at most ×2. Prices are
+    decimal strings above `1e520`. Purchases are atomic dual-currency charges.
+88. **Paragon Relay.** Added at the head of the deep relay tail, so it is checked
+    first by `runAutomation`. A missing Paragon Relay blocks every shallower
+    automatic reset under a ready Paragon, and the existing 60-second run-age
+    floor applies.
+
+## Bugs and gaps closed during implementation
+
+89. **Sigil production gap (caught by the new test suite).** The first draft wired
+    Sigils into Aether and the reset rewards only. Flux, resonance, and condensed
+    Aether were not affected, so the Sigil tracks for those lines were silent. The
+    new `every Sigil returns to Aether` test found it. `fluxPS`, `resonancePS`, and
+    `condenseGain` now multiply by the matching Sigil track.
+90. **Name collision with the render guard.** The Sigil of Infinity name contained
+    the word the UI suite forbids in rendered output, so the Infinity track was
+    renamed "Sigil of Perpetuity".
+91. **Simulator dead-code.** The simulator collected Paragon times without printing
+    them and omitted `paragon` from its milestone records. Both are now printed.
+
+## Post-implementation audit
+
+- **Number safety:** probes across Paragon levels `0` to `1e9` and Sigil levels
+  `0` to `1e9` produced finite requirements, gains, and costs. Exact-funds purchases
+  leave `0`, never a negative balance. A `1e5000` Paragon balance round-trips
+  through the save.
+- **Save integrity:** v12 migrations insert the Paragon slot at the historical
+  eighteen-entry boundary and preserve every legacy relay flag. A v13 save with
+  the new slot is not remapped again. Tampered Paragon fields are repaired to zero.
+  Older tests that pinned `SAVE_VERSION === 12` now assert `>= 12`.
+- **Exploits and dead code:** every new state key has a threshold, multiplier,
+  purchase, automation, UI, or simulation role. Lifetime-versus-banked gating
+  prevents spending from weakening production. Every Sigil track has a production
+  or reset path back to Aether.
+- **Performance:** the header updates per frame without a DOM rebuild. Panels stay
+  on the 400 ms cadence with pointer-down deferral. The new panels add no per-frame
+  work beyond the existing shop render.
+- **UI:** the Permanent section gains "Paragon Sigils", Resets gains "Paragon",
+  Automation gains a "Paragon Relays" group, Records includes the counters, and the
+  header discloses Paragons progressively. No expansion codename or version number
+  is rendered, and a UI test enforces it.
+
+## Verification
+
+- `npm test` — **281 tests, 0 failures**. The new `test/expansion13.test.js` covers
+  the threshold and multiplier invariant, lifetime gating, overshoot immunity,
+  complete wipes and survivals, failed-reset atomicity, deepest-first automation
+  and the run-age floor, Sigil atomicity and price-decimal safety, every Sigil
+  route back to Aether, the finite-budget stagnation probe, v12 migration, and
+  tamper repair.
+- `npm run simulate` (one simulated day) completed with exit code 0. The first
+  Convergence stays at 1 h 38 m and the Unbinding, Realization, and Confluence
+  milestones are unchanged from Expansion 11, so the new layer adds no early-game
+  pacing shift. The Paragon gate lies beyond the 24-hour window by design. A
+  `1e1000` paired Sigil budget buys 53 levels, which is bounded.
