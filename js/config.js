@@ -15,10 +15,14 @@
  *    -> stagnate.
  *  - Zenith Decrees cost 1e36x Aether / 1e18x Zeniths and give at most 2x
  *    -> stagnate.
+ *  - Eternity Doctrines cost 1e42x Aether / 1e24x Eternities and give at most
+ *    2x -> stagnate.
+ *  - Infinitude Tenets cost 1e48x Aether / 1e30x Infinitudes and give at most
+ *    2x -> stagnate.
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
- *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x), and gains derive from the
+ *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x), and gains derive from the
  *    threshold rather than overshoot. Every reset layer except Convergence has
  *    gain exponent * multiplier exponent = 1; Convergence uses 2.5 to traverse
  *    its long ladder, bounded by its threshold jumps and the Relay's minimum
@@ -72,6 +76,15 @@ export const GENERATORS = [
   // the Aleph Cascade overtakes it after roughly a dozen Loom purchases.
   { id: "aleph",    name: "Aleph Cascade",       baseCost: 4e32,   aether: 1.6e29,  flux: 3e21,   desc: "A waterfall of every countable thing, pouring through the smallest eternity." },
   { id: "absolute", name: "Absolute Monolith",   baseCost: 5.6e37, aether: 1.9e34,  flux: 4e26,   desc: "A monolith beyond every cardinal; it pays aether as if counting toward the uncountable." },
+  // ---- Boundless tier (Expansion 11) ---------------------------------------
+  // Same pattern as the Ascension and Transfinite pairs: each tier's value per
+  // aether sits just below the one before it (3.4e-4 -> 2.9e-4 -> 2.4e-4), so
+  // the new tiers are bought during the deepest Infinity-cycle climb rather
+  // than ignored or dominating. The Absolute Monolith's marginal unit value
+  // drops 1.15x per unit owned, so the Ouroboros Reactor overtakes it after
+  // roughly a dozen Monolith purchases.
+  { id: "ouroboros", name: "Ouroboros Reactor",  baseCost: 8e39,   aether: 2.3e36, flux: 5e31,   desc: "An engine that consumes its own exhaust and grows hotter; every cycle pays the last one's aether forward." },
+  { id: "boundless", name: "Boundless Spire",    baseCost: 1.2e42, aether: 2.9e38, flux: 6.7e36, desc: "A spire with no top and no bottom; it counts the rung it stands on and pays out every rung below." },
 ];
 
 export const GEN_COUNT = GENERATORS.length;
@@ -220,7 +233,9 @@ export const RELAYS = [
   { id: "converge", name: "Convergence Relay",  currency: "echoes",    cost: 1e6,   desc: "Converges automatically when the requirement is met." },
   { id: "unbind",   name: "Unbinding Relay",    currency: "essence",   cost: 1,     desc: "Unbinds automatically when the Axiom requirement is met." },
   // Deep relays stay in deepest-first order. Realization remains the final
-  // legacy slot; the v10 -> v11 migration inserts Eternity before this block.
+  // legacy slot; the v10 -> v11 migration inserted Eternity before this block
+  // and the v11 -> v12 migration inserts Infinitude at its head.
+  { id: "infinitude", name: "Infinitude Relay", currency: "infinitudes", cost: 1,   desc: "Reaches Infinitude automatically when the Eternity requirement is met, restarting every lower ladder." },
   { id: "eternity", name: "Eternity Relay",     currency: "eternities", cost: 1,   desc: "Reaches Eternity automatically when the Zenith requirement is met, restarting every lower ladder." },
   { id: "zenith",   name: "Zenith Relay",       currency: "zeniths",   cost: 1,     desc: "Reaches Zenith automatically when the Luminary requirement is met, restarting every lower ladder." },
   { id: "apotheosis", name: "Apotheosis Relay", currency: "luminaries", cost: 1,   desc: "Apotheoses automatically when the Aeon requirement is met, restarting every lower ladder." },
@@ -454,14 +469,53 @@ export const ETERNITY_DOCTRINES = [
   { id: "flux",      name: "Doctrine of Current",    baseAether: 1e270, baseEternities: 2,  power: 1.8,  desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
   { id: "resonance", name: "Doctrine of Harmony",    baseAether: 1e280, baseEternities: 4,  power: 1.7,  desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
   { id: "condense",  name: "Doctrine of Return",     baseAether: 1e290, baseEternities: 8,  power: 1.7,  desc: "All condensed aether x1.7 per level." },
-  { id: "prestige",  name: "Doctrine of Recurrence", baseAether: 1e310, baseEternities: 16, power: 1.5,  desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
-  { id: "zenith",    name: "Doctrine of Radiance",   baseAether: 1e320, baseEternities: 32, power: 1.6,  desc: "Zenith gain x1.6 per level; Zeniths feed the Eternity requirement." },
+  // Values above Number.MAX_VALUE must remain strings until Decimal parses them.
+  { id: "prestige",  name: "Doctrine of Recurrence", baseAether: "1e310", baseEternities: 16, power: 1.5,  desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "zenith",    name: "Doctrine of Radiance",   baseAether: "1e320", baseEternities: 32, power: 1.6,  desc: "Zenith gain x1.6 per level; Zeniths feed the Eternity requirement." },
 ];
 export const DOCTRINE_AETHER_COST_MULT = 1e42;
 export const DOCTRINE_ETERNITY_COST_MULT = 1e24;
 
+// ---- Infinitude (eleventh reset layer) -------------------------------------
+// Infinitude sits above Eternity. It requires the lifetime Eternity record,
+// grants a permanent Infinitude balance, and restarts every lower ladder
+// including the Eternity cycle. The requirement jump is sharper than
+// Eternity's own (1e72 vs 1e60), and threshold-derived gains with the matching
+// 1/12 x 12 invariant keep the new layer an infinite long-term objective
+// instead of a reset printer. The base gate sits above the
+// prestige-modified gain of the very first Eternity, so the first Infinitude
+// needs a second Eternity rather than chaining two deepest-layer resets back
+// to back. Infinitudes power Aether directly through the lifetime multiplier
+// (twelfth power) and are also spent in the Tenet shop below; lifetime
+// Infinitudes keep that multiplier active after banked Infinitudes are spent.
+export const INFINITUDE_REQ_ETERNITY_BASE = 1e24;
+export const INFINITUDE_REQ_MULT = 1e72;
+export const INFINITUDE_GAIN_EXP = 1 / 12;
+export const INFINITUDE_MULT_EXP = 12;
+
+// ---- Infinitude Tenets (infinite Aether + Infinitude shop) ------------------
+// Every Tenet consumes Aether as well as banked Infinitudes. Lifetime
+// Infinitudes keep powering the passive multiplier, so spending banked
+// Infinitudes can never weaken the player. The final track feeds the Eternity
+// cycle, so the deepest shop still returns to the primary currency even when
+// its direct effect is not Aether production. Both price curves (1e48 Aether
+// and 1e30 Infinitudes per level) eventually dominate their at-most-2x effects,
+// preserving a soft stagnation point.
+export const INFINITUDE_TENETS = [
+  // String prices are intentional: numeric 1e380+ literals overflow to Infinity
+  // before Decimal can represent them.
+  { id: "aether",    name: "Tenet of Abundance",  baseAether: "1e380", baseInfinitudes: 1,  power: 2,    desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Tenet of Current",    baseAether: "1e390", baseInfinitudes: 2,  power: 1.8,  desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Tenet of Harmony",    baseAether: "1e400", baseInfinitudes: 4,  power: 1.7,  desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Tenet of Return",     baseAether: "1e410", baseInfinitudes: 8,  power: 1.7,  desc: "All condensed aether x1.7 per level." },
+  { id: "prestige",  name: "Tenet of Recurrence", baseAether: "1e420", baseInfinitudes: 16, power: 1.5,  desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "eternity",  name: "Tenet of Radiance",   baseAether: "1e430", baseInfinitudes: 32, power: 1.6,  desc: "Eternity gain x1.6 per level; Eternities feed the Infinitude requirement." },
+];
+export const TENET_AETHER_COST_MULT = 1e48;
+export const TENET_INFINITUDE_COST_MULT = 1e30;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 export const AUTOSAVE_SECONDS = 10;

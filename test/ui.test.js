@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -157,6 +157,10 @@ test("every tab renders cleanly at googology scale", () => {
   s.eternityTotal = D("1e500");
   s.eternity = 2;
   s.doctrines = new Array(C.ETERNITY_DOCTRINES.length).fill(900);
+  s.infinitudes = D("1e300");
+  s.infinitudeTotal = D("1e500");
+  s.infinitude = 2;
+  s.tenets = new Array(C.INFINITUDE_TENETS.length).fill(900);
   s.relays = new Array(C.RELAYS.length).fill(1);
   s.runSeconds = 90;
   s.playSeconds = 259200;
@@ -239,6 +243,12 @@ test("the header hides currencies that do not exist yet", () => {
   s.eternityTotal = D(1);
   ui.renderHeader(1000);
   assert.equal(getEl("res-eternities").classList.contains("hidden"), false);
+  assert.equal(getEl("res-infinitudes").classList.contains("hidden"), true);
+  s.infinitude = 1;
+  s.infinitudes = D(1);
+  s.infinitudeTotal = D(1);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-infinitudes").classList.contains("hidden"), false);
 });
 
 test("the Horizon tier is listed in the expansion strip, with no version number", () => {
@@ -299,4 +309,19 @@ test("the Zenith panels expose the final growth controls without iteration label
   assert.ok(resets.includes('data-action="zenith"'));
   assert.ok(resets.includes("lifetime Luminaries"));
   assert.equal(/expansion/i.test(decrees + resets), false);
+});
+
+test("the Infinitude panels expose growth controls without iteration labels", () => {
+  const s = E.createState(1000);
+  const tenets = render(s, "tenets");
+  assert.ok(tenets.includes("Infinitude Tenets"));
+  assert.ok(tenets.includes("1e48x"));
+  assert.ok(tenets.includes("1e30x"));
+  assert.ok(tenets.includes('data-action="buy-tenet"'));
+  const resets = render(s, "resets");
+  assert.ok(resets.includes("Infinitude"));
+  assert.ok(resets.includes('data-action="infinitude"'));
+  assert.ok(resets.includes("lifetime Eternities"));
+  assert.equal(/expansion/i.test(tenets + resets), false);
+  assert.equal(/\[\s*11\s*\]/.test(tenets + resets), false);
 });
