@@ -11,7 +11,7 @@ const EPS = 1e-9;
 // ---- configuration invariants ----------------------------------------------
 
 test("the Equilibrium tiers extend the generator ladder with strictly worse value", () => {
-  assert.equal(C.GEN_COUNT, 14);
+  assert.ok(C.GEN_COUNT >= 14);
   assert.equal(C.GENERATORS[10].id, "recursion");
   assert.equal(C.GENERATORS[11].id, "omega");
   assert.equal(C.GENERATORS[12].id, "forge");

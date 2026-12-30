@@ -408,6 +408,48 @@ export function buyDecree(state, i) {
   return { ok: true, cost };
 }
 
+// ---- Eternity Doctrines (Aether + Eternity shop) ---------------------------
+
+function assertDoctrine(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.ETERNITY_DOCTRINES.length) {
+    throw new RangeError(`eternity doctrine index ${i}`);
+  }
+}
+
+/** Aether and banked-Eternity price of the next Doctrine level. */
+export function doctrineCost(state, i) {
+  assertDoctrine(i);
+  const doctrine = C.ETERNITY_DOCTRINES[i];
+  const level = state.doctrines[i];
+  return {
+    aether: D(doctrine.baseAether).mul(D(C.DOCTRINE_AETHER_COST_MULT).pow(level)),
+    eternities: D(doctrine.baseEternities).mul(D(C.DOCTRINE_ETERNITY_COST_MULT).pow(level)),
+  };
+}
+
+/** Permanent Doctrine multipliers, keyed by Doctrine id. */
+export function doctrineMods(state) {
+  const out = {};
+  for (let i = 0; i < C.ETERNITY_DOCTRINES.length; i++) {
+    const doctrine = C.ETERNITY_DOCTRINES[i];
+    out[doctrine.id] = D(doctrine.power).pow(state.doctrines[i]);
+  }
+  return out;
+}
+
+/** Doctrines are atomic dual-currency purchases, like every deep shop. */
+export function buyDoctrine(state, i) {
+  assertDoctrine(i);
+  const cost = doctrineCost(state, i);
+  if (state.aether.lt(cost.aether) || state.eternities.lt(cost.eternities)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "eternities", cost.eternities);
+  state.doctrines[i] += 1;
+  return { ok: true, cost };
+}
+
 // ---- Relays (permanent automation) ---------------------------------------
 
 const RELAY_INDEX = Object.fromEntries(C.RELAYS.map((r, i) => [r.id, i]));
@@ -451,12 +493,14 @@ export function globalMult(state, now = Date.now()) {
   const aeonTotal = Decimal.max(state.aeons, state.aeonTotal);
   const luminaryTotal = Decimal.max(state.luminaries, state.luminaryTotal);
   const zenithTotal = Decimal.max(state.zeniths, state.zenithTotal);
+  const eternityTotal = Decimal.max(state.eternities, state.eternityTotal);
   const axiomMult = D(1).add(axiomTotal).pow(C.CONVERGE_MULT_EXP);
   const essenceMult = D(1).add(essenceTotal).pow(C.UNBIND_MULT_EXP);
   const novaMult = D(1).add(novaTotal).pow(C.REALIZE_MULT_EXP);
   const aeonMult = D(1).add(aeonTotal).pow(C.CONFLUENCE_MULT_EXP);
   const luminaryMult = D(1).add(luminaryTotal).pow(C.APOTHEOSIS_MULT_EXP);
   const zenithMult = D(1).add(zenithTotal).pow(C.ZENITH_MULT_EXP);
+  const eternityMult = D(1).add(eternityTotal).pow(C.ETERNITY_MULT_EXP);
   const ampMult = D(C.AMP_POWER).pow(state.amp);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
@@ -466,6 +510,7 @@ export function globalMult(state, now = Date.now()) {
   const edicts = edictMods(state);
   const accords = accordMods(state);
   const decrees = decreeMods(state);
+  const doctrines = doctrineMods(state);
   return stardustMult
     .mul(coresMult)
     .mul(echoMult)
@@ -475,6 +520,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(aeonMult)
     .mul(luminaryMult)
     .mul(zenithMult)
+    .mul(eternityMult)
     .mul(ampMult)
     .mul(surge)
     .mul(res.aether)
@@ -483,7 +529,8 @@ export function globalMult(state, now = Date.now()) {
     .mul(vows.aether)
     .mul(edicts.aether)
     .mul(accords.aether)
-    .mul(decrees.aether);
+    .mul(decrees.aether)
+    .mul(doctrines.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
@@ -518,9 +565,9 @@ export function fluxPS(state) {
     .mul(vowMods(state).flux)
     .mul(edictMods(state).flux)
     .mul(accordMods(state).flux)
-    .mul(decreeMods(state).flux);
+    .mul(decreeMods(state).flux)
+    .mul(doctrineMods(state).flux);
 }
-
 export function clickGain(state, now = Date.now()) {
   const ps = aetherPS(state, now);
   if (ps.isZero()) {
@@ -561,7 +608,8 @@ export function condenseGain(state, now = Date.now()) {
     .mul(vowMods(state).condense)
     .mul(edictMods(state).condense)
     .mul(accordMods(state).condense)
-    .mul(decreeMods(state).condense);
+    .mul(decreeMods(state).condense)
+    .mul(doctrineMods(state).condense);
 }
 
 // ---- resonance ------------------------------------------------------------
@@ -617,7 +665,8 @@ export function resonancePS(state) {
     .mul(vowMods(state).resonance)
     .mul(edictMods(state).resonance)
     .mul(accordMods(state).resonance)
-    .mul(decreeMods(state).resonance);
+    .mul(decreeMods(state).resonance)
+    .mul(doctrineMods(state).resonance);
 }
 
 export function resUpgCost(state, i) {
@@ -653,6 +702,7 @@ export function ascensionGain(state) {
     .mul(accordMods(state).prestige)
     .mul(edictMods(state).stardust)
     .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
     .floor();
 }
 
@@ -674,6 +724,7 @@ export function singularityGain(state) {
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
     .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
     .floor();
 }
 
@@ -707,6 +758,7 @@ export function transcendenceGain(state) {
     .mul(accordMods(state).prestige)
     .mul(edictMods(state).echo)
     .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
     .floor();
 }
 
@@ -738,6 +790,7 @@ export function convergenceGain(state) {
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
     .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
     .floor();
 }
 
@@ -759,6 +812,7 @@ export function unbindingGain(state) {
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
     .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
     .floor();
 }
 
@@ -785,6 +839,7 @@ export function realizationGain(state) {
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
     .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
     .mul(vowMods(state).nova)
     .floor();
 }
@@ -812,6 +867,7 @@ export function confluenceGain(state) {
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
     .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
     .mul(accordMods(state).aeon)
     .floor();
 }
@@ -840,6 +896,7 @@ export function apotheosisGain(state) {
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
     .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
     .mul(decreeMods(state).luminary)
     .floor();
 }
@@ -868,12 +925,43 @@ export function zenithGain(state) {
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
     .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
     .mul(decreeMods(state).luminary)
+    .mul(doctrineMods(state).zenith)
     .floor();
 }
 
 export function canZenith(state) {
   return state.luminaryTotal.gte(zenithReq(state));
+}
+
+// ---- eternity (tenth reset layer) -------------------------------------------
+
+export function eternityReq(state) {
+  return D(C.ETERNITY_REQ_ZENITH_BASE).mul(D(C.ETERNITY_REQ_MULT).pow(state.eternity));
+}
+
+/**
+ * Eternities are based only on the current threshold. Overshoot is never fed
+ * back into the reward, and the 1/11 gain exponent matches the eleventh-power
+ * lifetime multiplier, preserving the (1/11) * 11 = 1 invariant shared by every
+ * threshold-derived layer. This keeps the deepest layer an infinite long-term
+ * goal instead of a runaway reset loop.
+ */
+export function eternityGain(state) {
+  const ratio = eternityReq(state).div(C.ETERNITY_REQ_ZENITH_BASE);
+  return ratio
+    .pow(C.ETERNITY_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
+    .floor();
+}
+
+export function canEternity(state) {
+  return state.zenithTotal.gte(eternityReq(state));
 }
 
 // ---- state lifecycle ------------------------------------------------------
@@ -906,6 +994,8 @@ export function createState(now = Date.now()) {
     luminaryTotal: D(0),
     zeniths: D(0),
     zenithTotal: D(0),
+    eternities: D(0),
+    eternityTotal: D(0),
     asc: 0,
     sing: 0,
     trans: 0,
@@ -915,6 +1005,7 @@ export function createState(now = Date.now()) {
     confluence: 0,
     apotheosis: 0,
     zenith: 0,
+    eternity: 0,
     resGens: new Array(C.RES_COUNT).fill(0),
     resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     conduits: new Array(C.GEN_COUNT).fill(0),
@@ -924,6 +1015,7 @@ export function createState(now = Date.now()) {
     edicts: new Array(C.AEON_EDICTS.length).fill(0),
     accords: new Array(C.LUMINARY_ACCORDS.length).fill(0),
     decrees: new Array(C.ZENITH_DECREES.length).fill(0),
+    doctrines: new Array(C.ETERNITY_DOCTRINES.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     condenses: 0,
     surgeEnd: 0,
@@ -1175,6 +1267,47 @@ export function zenith(state) {
   return { ok: true, gain };
 }
 
+export function eternity(state) {
+  if (!canEternity(state)) return { ok: false, reason: "requirement" };
+  const gain = eternityGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.eternities = state.eternities.add(gain);
+  state.eternityTotal = state.eternityTotal.add(gain);
+  addCounter(state, "eternity");
+
+  // Eternity restarts the complete Zenith-and-below cycle. The Eternity
+  // balance, its lifetime total, Doctrines, and every older permanent
+  // investment survive; banked Eternities can therefore buy the new shop and
+  // the Eternity Relay immediately after the reset.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.echoes = D(0);
+  state.echoTotal = D(0);
+  state.axioms = D(0);
+  state.axiomTotal = D(0);
+  state.essence = D(0);
+  state.essenceTotal = D(0);
+  state.novae = D(0);
+  state.novaTotal = D(0);
+  state.aeons = D(0);
+  state.aeonTotal = D(0);
+  state.luminaries = D(0);
+  state.luminaryTotal = D(0);
+  state.zeniths = D(0);
+  state.zenithTotal = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  state.trans = 0;
+  state.conv = 0;
+  state.unbind = 0;
+  state.realize = 0;
+  state.confluence = 0;
+  state.apotheosis = 0;
+  state.zenith = 0;
+  return { ok: true, gain };
+}
+
 // ---- purchases ------------------------------------------------------------
 
 /**
@@ -1364,7 +1497,9 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canZenith(state)
+  const pending = canEternity(state)
+    ? "eternity"
+    : canZenith(state)
     ? "zenith"
     : canApotheosis(state)
       ? "apotheosis"
@@ -1388,7 +1523,8 @@ export function runAutomation(state, now = Date.now()) {
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
   if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
-    if (pending === "zenith") zenith(state);
+    if (pending === "eternity") eternity(state);
+    else if (pending === "zenith") zenith(state);
     else if (pending === "apotheosis") apotheosis(state);
     else if (pending === "confluence") confluence(state);
     else if (pending === "realize") realize(state);

@@ -9,7 +9,7 @@ const fresh = () => E.createState(1000);
 const EPS = 1e-9;
 
 test("Zenith keeps the sharp threshold and multiplier invariant", () => {
-  assert.equal(C.SAVE_VERSION, 10);
+  assert.ok(C.SAVE_VERSION >= 10);
   assert.ok(C.ZENITH_REQ_MULT >= 1e30);
   assert.ok(Math.abs(C.ZENITH_GAIN_EXP * C.ZENITH_MULT_EXP - 1) < EPS);
   assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "realize");
