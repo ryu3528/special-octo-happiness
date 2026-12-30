@@ -23,10 +23,12 @@
  *    -> stagnate.
  *  - Apex Seals cost 1e60x Aether / 1e42x Apexes and give at most 2x
  *    -> stagnate.
+ *  - Ultima Mandates cost 1e66x Aether / 1e48x Ultimates and give at most 2x
+ *    -> stagnate.
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
- *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x / 1e96x / 1e120x), and gains derive from the
+ *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x / 1e96x / 1e120x / 1e144x), and gains derive from the
  *    threshold rather than overshoot. Every reset layer except Convergence has
  *    gain exponent * multiplier exponent = 1; Convergence uses 2.5 to traverse
  *    its long ladder, bounded by its threshold jumps and the Relay's minimum
@@ -99,6 +101,16 @@ export const GENERATORS = [
   // jump), keeping each tier's aether-to-flux output ratio near the Spire's.
   { id: "diagonal",  name: "Diagonal Engine",    baseCost: 1.8e44, aether: 3.6e40, flux: 8e38,   desc: "Lists every cardinal it can count, then steps off the diagonal and pays out the missing one." },
   { id: "ackermann", name: "Ackermann Reactor",  baseCost: 2.7e46, aether: 4.5e42, flux: 1e41,   desc: "Runs the Ackermann recursion one level deeper than the last; each level pays out everything below it." },
+  // ---- Ultima tier -------------------------------------------------------------
+  // Same pattern as the Apex pair: each tier's value per aether sits just below
+  // the one before it (1.7e-4 -> 1.4e-4 -> 1.2e-4), so the new tiers are bought
+  // during the deepest Apex-cycle climb rather than ignored or dominating. The
+  // Ackermann Reactor's marginal unit value drops 1.15x per unit owned, so the
+  // Busy Beaver Engine overtakes it after a few Reactor purchases. Flux scales
+  // with aether output, keeping each tier's aether-to-flux ratio near the
+  // Ackermann Reactor's.
+  { id: "busybeaver", name: "Busy Beaver Engine", baseCost: 4.1e48, aether: 5.7e44, flux: 1.3e43, desc: "Runs the busiest machine on every tape there is; the longest silence it survives pays out more aether than everything shorter combined." },
+  { id: "goodstein",  name: "Goodstein Reactor",  baseCost: 6.2e50, aether: 7.4e46, flux: 1.6e45, desc: "Counts a sequence that always reaches zero yet outgrows every tower of exponentials on the way down, and pays at every step." },
 ];
 
 export const GEN_COUNT = GENERATORS.length;
@@ -249,8 +261,10 @@ export const RELAYS = [
   // Deep relays stay in deepest-first order. Realization remains the final
   // legacy slot; the v10 -> v11 migration inserted Eternity before this block,
   // the v11 -> v12 migration inserted Infinitude at its head, the v12 -> v13
-  // migration inserted the Paragon Relay ahead of Infinitude, and the
-  // v13 -> v14 migration inserts the Apex Relay ahead of Paragon.
+  // migration inserted the Paragon Relay ahead of Infinitude, the
+  // v13 -> v14 migration inserted the Apex Relay ahead of Paragon, and the
+  // v14 -> v15 migration inserts the Ultima Relay ahead of Apex.
+  { id: "ultima", name: "Ultima Relay", currency: "ultimates", cost: 1, desc: "Reaches Ultima automatically when the Apex requirement is met, restarting every lower ladder." },
   { id: "apex", name: "Apex Relay", currency: "apexes", cost: 1, desc: "Reaches Apex automatically when the Paragon requirement is met, restarting every lower ladder." },
   { id: "paragon", name: "Paragon Relay", currency: "paragons", cost: 1, desc: "Reaches Paragon automatically when the Infinitude requirement is met, restarting every lower ladder." },
   { id: "infinitude", name: "Infinitude Relay", currency: "infinitudes", cost: 1,   desc: "Reaches Infinitude automatically when the Eternity requirement is met, restarting every lower ladder." },
@@ -598,8 +612,42 @@ export const APEX_SEALS = [
 export const SEAL_AETHER_COST_MULT = 1e60;
 export const SEAL_APEX_COST_MULT = 1e42;
 
+// ---- Ultima (fourteenth reset layer) -----------------------------------------
+// Ultima sits above Apex. It requires the lifetime Apex record of the current
+// cycle, grants a permanent Ultima balance, and restarts every lower ladder
+// including the Apex cycle. The jump (1e144 per level) continues Apex's +24
+// exponent step (48 / 60 / 72 / 96 / 120 / 144 across the deep layers), and the
+// threshold-derived gain keeps the 1/15 x 15 invariant. The base gate (1e24
+// Apexes, like the Zenith/Eternity/Infinitude/Apex gates) sits above the bare
+// first Apex gain of 1, so the first Ultima needs a second Apex rather than
+// chaining two deepest-layer resets back to back. Ultimates power Aether
+// through the lifetime multiplier (fifteenth power) and are spent in the
+// Mandate shop below.
+export const ULTIMA_REQ_APEX_BASE = 1e24;
+export const ULTIMA_REQ_MULT = 1e144;
+export const ULTIMA_GAIN_EXP = 1 / 15;
+export const ULTIMA_MULT_EXP = 15;
+
+// ---- Ultima Mandates (infinite Aether + Ultima shop) --------------------------
+// Every Mandate consumes Aether and banked Ultimates. Lifetime Ultimates keep
+// the passive multiplier active, so spending cannot weaken production. Each
+// track feeds Aether directly or through a production or reset path, and both
+// price curves (1e66 Aether and 1e48 Ultimates per level, each continuing the
+// +6 exponent step of the previous deep shops) outgrow the at-most-2x effects,
+// so the shop stagnates. String prices stay above Number.MAX_VALUE.
+export const ULTIMA_MANDATES = [
+  { id: "aether",    name: "Mandate of Abundance", baseAether: "1e720", baseUltimates: 1,  power: 2,   desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Mandate of Current",   baseAether: "1e730", baseUltimates: 2,  power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Mandate of Harmony",   baseAether: "1e740", baseUltimates: 4,  power: 1.7, desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Mandate of Return",    baseAether: "1e750", baseUltimates: 8,  power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "prestige",  name: "Mandate of Recurrence", baseAether: "1e760", baseUltimates: 16, power: 1.5, desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "apex",      name: "Mandate of the Apex",  baseAether: "1e770", baseUltimates: 32, power: 1.6, desc: "Apex gain x1.6 per level; Apexes feed the Ultima requirement." },
+];
+export const MANDATE_AETHER_COST_MULT = 1e66;
+export const MANDATE_ULTIMA_COST_MULT = 1e48;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 14;
+export const SAVE_VERSION = 15;
 export const AUTOSAVE_SECONDS = 10;

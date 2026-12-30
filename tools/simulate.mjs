@@ -24,7 +24,9 @@ const eternityTimes = [];
 const infinitudeTimes = [];
 const paragonTimes = [];
 const apexTimes = [];
+const ultimaTimes = [];
 let lastApex = 0;
+let lastUltima = 0;
 let lastParagon = 0;
 let lastConv = 0;
 let lastUnbind = 0;
@@ -38,7 +40,7 @@ const maxGens = new Array(C.GEN_COUNT).fill(0);
 function note(label, t, s) {
   if (seen.has(label)) return;
   seen.add(label);
-    milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence, apotheosis: s.apotheosis, zenith: s.zenith, eternity: s.eternity, infinitude: s.infinitude, paragon: s.paragon, apex: s.apex });
+    milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence, apotheosis: s.apotheosis, zenith: s.zenith, eternity: s.eternity, infinitude: s.infinitude, paragon: s.paragon, apex: s.apex, ultima: s.ultima });
 }
 
 function trackGenerators(s, t) {
@@ -55,6 +57,8 @@ function trackGenerators(s, t) {
   if (s.gens[17] > 0) note("first boundless spire", t, s);
   if (s.gens[18] > 0) note("first diagonal engine", t, s);
   if (s.gens[19] > 0) note("first ackermann reactor", t, s);
+  if (s.gens[20] > 0) note("first busy beaver engine", t, s);
+  if (s.gens[21] > 0) note("first goodstein reactor", t, s);
 }
 
 function bestGenerator(s) {
@@ -330,6 +334,26 @@ function cheapestSeal(s) {
   return best;
 }
 
+function cheapestMandate(s) {
+  let best = -1;
+  let bestUltimates = null;
+  let bestAether = null;
+  for (let i = 0; i < C.ULTIMA_MANDATES.length; i++) {
+    const cost = E.mandateCost(s, i);
+    if (s.aether.lt(cost.aether) || s.ultimates.lt(cost.ultimates)) continue;
+    if (
+      bestUltimates === null ||
+      cost.ultimates.lt(bestUltimates) ||
+      (cost.ultimates.eq(bestUltimates) && cost.aether.lt(bestAether))
+    ) {
+      bestUltimates = cost.ultimates;
+      bestAether = cost.aether;
+      best = i;
+    }
+  }
+  return best;
+}
+
 function cheapestTenet(s) {
   let best = -1;
   let bestInfinitudes = null;
@@ -353,6 +377,11 @@ function cheapestTenet(s) {
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    if (E.canUltima(s)) {
+      const n = s.ultima + 1;
+      const result = E.ultima(s);
+      if (result.ok) note(`ultima #${n}`, t, s);
+    }
     if (E.canApex(s)) {
       const n = s.apex + 1;
       const result = E.apex(s);
@@ -520,6 +549,11 @@ while (t < MAX_SECONDS) {
     if (seal < 0) break;
     E.buySeal(s, seal);
   }
+  for (let guard = 0; guard < 50; guard++) {
+    const mandate = cheapestMandate(s);
+    if (mandate < 0) break;
+    E.buyMandate(s, mandate);
+  }
 
   if (s.unbind !== lastUnbind) {
     // A Realization wipes the Unbinding counter; only ever note forward progress.
@@ -561,6 +595,11 @@ while (t < MAX_SECONDS) {
     apexTimes.push(t);
   }
   lastApex = s.apex;
+  if (s.ultima > lastUltima) {
+    note(`ultima #${s.ultima}`, t, s);
+    ultimaTimes.push(t);
+  }
+  lastUltima = s.ultima;
   if (s.conv > lastConv) {
     convTimes.push(t);
     if (process.env.TRACE && (s.conv <= 8 || s.conv % 10 === 0)) {
@@ -609,6 +648,8 @@ while (t < MAX_SECONDS) {
   if (s.sigils.some((x) => x > 0)) note("first Paragon Sigil", t, s);
   if (s.apexTotal.gt(0)) note("first Apexes", t, s);
   if (s.seals.some((x) => x > 0)) note("first Apex Seal", t, s);
+  if (s.ultimaTotal.gt(0)) note("first Ultimates", t, s);
+  if (s.mandates.some((x) => x > 0)) note("first Ultima Mandate", t, s);
 }
 
 const fmt = (sec) => {
@@ -620,7 +661,7 @@ const fmt = (sec) => {
 console.log("=== Aetherbound balance simulation ===");
 for (const m of milestones) {
   console.log(
-    `${m.label.padEnd(22)} ${fmt(m.t).padStart(9)}  lifeAether=${m.aether.toString()}  asc=${m.asc} sing=${m.sing} trans=${m.trans} conv=${m.conv} unbind=${m.unbind} realize=${m.realize} confluence=${m.confluence} apotheosis=${m.apotheosis} zenith=${m.zenith} eternity=${m.eternity} infinitude=${m.infinitude} paragon=${m.paragon}`
+    `${m.label.padEnd(22)} ${fmt(m.t).padStart(9)}  lifeAether=${m.aether.toString()}  asc=${m.asc} sing=${m.sing} trans=${m.trans} conv=${m.conv} unbind=${m.unbind} realize=${m.realize} confluence=${m.confluence} apotheosis=${m.apotheosis} zenith=${m.zenith} eternity=${m.eternity} infinitude=${m.infinitude} paragon=${m.paragon} ultima=${m.ultima}`
   );
 }
 console.log("\nFinal state:");
@@ -640,7 +681,8 @@ console.log("  eternities     ", s.eternities.toString(), "(lifetime", s.eternit
 console.log("  infinitudes    ", s.infinitudes.toString(), "(lifetime", s.infinitudeTotal.toString() + ")");
 console.log("  paragons      ", s.paragons.toString(), "(lifetime", s.paragonTotal.toString() + ")");
 console.log("  apexes        ", s.apexes.toString(), "(lifetime", s.apexTotal.toString() + ")");
-console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex);
+console.log("  ultimates     ", s.ultimates.toString(), "(lifetime", s.ultimaTotal.toString() + ")");
+console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex/ultima", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex, "/", s.ultima);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
 console.log("  generators    ", s.gens.join(","));
 console.log("  attunements   ", s.attunements.join(","));
@@ -653,6 +695,7 @@ console.log("  Eternity Doctrines", s.doctrines.join(","));
 console.log("  Infinitude Tenets ", s.tenets.join(","));
 console.log("  Paragon Sigils", s.sigils.join(","));
 console.log("  Apex Seals    ", s.seals.join(","));
+console.log("  Ultima Mandates", s.mandates.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -688,6 +731,11 @@ if (infinitudeTimes.length) {
 if (paragonTimes.length) {
   const shown = paragonTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   console.log(`  paragons (${paragonTimes.length}): ${shown}`);
+}
+
+if (ultimaTimes.length) {
+  const shown = ultimaTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log(`  ultimates (${ultimaTimes.length}): ${shown}`);
 }
 
 if (apexTimes.length) {
@@ -833,6 +881,19 @@ for (let pass = 0; pass < 10000; pass++) {
   sealLevels++;
 }
 console.log("  Apex Seal levels from 1e1000 budgets:", sealLevels, "(finite => Seals stagnate)");
+
+const uc = E.createState(0);
+uc.aether = D("1e1000");
+uc.ultimates = D("1e1000");
+uc.ultimaTotal = uc.ultimates;
+let mandateLevels = 0;
+for (let pass = 0; pass < 10000; pass++) {
+  const mandate = cheapestMandate(uc);
+  if (mandate < 0) break;
+  E.buyMandate(uc, mandate);
+  mandateLevels++;
+}
+console.log("  Ultima Mandate levels from 1e1000 budgets:", mandateLevels, "(finite => Mandates stagnate)");
 
 const usedTiers = maxGens.filter((n) => n > 0).length;
 console.log("  generator tiers used:", usedTiers, "/", C.GEN_COUNT, "peak counts", maxGens.join(","));

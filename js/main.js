@@ -136,6 +136,11 @@ const ui = new UI(state, {
     if (r.ok) ui.toast(`Apex: +${fmt(r.gain)} Apexes`);
     else ui.toast("Requirement not met");
   },
+  ultima: () => {
+    const r = E.ultima(state);
+    if (r.ok) ui.toast(`Ultima: +${fmt(r.gain)} Ultimates`);
+    else ui.toast("Requirement not met");
+  },
   "buy-sigil": (d) => {
     const r = E.buySigil(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Paragons");
@@ -167,6 +172,10 @@ const ui = new UI(state, {
   "buy-seal": (d) => {
     const r = E.buySeal(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Apexes");
+  },
+  "buy-mandate": (d) => {
+    const r = E.buyMandate(state, Number(d.i));
+    if (!r.ok) ui.toast("Need both aether and Ultimates");
   },
   surge: () => E.surge(state),
   "hard-reset": () => {
