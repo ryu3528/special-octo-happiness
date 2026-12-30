@@ -786,6 +786,48 @@ export function buyCrown(state, i) {
   return { ok: true, cost };
 }
 
+// ---- Horizon Mirrors (Aether + Horizon shop) ------------------------------
+
+function assertMirror(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.HORIZON_MIRRORS.length) {
+    throw new RangeError(`horizon mirror index ${i}`);
+  }
+}
+
+/** Aether and banked-Horizon price of the next Mirror level. */
+export function mirrorCost(state, i) {
+  assertMirror(i);
+  const mirror = C.HORIZON_MIRRORS[i];
+  const level = state.mirrors[i];
+  return {
+    aether: D(mirror.baseAether).mul(D(C.MIRROR_AETHER_COST_MULT).pow(level)),
+    horizons: D(mirror.baseHorizons).mul(D(C.MIRROR_HORIZON_COST_MULT).pow(level)),
+  };
+}
+
+/** Permanent Mirror multipliers, keyed by Mirror id. */
+export function mirrorMods(state) {
+  const out = {};
+  for (let i = 0; i < C.HORIZON_MIRRORS.length; i++) {
+    const mirror = C.HORIZON_MIRRORS[i];
+    out[mirror.id] = D(mirror.power).pow(state.mirrors[i]);
+  }
+  return out;
+}
+
+/** Mirrors are atomic dual-currency purchases, like every deep shop. */
+export function buyMirror(state, i) {
+  assertMirror(i);
+  const cost = mirrorCost(state, i);
+  if (state.aether.lt(cost.aether) || state.horizons.lt(cost.horizons)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "horizons", cost.horizons);
+  state.mirrors[i] += 1;
+  return { ok: true, cost };
+}
+
 // ---- Relays (permanent automation) ---------------------------------------
 
 const RELAY_INDEX = Object.fromEntries(C.RELAYS.map((r, i) => [r.id, i]));
@@ -836,6 +878,7 @@ export function globalMult(state, now = Date.now()) {
   const ultimaTotal = Decimal.max(state.ultimates, state.ultimaTotal);
   const pinnacleTotal = Decimal.max(state.pinnacles, state.pinnacleTotal);
   const summitTotal = Decimal.max(state.summits, state.summitTotal);
+  const horizonTotal = Decimal.max(state.horizons, state.horizonTotal);
   const axiomMult = D(1).add(axiomTotal).pow(C.CONVERGE_MULT_EXP);
   const essenceMult = D(1).add(essenceTotal).pow(C.UNBIND_MULT_EXP);
   const novaMult = D(1).add(novaTotal).pow(C.REALIZE_MULT_EXP);
@@ -849,6 +892,7 @@ export function globalMult(state, now = Date.now()) {
   const ultimaMult = D(1).add(ultimaTotal).pow(C.ULTIMA_MULT_EXP);
   const pinnacleMult = D(1).add(pinnacleTotal).pow(C.PINNACLE_MULT_EXP);
   const summitMult = D(1).add(summitTotal).pow(C.SUMMIT_MULT_EXP);
+  const horizonMult = D(1).add(horizonTotal).pow(C.HORIZON_MULT_EXP);
   const ampMult = D(C.AMP_POWER).pow(state.amp);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
@@ -865,6 +909,7 @@ export function globalMult(state, now = Date.now()) {
   const mandates = mandateMods(state);
   const crests = crestMods(state);
   const crowns = crownMods(state);
+  const mirrors = mirrorMods(state);
   return stardustMult
     .mul(coresMult)
     .mul(echoMult)
@@ -881,6 +926,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(ultimaMult)
     .mul(pinnacleMult)
     .mul(summitMult)
+    .mul(horizonMult)
     .mul(ampMult)
     .mul(surge)
     .mul(res.aether)
@@ -896,7 +942,8 @@ export function globalMult(state, now = Date.now()) {
     .mul(seals.aether)
     .mul(mandates.aether)
     .mul(crests.aether)
-    .mul(crowns.aether);
+    .mul(crowns.aether)
+    .mul(mirrors.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
@@ -938,7 +985,8 @@ export function fluxPS(state) {
     .mul(sealMods(state).flux)
     .mul(mandateMods(state).flux)
     .mul(crestMods(state).flux)
-    .mul(crownMods(state).flux);
+    .mul(crownMods(state).flux)
+    .mul(mirrorMods(state).flux);
 }
 export function clickGain(state, now = Date.now()) {
   const ps = aetherPS(state, now);
@@ -987,7 +1035,8 @@ export function condenseGain(state, now = Date.now()) {
     .mul(sealMods(state).condense)
     .mul(mandateMods(state).condense)
     .mul(crestMods(state).condense)
-    .mul(crownMods(state).condense);
+    .mul(crownMods(state).condense)
+    .mul(mirrorMods(state).condense);
 }
 
 // ---- resonance ------------------------------------------------------------
@@ -1050,7 +1099,8 @@ export function resonancePS(state) {
     .mul(sealMods(state).resonance)
     .mul(mandateMods(state).resonance)
     .mul(crestMods(state).resonance)
-    .mul(crownMods(state).resonance);
+    .mul(crownMods(state).resonance)
+    .mul(mirrorMods(state).resonance);
 }
 
 export function resUpgCost(state, i) {
@@ -1093,6 +1143,7 @@ export function ascensionGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .floor();
 }
 
@@ -1121,6 +1172,7 @@ export function singularityGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .floor();
 }
 
@@ -1161,6 +1213,7 @@ export function transcendenceGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .floor();
 }
 
@@ -1199,6 +1252,7 @@ export function convergenceGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .floor();
 }
 
@@ -1227,6 +1281,7 @@ export function unbindingGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .floor();
 }
 
@@ -1260,6 +1315,7 @@ export function realizationGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .mul(vowMods(state).nova)
     .floor();
 }
@@ -1294,6 +1350,7 @@ export function confluenceGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .mul(accordMods(state).aeon)
     .floor();
 }
@@ -1329,6 +1386,7 @@ export function apotheosisGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .mul(decreeMods(state).luminary)
     .floor();
 }
@@ -1365,6 +1423,7 @@ export function zenithGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .floor();
 }
 
@@ -1400,6 +1459,7 @@ export function eternityGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .mul(tenetMods(state).eternity)
     .floor();
 }
@@ -1436,6 +1496,7 @@ export function infinitudeGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .mul(sigilMods(state).infinitude)
     .floor();
 }
@@ -1488,6 +1549,8 @@ export function createState(now = Date.now()) {
     pinnacleTotal: D(0),
     summits: D(0),
     summitTotal: D(0),
+    horizons: D(0),
+    horizonTotal: D(0),
     asc: 0,
     sing: 0,
     trans: 0,
@@ -1504,6 +1567,7 @@ export function createState(now = Date.now()) {
     ultima: 0,
     pinnacle: 0,
     summit: 0,
+    horizon: 0,
     resGens: new Array(C.RES_COUNT).fill(0),
     resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     conduits: new Array(C.GEN_COUNT).fill(0),
@@ -1520,6 +1584,7 @@ export function createState(now = Date.now()) {
     mandates: new Array(C.ULTIMA_MANDATES.length).fill(0),
     crests: new Array(C.PINNACLE_CRESTS.length).fill(0),
     crowns: new Array(C.SUMMIT_CROWNS.length).fill(0),
+    mirrors: new Array(C.HORIZON_MIRRORS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     condenses: 0,
     surgeEnd: 0,
@@ -1882,6 +1947,7 @@ export function paragonGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .mul(sealMods(state).paragon)
     .floor();
 }
@@ -1966,6 +2032,7 @@ export function apexGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .mul(mandateMods(state).apex)
     .floor();
 }
@@ -2052,6 +2119,7 @@ export function ultimaGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .mul(crestMods(state).ultima)
     .floor();
 }
@@ -2141,6 +2209,7 @@ export function pinnacleGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
     .mul(crownMods(state).pinnacle)
     .floor();
 }
@@ -2233,6 +2302,8 @@ export function summitGain(state) {
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
+    .mul(mirrorMods(state).summit)
     .floor();
 }
 
@@ -2297,6 +2368,105 @@ export function summit(state) {
   state.apex = 0;
   state.ultima = 0;
   state.pinnacle = 0;
+  return { ok: true, gain };
+}
+
+// ---- horizon (seventeenth reset layer) ----------------------------------------
+
+export function horizonReq(state) {
+  return D(C.HORIZON_REQ_SUMMIT_BASE).mul(D(C.HORIZON_REQ_MULT).pow(state.horizon));
+}
+
+/**
+ * Horizons are threshold-derived, like every deep layer: overshoot never feeds
+ * back into the reward, and the 1/18 exponent matches the eighteenth-power
+ * lifetime multiplier, preserving the (1/18) * 18 = 1 invariant shared by every
+ * threshold-derived layer. The Mirror of the Summit feeds the Summit reward
+ * this reset is gated on (and, through it, the Horizon requirement).
+ */
+export function horizonGain(state) {
+  const ratio = horizonReq(state).div(C.HORIZON_REQ_SUMMIT_BASE);
+  return ratio
+    .pow(C.HORIZON_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
+    .mul(tenetMods(state).prestige)
+    .mul(sigilMods(state).prestige)
+    .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
+    .floor();
+}
+
+/** Requirement is the lifetime Summit record of the current cycle. */
+export function canHorizon(state) {
+  return state.summitTotal.gte(horizonReq(state));
+}
+
+export function horizon(state) {
+  if (!canHorizon(state)) return { ok: false, reason: "requirement" };
+  const gain = horizonGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.horizons = state.horizons.add(gain);
+  state.horizonTotal = state.horizonTotal.add(gain);
+  addCounter(state, "horizon");
+
+  // Horizon restarts the complete Summit-and-below cycle. The Horizon balance,
+  // its lifetime total, Mirrors, and every older permanent investment survive;
+  // banked Horizons can buy the Mirror shop and the Horizon Relay immediately
+  // after the reset.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.echoes = D(0);
+  state.echoTotal = D(0);
+  state.axioms = D(0);
+  state.axiomTotal = D(0);
+  state.essence = D(0);
+  state.essenceTotal = D(0);
+  state.novae = D(0);
+  state.novaTotal = D(0);
+  state.aeons = D(0);
+  state.aeonTotal = D(0);
+  state.luminaries = D(0);
+  state.luminaryTotal = D(0);
+  state.zeniths = D(0);
+  state.zenithTotal = D(0);
+  state.eternities = D(0);
+  state.eternityTotal = D(0);
+  state.infinitudes = D(0);
+  state.infinitudeTotal = D(0);
+  state.paragons = D(0);
+  state.paragonTotal = D(0);
+  state.apexes = D(0);
+  state.apexTotal = D(0);
+  state.ultimates = D(0);
+  state.ultimaTotal = D(0);
+  state.pinnacles = D(0);
+  state.pinnacleTotal = D(0);
+  state.summits = D(0);
+  state.summitTotal = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  state.trans = 0;
+  state.conv = 0;
+  state.unbind = 0;
+  state.realize = 0;
+  state.confluence = 0;
+  state.apotheosis = 0;
+  state.zenith = 0;
+  state.eternity = 0;
+  state.infinitude = 0;
+  state.paragon = 0;
+  state.apex = 0;
+  state.ultima = 0;
+  state.pinnacle = 0;
+  state.summit = 0;
   return { ok: true, gain };
 }
 
@@ -2489,7 +2659,9 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canSummit(state)
+  const pending = canHorizon(state)
+    ? "horizon"
+    : canSummit(state)
     ? "summit"
     : canPinnacle(state)
     ? "pinnacle"
@@ -2527,7 +2699,8 @@ export function runAutomation(state, now = Date.now()) {
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
   if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
-    if (pending === "summit") summit(state);
+    if (pending === "horizon") horizon(state);
+    else if (pending === "summit") summit(state);
     else if (pending === "pinnacle") pinnacle(state);
     else if (pending === "ultima") ultima(state);
     else if (pending === "apex") apex(state);

@@ -343,7 +343,7 @@ test("v11 saves insert Infinitude without shifting legacy relay ownership", () =
   old.eternities = "7";
   old.eternityTotal = "9";
   old.doctrines[0] = 2;
-  const legacyOrder = C.RELAYS.filter((r) => !["infinitude", "paragon", "apex", "ultima", "pinnacle", "summit"].includes(r.id));
+  const legacyOrder = C.RELAYS.filter((r) => !["infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon"].includes(r.id));
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "eternity", "zenith", "realize"]) {
     old.relays[legacyOrder.findIndex((r) => r.id === id)] = 1;
@@ -393,7 +393,7 @@ test("Infinitude fields round-trip and tampering is sanitized", () => {
 });
 
 test("the deepest generator tiers extend the ladder with strictly worse value", () => {
-  assert.equal(C.GEN_COUNT, 24);
+  assert.equal(C.GEN_COUNT, 26);
   assert.equal(C.GENERATORS[16].id, "ouroboros");
   assert.equal(C.GENERATORS[17].id, "boundless");
   for (let i = 1; i < C.GEN_COUNT; i++) {

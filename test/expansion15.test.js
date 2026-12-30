@@ -370,7 +370,7 @@ test("Mandate of the Apex feeds the Apex reward and Recurrence feeds every reset
 // ---- Ultima generator tiers ------------------------------------------------------
 
 test("the Ultima generator tiers extend the value chain with strictly worse value", () => {
-  assert.equal(C.GEN_COUNT, 24);
+  assert.equal(C.GEN_COUNT, 26);
   assert.equal(C.GENERATORS[20].id, "busybeaver");
   assert.equal(C.GENERATORS[21].id, "goodstein");
   assert.equal(C.CONDUITS.length, C.GEN_COUNT);
@@ -420,7 +420,7 @@ test("v14 saves migrate forward, insert the Ultima slot and keep legacy relay fl
   old.apexTotal = "9";
   old.apex = 2;
   old.seals[0] = 3;
-  const legacyOrder = C.RELAYS.filter((r) => !["ultima", "pinnacle", "summit"].includes(r.id));
+  const legacyOrder = C.RELAYS.filter((r) => !["ultima", "pinnacle", "summit", "horizon"].includes(r.id));
   assert.equal(legacyOrder.length, 20, "v14 payloads carry twenty relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "apex", "infinitude", "realize"]) {
@@ -470,7 +470,7 @@ test("older saves still migrate cleanly through the new version", () => {
   delete old.ultimaTotal;
   delete old.ultima;
   delete old.mandates;
-  const v13Order = C.RELAYS.filter((r) => !["apex", "ultima", "pinnacle", "summit"].includes(r.id));
+  const v13Order = C.RELAYS.filter((r) => !["apex", "ultima", "pinnacle", "summit", "horizon"].includes(r.id));
   old.relays = v13Order.map(() => 0);
   old.relays[v13Order.findIndex((r) => r.id === "infinitude")] = 1;
   const back = deserialize(JSON.stringify(old));

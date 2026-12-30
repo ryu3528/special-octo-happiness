@@ -61,6 +61,12 @@
  *    using the historical twenty-two-entry layout. The two new generator
  *    tiers and two new Resonator tiers need no explicit padding: `safeArr`
  *    pads `gens`/`upg`/`conduits`/`resGens` to the configured lengths.
+ *  - v18 adds Horizons (the seventeenth reset layer) and the permanent
+ *    Horizon Mirror shop. The Horizon Relay is inserted immediately before
+ *    Summit, using the historical twenty-three-entry layout. The two new
+ *    generator tiers and two new Resonator tiers need no explicit padding:
+ *    `safeArr` pads `gens`/`upg`/`conduits`/`resGens` to the configured
+ *    lengths.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -345,6 +351,29 @@ const V15_RELAY_COUNT = 21;
  * tiers and two new Resonator tiers pad to zero through `safeArr`.
  */
 const V16_RELAY_COUNT = 22;
+/**
+ * v17 -> v18: add Horizons (the seventeenth reset layer) and the permanent
+ * Horizon Mirror shop. The Horizon Relay is inserted immediately before
+ * Summit; v17 payloads have twenty-three relay entries, so the migration uses
+ * that historical count and preserves every old relay flag. The two new
+ * generator tiers and two new Resonator tiers pad to zero through `safeArr`.
+ */
+const V17_RELAY_COUNT = 23;
+function migrateV17(o) {
+  const relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  if (relays.length === V17_RELAY_COUNT) {
+    relays.splice(relays.length - 11, 0, 0); // Horizon before Summit
+  }
+  return {
+    ...o,
+    v: 18,
+    horizons: "0",
+    horizonTotal: "0",
+    horizon: 0,
+    mirrors: [],
+    relays,
+  };
+}
 function migrateV16(o) {
   const relays = Array.isArray(o.relays) ? o.relays.slice() : [];
   if (relays.length === V16_RELAY_COUNT) {
@@ -436,11 +465,14 @@ export function serialize(state) {
     pinnacleTotal: state.pinnacleTotal.toJSON(),
     summits: state.summits.toJSON(),
     summitTotal: state.summitTotal.toJSON(),
+    horizons: state.horizons.toJSON(),
+    horizonTotal: state.horizonTotal.toJSON(),
     paragon: state.paragon,
     apex: state.apex,
     ultima: state.ultima,
     pinnacle: state.pinnacle,
     summit: state.summit,
+    horizon: state.horizon,
     asc: state.asc,
     sing: state.sing,
     trans: state.trans,
@@ -468,6 +500,7 @@ export function serialize(state) {
     mandates: state.mandates.slice(),
     crests: state.crests.slice(),
     crowns: state.crowns.slice(),
+    mirrors: state.mirrors.slice(),
     relays: state.relays.slice(),
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -507,6 +540,7 @@ export function deserialize(raw) {
   if (o.v === 14) o = migrateV14(o);
   if (o.v === 15) o = migrateV15(o);
   if (o.v === 16) o = migrateV16(o);
+  if (o.v === 17) o = migrateV17(o);
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());
@@ -545,6 +579,8 @@ export function deserialize(raw) {
   s.pinnacleTotal = Decimal.max(s.pinnacles, safeDec(o.pinnacleTotal));
   s.summits = safeDec(o.summits);
   s.summitTotal = Decimal.max(s.summits, safeDec(o.summitTotal));
+  s.horizons = safeDec(o.horizons);
+  s.horizonTotal = Decimal.max(s.horizons, safeDec(o.horizonTotal));
 
   s.gens = safeArr(o.gens, C.GEN_COUNT, 1e12);
   s.upg = safeArr(o.upg, C.GEN_COUNT, 1e9);
@@ -564,6 +600,7 @@ export function deserialize(raw) {
   s.mandates = safeArr(o.mandates, C.ULTIMA_MANDATES.length, 1e9);
   s.crests = safeArr(o.crests, C.PINNACLE_CRESTS.length, 1e9);
   s.crowns = safeArr(o.crowns, C.SUMMIT_CROWNS.length, 1e9);
+  s.mirrors = safeArr(o.mirrors, C.HORIZON_MIRRORS.length, 1e9);
   s.relays = safeArr(o.relays, C.RELAYS.length, 1);
   s.condenses = safeInt(o.condenses, Number.MAX_SAFE_INTEGER);
 
@@ -584,6 +621,7 @@ export function deserialize(raw) {
   s.ultima = safeInt(o.ultima);
   s.pinnacle = safeInt(o.pinnacle);
   s.summit = safeInt(o.summit);
+  s.horizon = safeInt(o.horizon);
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);
