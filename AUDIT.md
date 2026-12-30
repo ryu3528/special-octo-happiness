@@ -1177,3 +1177,53 @@ baseline was 263/263 passing tests; the save format moves to v13.
   levels from 1e30, 143/2 996/181/179/135/105/77/58 shop levels from the paired
   1e1000 budgets for Laws, Vows, Edicts, Accords, Decrees, Doctrines, Tenets and
   Canons.
+- A five-day run (`SIM_SECONDS=432000`) proves the ladder never walls off. It
+  completed and reported **no non-finite values** at any depth, with all twelve
+  layers reached: Zenith, Eternity, Infinitude and Continuum all landed at
+  85 h 50 m as the single breakthrough described in finding 91, the first Decree,
+  Doctrine, Tenet and Canon followed within the hour, all twenty relays were
+  installed (including the Continuum and Steward Relays, which then level every
+  shop on their own), and the run logged 5,141 Convergences with a two-minute
+  median gap. By the close the depth shops
+  had settled at three Decree levels and two Doctrine, Tenet and Canon levels —
+  the intended soft slowdown, driven by the same stagnating price curves as
+  every earlier shop rather than by a hidden cap.
+
+### 91. The top of the ladder arrives as one cascade — measured, accepted, and bounded
+
+The five-day run surfaced a shape worth stating precisely, because it looks like
+sweeping at first glance. At 85 h 50 m the run took Apotheosis #2, and the reward
+for it (`2.4e49` Luminaries) already exceeded the `1e24` lifetime-Luminary gate
+that Zenith, Eternity, Infinitude and Continuum each start from. Because each
+layer's *entry* threshold is that same `1e24` base, the four deepest resets fired
+in a single second, handing the player one level of each layer at once.
+
+Why this is not the sweeping the design rules forbid:
+
+- **It happens once, not per cycle.** Every layer's *level* thresholds are
+  unchanged and remain the steepest in the game — `1e48`, `1e60`, `1e72` and
+  `1e90` per level respectively. After the cascade the run needs `1e84` lifetime
+  Zeniths for Eternity #2 (it held `1.5e46`) and `1e72` lifetime Luminaries for
+  Zenith #2 (it held `2.4e49`), both far out of reach: the last 34 hours produced no
+  second level of any of the four deep resets. The shortcut is a one-off breakthrough,
+  never a repeatable reward loop, and no reward feeds back into its own
+  threshold.
+- **It does not skip the content.** Each new layer hands over a currency whose
+  shop still has to be earned with Aether: after the cascade the run held two
+  Canon levels, two Tenet levels, two Doctrine levels and three Decree levels and
+  could not afford another in the remaining time. The layer is *opened*, not
+  cleared.
+- **It is the reward for the wall.** The `1e24` entry gate is unreachable until
+  the Aether Law, Vow, Accord and Attunement stacks are large enough that a single
+  deep reward overshoots it. Removing the cascade means either raising the four
+  bases (which, because gains are threshold-derived, leaves every gain unchanged
+  and only postpones first contact by days or weeks) or adding a
+  cycle-count gate on the layer below (which makes each level cost a full extra
+  cycle and pushes the deepest layer out of any practical session). Both
+  alternatives make the game *less* playable without changing a single exploit
+  surface, so the cascade is kept deliberately and documented here instead.
+
+The finding is recorded so a future balance pass can make that call with the
+numbers in hand: the constants to change are `ETERNITY_REQ_ZENITH_BASE`,
+`INFINITUDE_REQ_ETERNITY_BASE` and `CONTINUUM_REQ_INFINITUDE_BASE`, and no gain
+formula depends on their values.
