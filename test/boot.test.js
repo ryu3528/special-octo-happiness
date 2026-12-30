@@ -107,7 +107,7 @@ test("the game boots with a live header and a rendered panel", () => {
   assert.ok(renderLoop, "400 ms render loop is running");
   assert.ok(saveLoop, "autosave loop is running");
   assert.ok(renderLoop.fn() === undefined);
-  for (const id of ["aether", "aetherPS", "flux", "resonance", "echoes", "axioms", "essence", "zeniths", "zenithSub"]) {
+  for (const id of ["aether", "aetherPS", "flux", "resonance", "echoes", "axioms", "essence", "zeniths", "zenithSub", "continuums", "continuumSub"]) {
     assert.ok(el(id).textContent.length > 0, `${id} is empty`);
   }
   assert.ok(el("view").innerHTML.includes("Generators"));
@@ -157,6 +157,9 @@ test("clicking an unaffordable button only shows a toast, never throws", () => {
   el("view").clickChild("[data-action]", { action: "zenith" });
   el("view").clickChild("[data-action]", { action: "infinitude" });
   el("view").clickChild("[data-action]", { action: "buy-tenet", i: "0" });
+  el("view").clickChild("[data-action]", { action: "buy-canon", i: "0" });
+  el("view").clickChild("[data-action]", { action: "continuum" });
+  el("view").clickChild("[data-action]", { action: "infinitude" });
   assert.ok(el("toast").textContent.length > 0);
 });
 
@@ -166,7 +169,7 @@ test("the surge button and autosave are wired", () => {
   assert.ok(store.has(C.SAVE_KEY));
   const saved = JSON.parse(store.get(C.SAVE_KEY));
   assert.equal(saved.v, C.SAVE_VERSION);
-  for (const k of ["conduits", "attunements", "relays", "axioms", "echoTotal", "runSeconds", "aeons", "aeonTotal", "edicts", "confluence", "zeniths", "zenithTotal", "decrees", "zenith", "eternities", "eternityTotal", "eternity", "doctrines", "infinitudes", "infinitudeTotal", "infinitude", "tenets"]) {
+  for (const k of ["conduits", "attunements", "relays", "axioms", "echoTotal", "runSeconds", "aeons", "aeonTotal", "edicts", "confluence", "zeniths", "zenithTotal", "decrees", "zenith", "eternities", "eternityTotal", "eternity", "doctrines", "infinitudes", "infinitudeTotal", "infinitude", "tenets", "continuums", "continuumTotal", "continuum", "canons"]) {
     assert.ok(k in saved, `${k} missing from the save`);
   }
 });

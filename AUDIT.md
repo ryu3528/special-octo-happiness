@@ -1033,3 +1033,147 @@ and the simulator. The baseline was 242/242 passing tests.
   shift. Zenith, Eternity, and Infinitude remain intentionally beyond the 24-hour
   window. The simulator log is retained outside the repository at
   `/tmp/aetherbound-sim.log` for this session's inspection.
+
+# Expansion 12 — Code Audit
+
+This iteration added **Continuum**, the twelfth reset layer, the permanent
+**Continuum** currency, the infinite **Continuum Canon** shop, two generator
+tiers (Continuum Anchor and Aetherbound Nexus), the **Continuum Relay**, and the
+**Steward Relay** — the first automation that levels the permanent shops. It also
+repaired four defects found by the pre- and post-implementation audit. The
+baseline was 263/263 passing tests; the save format moves to v13.
+
+## Pre-implementation findings and fixes
+
+82. **A rounded mantissa could print `1000K`.** `fmt` chose the suffix tier from
+    the exponent and then rounded the mantissa, so `999999.5`, `999999` and
+    `999.5e3` all rendered as `1000K` — a unit that is never valid in the suffix
+    table. The formatter now promotes the tier when the rounded mantissa reaches
+    `999.5`, so those values read `1.00M`. Regression tests cover both the
+    promotion (`999999.5`, `9.999e5`) and the values that must not move
+    (`456000` → `456K`, `1e33` → `1.00Dc`, `1.2e34` → `1.200e34`).
+
+83. **A Luminary-gain track was also multiplying the Zenith reward.** Decree of
+    Radiance sells "Luminary gain ×1.6", and `zenithGain` multiplied by it in
+    addition to the Doctrine of Radiance track that actually sells Zenith gain.
+    That gave Radiance a second, undocumented payoff — a double dip into the
+    cycle it was only supposed to feed through the Luminary total that the
+    Zenith requirement reads. The extra factor is removed; every gain function
+    now multiplies only by the tracks that name the currency it grants (plus the
+    universal Recurrence tracks).
+
+84. **Automation was re-deriving the same powers hundreds of times per second.**
+    Every price and multiplier is a fixed base raised to a purchase level, and a
+    level only changes on a purchase, yet the 10 Hz automation pass, the 400 ms
+    panel refresh and the per-second header recomputed them all from scratch. A
+    deep state measured **1.37 ms** of `runAutomation` per pass and **0.40 ms**
+    of `aetherPS` per call. `powLevel(base, level)` memoises those powers; both
+    are immutable `Decimal` values keyed by exact `(base, level)` pairs, so the
+    cache can never go stale, and it is bounded to 8192 entries so a long
+    session cannot grow it without limit. Measured after the change:
+    `runAutomation` **0.34 ms** (4.0× faster), `aetherPS` **0.10 ms** (4.2×),
+    `stewardPass` **0.14 ms**. Behaviour is unchanged — every cost, gain and
+    multiplier is bit-identical, and the full suite passes untouched.
+
+85. **The panel was rebuilt even when nothing had changed.** The 400 ms refresh
+    assigned a freshly built string to `#view.innerHTML` unconditionally, which
+    reparses and reflows the whole panel and is exactly the "full-DOM rebuild"
+    the render loop was supposed to avoid. `renderView` now compares the new
+    markup with the markup already on screen and skips the assignment when they
+    match; a purchase, a reset or a changed affordance still rebuilds it, and a
+    regression test asserts both halves.
+
+## New number-growth content
+
+86. **Continuum and Continuums.** Continuum requires `1e24` lifetime Infinitudes
+    and raises that threshold by `1e90` per level — sharper than Infinitude's
+    `1e72`. The reward is threshold-derived with exponent `1/13`, never from
+    overshoot, and lifetime Continuums multiply Aether by the thirteenth power,
+    preserving `(1/13) × 13 = 1`. The reset wipes the run and every lower
+    currency and counter, including the complete Infinitude cycle, while
+    Continuums, their lifetime record, Canons, and all older permanent
+    investments survive. A failed reset mutates nothing.
+
+87. **Continuum Canons.** Six infinite Aether-and-Continuum upgrades cover
+    Aether, Flux, Resonance, Condense, every reset reward, and Continuum gain.
+    Aether cost grows `1e54` and Continuum cost grows `1e36` per level while
+    effects are at most `2x`; every price curve outgrows its payoff. Dual-currency
+    purchases are atomic (both balances are checked before either is charged),
+    and lifetime Continuums keep the passive multiplier active after the banked
+    balance is spent. A fixed 1e1000/1e1000 budget buys 58 bounded levels.
+
+88. **Continuum generator tiers.** Continuum Anchor (`1.9e44` base) and
+    Aetherbound Nexus (`2.8e46`) continue the strictly decreasing value-per-Aether
+    chain (`2.42e-4` → `2.0e-4` → `1.64e-4`), so both are bought during normal
+    play instead of idling. Their upgrades and Conduits come from the existing
+    tables, so they take part in production, the Fabrication Relay, the Conduit
+    Relay and saves without a parallel code path.
+
+89. **Continuum Relay.** Inserted at the head of the deep reset block, above
+    Infinitude. Automation checks Continuum first; a missing deepest relay still
+    blocks every shallower automatic reset, and the 60-second run-age floor
+    applies at the new depth.
+
+90. **Steward Relay (shop automation).** Ten shops with six stagnating tracks each
+    had no automation at all, which turned the deep game into clicking. The
+    Steward buys at most one level per pass in each currency-only shop (Harmony,
+    Attunements, Vows) and at most one Aether-priced level per pass across Laws,
+    Edicts, Accords, Decrees, Doctrines, Tenets and Canons, choosing the cheapest
+    option whose *every* currency is affordable. Two reserves make it safe:
+    a single Aether-priced level may never consume more than `STEWARD_AETHER_SHARE`
+    (5 %) of the run's balance, and no purchase may leave a banked balance below
+    the price of the next unowned relay in that currency. Without the second
+    reserve, buying the Steward could have made the earlier relays unreachable —
+    the same class of trap as AUDIT finding 23. The Steward spends the same
+    stagnating budgets a player would spend by hand and never invents a purchase.
+
+## Post-implementation audit
+
+- **Number safety:** every new formula uses `Decimal`; the new prices past
+  `1e308` are decimal strings, never `Infinity`; lifetime totals use the same
+  banked/lifetime `max()` guard as the other spendable currencies. Googology
+  rendering (`1e480` Canon prices, `1e90` requirement jumps, thirteenth-power
+  multipliers) is covered by the UI test at three points in the game.
+- **Save integrity:** `continuums`, `continuumTotal`, `continuum` and `canons`
+  are serialized, bounded, and repaired on load; `canons` is rebuilt to the
+  configured length whatever the payload contains. `migrateV12` derives both new
+  relay slots from the historical eighteen-slot layout (Continuum before
+  Infinitude, Steward after Convergence) so no existing flag changes meaning;
+  a dedicated test plays a real v12 payload through it, and a loop test migrates
+  every historical version to the current schema.
+- **Exploits and dead code:** threshold-only rewards prevent overshoot feedback;
+  lifetime-versus-banked gating prevents spending from weakening production;
+  both Canon balances are checked before either is charged; the Steward's two
+  reserves are enforced inside the engine, not the UI. No new state key or shop
+  track lacks a threshold, multiplier, purchase, automation, UI or simulation
+  role.
+- **Performance and races:** `powLevel` and the panel-diff cut the hot path by
+  ~4×; the render loop still defers while a press is in flight; offline replay
+  remains chunked at 30 s with the same automation pass; bulk searches stay
+  bounded. An offline catch-up with the Steward and Continuum relays installed
+  is covered by a test that asserts finite, non-negative state and safe counters.
+- **UI:** the scrollable Permanent bar gains a Continuum Canons section, Resets
+  gains a Continuum block, Automation gains a Continuum relay group (and the
+  Steward inside the Echo group, at its cost), Records gains the new counters and
+  Canon levels, and the header progressively discloses Continuums. No internal
+  iteration number or expansion codename is rendered anywhere.
+
+## Verification
+
+- `npm test` — **291 tests, 0 failures** (28 new). The new suite covers the
+  threshold and multiplier invariants, lifetime gating, overshoot immunity,
+  complete wipes and permanence, failed-reset atomicity, every Canon route,
+  dual-currency atomicity, finite-budget stagnation, relay ordering and run-age
+  gating, the Steward's reserves and per-pass caps, offline replay, v12
+  migration, tamper repair, overflowing prices, generator integration, the
+  formatter promotion, UI rendering, and the panel-diff guard.
+- `npm run simulate` — a full 24-hour run completed with no `NaN`, `Infinity`,
+  `undefined`, division-by-zero, or runtime-error markers. All 20 generator
+  tiers are used (the Continuum pair at 1 h 29 m and 1 h 30 m), early pacing is
+  unchanged within seconds, the first Convergence stays at 1 h 38 m, and the
+  later shifts are two minutes or less (first Unbinding 4 h 14 m → 4 h 15 m,
+  Realization 7 h 52 m → 7 h 53 m, Confluence/Apotheosis 17 h 32 m → 17 h 32 m).
+  The stagnation probes stay bounded: 56 Upgrade levels from 1e14, 217 Conduit
+  levels from 1e30, 143/2 996/181/179/135/105/77/58 shop levels from the paired
+  1e1000 budgets for Laws, Vows, Edicts, Accords, Decrees, Doctrines, Tenets and
+  Canons.

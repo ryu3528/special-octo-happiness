@@ -19,16 +19,20 @@
  *    2x -> stagnate.
  *  - Infinitude Tenets cost 1e48x Aether / 1e30x Infinitudes and give at most
  *    2x -> stagnate.
+ *  - Continuum Canons cost 1e54x Aether / 1e36x Continuums and give at most 2x
+ *    -> stagnate.
  *  - Relays are one-off purchases: they change *when* automation acts, never
- *    how much a mechanic produces.
+ *    how much a mechanic produces. The Steward Relay only performs purchases
+ *    the player could make by hand, under a documented Aether reserve and a
+ *    relay-price reserve, so automation can never strand a shop or a relay.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
- *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x), and gains derive from the
- *    threshold rather than overshoot. Every reset layer except Convergence has
- *    gain exponent * multiplier exponent = 1; Convergence uses 2.5 to traverse
- *    its long ladder, bounded by its threshold jumps and the Relay's minimum
- *    run age.
+ *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x / 1e90x), and gains derive
+ *    from the threshold rather than overshoot. Every reset layer except
+ *    Convergence has gain exponent * multiplier exponent = 1; Convergence uses
+ *    2.5 to traverse its long ladder, bounded by its threshold jumps and the
+ *    Relay's minimum run age.
  *  - Deep reset shops spend both Aether and their banked currency. The deepest
- *    Doctrines remain infinite without becoming a runaway production loop.
+ *    Canons remain infinite without becoming a runaway production loop.
  */
 
 export const GEN_COST_MULT = 1.15;
@@ -85,6 +89,14 @@ export const GENERATORS = [
   // roughly a dozen Monolith purchases.
   { id: "ouroboros", name: "Ouroboros Reactor",  baseCost: 8e39,   aether: 2.3e36, flux: 5e31,   desc: "An engine that consumes its own exhaust and grows hotter; every cycle pays the last one's aether forward." },
   { id: "boundless", name: "Boundless Spire",    baseCost: 1.2e42, aether: 2.9e38, flux: 6.7e36, desc: "A spire with no top and no bottom; it counts the rung it stands on and pays out every rung below." },
+  // ---- Continuum tier -------------------------------------------------------
+  // Same pattern as every pair before it: value per aether keeps falling
+  // (2.42e-4 -> 2.0e-4 -> 1.64e-4), so the new tiers are bought during the deep
+  // Infinitude/Continuum climb instead of dominating or being ignored. The
+  // Boundless Spire's marginal unit value drops 1.15x per unit owned, so the
+  // Continuum Anchor overtakes it after roughly a dozen Spire purchases.
+  { id: "anchor", name: "Continuum Anchor",  baseCost: 1.9e44,  aether: 3.8e40,  flux: 7e38,  desc: "Anchors a run to the continuum itself; the anchor pays out aether every time a moment passes it." },
+  { id: "nexus",  name: "Aetherbound Nexus", baseCost: 2.8e46,  aether: 4.6e42,  flux: 9e40,  desc: "Every generator the game has ever had, folded into one point that keeps producing all of them." },
 ];
 
 export const GEN_COUNT = GENERATORS.length;
@@ -231,10 +243,13 @@ export const RELAYS = [
   { id: "singularity", name: "Singularity Relay", currency: "echoes",  cost: 50,    desc: "Collapses automatically when the requirement is met." },
   { id: "transcend", name: "Transcendence Relay", currency: "echoes",  cost: 2000,  desc: "Transcends automatically when the requirement is met." },
   { id: "converge", name: "Convergence Relay",  currency: "echoes",    cost: 1e6,   desc: "Converges automatically when the requirement is met." },
+  { id: "steward",  name: "Steward Relay",      currency: "echoes",    cost: 2e6,   desc: "Buys the cheapest affordable level in every permanent shop — Harmony, Attunements, Vows, Laws, Edicts, Accords, Decrees, Doctrines, Tenets and Canons. Aether-priced levels are only bought while at least 95% of the run's aether stays available for generators and conduits." },
   { id: "unbind",   name: "Unbinding Relay",    currency: "essence",   cost: 1,     desc: "Unbinds automatically when the Axiom requirement is met." },
   // Deep relays stay in deepest-first order. Realization remains the final
-  // legacy slot; the v10 -> v11 migration inserted Eternity before this block
-  // and the v11 -> v12 migration inserts Infinitude at its head.
+  // legacy slot; the v10 -> v11 migration inserted Eternity before this block,
+  // the v11 -> v12 migration inserted Infinitude at its head, and the
+  // v12 -> v13 migration inserts Continuum at the new head.
+  { id: "continuum", name: "Continuum Relay",   currency: "continuums", cost: 1,    desc: "Reaches Continuum automatically when the Infinitude requirement is met, restarting every lower ladder." },
   { id: "infinitude", name: "Infinitude Relay", currency: "infinitudes", cost: 1,   desc: "Reaches Infinitude automatically when the Eternity requirement is met, restarting every lower ladder." },
   { id: "eternity", name: "Eternity Relay",     currency: "eternities", cost: 1,   desc: "Reaches Eternity automatically when the Zenith requirement is met, restarting every lower ladder." },
   { id: "zenith",   name: "Zenith Relay",       currency: "zeniths",   cost: 1,     desc: "Reaches Zenith automatically when the Luminary requirement is met, restarting every lower ladder." },
@@ -257,6 +272,16 @@ export const CONDUIT_RELAY_LEVELS = 3;
 
 /** Seconds a run must live before a relay will reset it again. */
 export const RELAY_MIN_RUN_SECONDS = 60;
+
+/**
+ * Share of the current aether balance the Steward Relay may spend on a single
+ * permanent shop level. The deep shops cost aether as well as their banked
+ * currency; without a reserve an automated Steward would drain the run and
+ * starve the generator/conduit relays that share the balance. At 5% the Steward
+ * still levels the shops continuously (their prices grow 1e30x+ per level, so a
+ * level is a rare, deliberate purchase), and it can never block a run.
+ */
+export const STEWARD_AETHER_SHARE = 0.05;
 
 // ---- Convergence (fourth reset layer) --------------------------------------
 // Requires a lifetime Echo total, wipes Aether/Flux/Stardust/Cores/Echoes and
@@ -514,8 +539,46 @@ export const INFINITUDE_TENETS = [
 export const TENET_AETHER_COST_MULT = 1e48;
 export const TENET_INFINITUDE_COST_MULT = 1e30;
 
+// ---- Continuum (twelfth reset layer) ---------------------------------------
+// Continuum sits above Infinitude. It requires the lifetime Infinitude record,
+// grants a permanent Continuum balance, and restarts every lower ladder
+// including the Infinitude cycle. The requirement jump is sharper than
+// Infinitude's own (1e90 vs 1e72), and threshold-derived gains with the matching
+// 1/13 x 13 invariant keep the layer an infinite long-term objective instead of
+// a reset printer. The base gate sits above the prestige-modified gain of the
+// very first Infinitude, so the first Continuum needs a second Infinitude rather
+// than chaining two deepest-layer resets back to back. Continuums power Aether
+// directly through the lifetime multiplier (thirteenth power) and are also spent
+// in the Canon shop below; lifetime Continuums keep that multiplier active after
+// banked Continuums are spent.
+export const CONTINUUM_REQ_INFINITUDE_BASE = 1e24;
+export const CONTINUUM_REQ_MULT = 1e90;
+export const CONTINUUM_GAIN_EXP = 1 / 13;
+export const CONTINUUM_MULT_EXP = 13;
+
+// ---- Continuum Canons (infinite Aether + Continuum shop) -------------------
+// Every Canon consumes Aether as well as banked Continuums. Lifetime Continuums
+// keep powering the passive multiplier, so spending banked Continuums can never
+// weaken the player. The final track feeds the Continuum cycle itself, so the
+// deepest shop still returns to the primary currency even when its direct effect
+// is not Aether production. Both price curves (1e54 Aether and 1e36 Continuums
+// per level) eventually dominate their at-most-2x effects, preserving a soft
+// stagnation point at googology scale.
+export const CONTINUUM_CANONS = [
+  // String prices are intentional: numeric 1e308+ literals overflow to Infinity
+  // before Decimal can represent them.
+  { id: "aether",    name: "Canon of Origin",     baseAether: "1e480", baseContinuums: 1,  power: 2,   desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Canon of Current",    baseAether: "1e490", baseContinuums: 2,  power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Canon of Harmony",    baseAether: "1e500", baseContinuums: 4,  power: 1.7, desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Canon of Return",     baseAether: "1e510", baseContinuums: 8,  power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "prestige",  name: "Canon of Recurrence", baseAether: "1e520", baseContinuums: 16, power: 1.5, desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "continuum", name: "Canon of Continuance", baseAether: "1e540", baseContinuums: 32, power: 1.6, desc: "Continuum gain x1.6 per level; lifetime Continuums multiply Aether to the thirteenth power." },
+];
+export const CANON_AETHER_COST_MULT = 1e54;
+export const CANON_CONTINUUM_COST_MULT = 1e36;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 export const AUTOSAVE_SECONDS = 10;

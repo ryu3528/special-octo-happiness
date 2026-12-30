@@ -9,7 +9,7 @@ const fresh = () => E.createState(1000);
 const EPS = 1e-9;
 
 test("Eternity keeps the sharp threshold and multiplier invariant", () => {
-  assert.equal(C.SAVE_VERSION, 12);
+  assert.ok(C.SAVE_VERSION >= 12);
   assert.ok(C.ETERNITY_REQ_MULT >= 1e30);
   assert.ok(C.ETERNITY_REQ_MULT > C.ZENITH_REQ_MULT, "the deeper layer must scale more sharply than Zenith");
   assert.ok(Math.abs(C.ETERNITY_GAIN_EXP * C.ETERNITY_MULT_EXP - 1) < EPS);
@@ -287,6 +287,17 @@ test("a missing Eternity Relay blocks every shallower automatic reset", () => {
   assert.equal(s.eternity, 0);
 });
 
+/**
+ * The relay layout a v10 save actually shipped with. Written out explicitly
+ * instead of derived from `C.RELAYS`, because later expansions append relays and
+ * a historical migration must be tested against the historical layout.
+ */
+const V10_ORDER = [
+  "prime", "gen", "resonator", "upgrade", "amplifier", "conduit", "condense",
+  "ascend", "singularity", "transcend", "converge", "unbind",
+  "zenith", "apotheosis", "confluence", "realize",
+];
+
 test("v10 saves insert Eternity without shifting legacy relay ownership", () => {
   const v10 = {
     v: 10,
@@ -332,7 +343,7 @@ test("v10 saves insert Eternity without shifting legacy relay ownership", () => 
     edicts: new Array(6).fill(0),
     accords: new Array(6).fill(0),
     decrees: new Array(6).fill(0),
-    relays: C.RELAYS.filter((r) => r.id !== "eternity").map(() => 0),
+    relays: V10_ORDER.map(() => 0),
     condenses: 0,
     surgeEnd: 0,
     surgeReadyAt: 0,
@@ -343,9 +354,8 @@ test("v10 saves insert Eternity without shifting legacy relay ownership", () => 
     playSeconds: 0,
   };
   // Mark the legacy zenith slot so we can prove ownership does not move.
-  const legacyOrder = C.RELAYS.filter((r) => r.id !== "eternity");
-  const zenithIdx = legacyOrder.findIndex((r) => r.id === "zenith");
-  const apotheosisIdx = legacyOrder.findIndex((r) => r.id === "apotheosis");
+  const zenithIdx = V10_ORDER.indexOf("zenith");
+  const apotheosisIdx = V10_ORDER.indexOf("apotheosis");
   v10.relays[zenithIdx] = 1;
   v10.relays[apotheosisIdx] = 0;
 
@@ -389,7 +399,7 @@ test("Eternity fields round-trip and tampering is sanitized", () => {
 });
 
 test("the transfinite generator tiers extend the ladder with strictly worse value", () => {
-  assert.equal(C.GEN_COUNT, 18);
+  assert.ok(C.GEN_COUNT >= 18);
   assert.equal(C.GENERATORS[14].id, "aleph");
   assert.equal(C.GENERATORS[15].id, "absolute");
   for (let i = 1; i < C.GEN_COUNT; i++) {

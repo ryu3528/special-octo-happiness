@@ -9,7 +9,7 @@ const fresh = () => E.createState(1000);
 const EPS = 1e-9;
 
 test("Infinitude keeps the sharp threshold and multiplier invariant", () => {
-  assert.equal(C.SAVE_VERSION, 12);
+  assert.ok(C.SAVE_VERSION >= 12);
   assert.ok(C.INFINITUDE_REQ_MULT >= 1e30);
   assert.ok(C.INFINITUDE_REQ_MULT > C.ETERNITY_REQ_MULT);
   assert.ok(Math.abs(C.INFINITUDE_GAIN_EXP * C.INFINITUDE_MULT_EXP - 1) < EPS);
@@ -333,6 +333,13 @@ test("Infinitude automation preserves the run-age floor after deep resets", () =
   assert.equal(s.infinitude, 0);
 });
 
+/** The relay layout a v11 save actually shipped with (seventeen slots). */
+const V11_ORDER = [
+  "prime", "gen", "resonator", "upgrade", "amplifier", "conduit", "condense",
+  "ascend", "singularity", "transcend", "converge", "unbind",
+  "eternity", "zenith", "apotheosis", "confluence", "realize",
+];
+
 test("v11 saves insert Infinitude without shifting legacy relay ownership", () => {
   const old = JSON.parse(serialize(fresh()));
   old.v = 11;
@@ -343,10 +350,9 @@ test("v11 saves insert Infinitude without shifting legacy relay ownership", () =
   old.eternities = "7";
   old.eternityTotal = "9";
   old.doctrines[0] = 2;
-  const legacyOrder = C.RELAYS.filter((r) => r.id !== "infinitude");
-  old.relays = legacyOrder.map(() => 0);
+  old.relays = V11_ORDER.map(() => 0);
   for (const id of ["prime", "eternity", "zenith", "realize"]) {
-    old.relays[legacyOrder.findIndex((r) => r.id === id)] = 1;
+    old.relays[V11_ORDER.indexOf(id)] = 1;
   }
 
   const back = deserialize(JSON.stringify(old));
@@ -393,7 +399,7 @@ test("Infinitude fields round-trip and tampering is sanitized", () => {
 });
 
 test("the deepest generator tiers extend the ladder with strictly worse value", () => {
-  assert.equal(C.GEN_COUNT, 18);
+  assert.ok(C.GEN_COUNT >= 18);
   assert.equal(C.GENERATORS[16].id, "ouroboros");
   assert.equal(C.GENERATORS[17].id, "boundless");
   for (let i = 1; i < C.GEN_COUNT; i++) {
