@@ -389,7 +389,7 @@ test("Eternity fields round-trip and tampering is sanitized", () => {
 });
 
 test("the transfinite generator tiers extend the ladder with strictly worse value", () => {
-  assert.equal(C.GEN_COUNT, 20);
+  assert.equal(C.GEN_COUNT, 22);
   assert.equal(C.GENERATORS[14].id, "aleph");
   assert.equal(C.GENERATORS[15].id, "absolute");
   for (let i = 1; i < C.GEN_COUNT; i++) {

@@ -576,6 +576,48 @@ export function buySeal(state, i) {
   return { ok: true, cost };
 }
 
+// ---- Ultima Mandates (Aether + Ultima shop) --------------------------------
+
+function assertMandate(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.ULTIMA_MANDATES.length) {
+    throw new RangeError(`ultima mandate index ${i}`);
+  }
+}
+
+/** Aether and banked-Ultima price of the next Mandate level. */
+export function mandateCost(state, i) {
+  assertMandate(i);
+  const mandate = C.ULTIMA_MANDATES[i];
+  const level = state.mandates[i];
+  return {
+    aether: D(mandate.baseAether).mul(D(C.MANDATE_AETHER_COST_MULT).pow(level)),
+    ultimates: D(mandate.baseUltimates).mul(D(C.MANDATE_ULTIMA_COST_MULT).pow(level)),
+  };
+}
+
+/** Permanent Mandate multipliers, keyed by Mandate id. */
+export function mandateMods(state) {
+  const out = {};
+  for (let i = 0; i < C.ULTIMA_MANDATES.length; i++) {
+    const mandate = C.ULTIMA_MANDATES[i];
+    out[mandate.id] = D(mandate.power).pow(state.mandates[i]);
+  }
+  return out;
+}
+
+/** Mandates are atomic dual-currency purchases, like every deep shop. */
+export function buyMandate(state, i) {
+  assertMandate(i);
+  const cost = mandateCost(state, i);
+  if (state.aether.lt(cost.aether) || state.ultimates.lt(cost.ultimates)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "ultimates", cost.ultimates);
+  state.mandates[i] += 1;
+  return { ok: true, cost };
+}
+
 // ---- Relays (permanent automation) ---------------------------------------
 
 const RELAY_INDEX = Object.fromEntries(C.RELAYS.map((r, i) => [r.id, i]));
@@ -623,6 +665,7 @@ export function globalMult(state, now = Date.now()) {
   const infinitudeTotal = Decimal.max(state.infinitudes, state.infinitudeTotal);
   const paragonTotal = Decimal.max(state.paragons, state.paragonTotal);
   const apexTotal = Decimal.max(state.apexes, state.apexTotal);
+  const ultimaTotal = Decimal.max(state.ultimates, state.ultimaTotal);
   const axiomMult = D(1).add(axiomTotal).pow(C.CONVERGE_MULT_EXP);
   const essenceMult = D(1).add(essenceTotal).pow(C.UNBIND_MULT_EXP);
   const novaMult = D(1).add(novaTotal).pow(C.REALIZE_MULT_EXP);
@@ -633,6 +676,7 @@ export function globalMult(state, now = Date.now()) {
   const infinitudeMult = D(1).add(infinitudeTotal).pow(C.INFINITUDE_MULT_EXP);
   const paragonMult = D(1).add(paragonTotal).pow(C.PARAGON_MULT_EXP);
   const apexMult = D(1).add(apexTotal).pow(C.APEX_MULT_EXP);
+  const ultimaMult = D(1).add(ultimaTotal).pow(C.ULTIMA_MULT_EXP);
   const ampMult = D(C.AMP_POWER).pow(state.amp);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
@@ -646,6 +690,7 @@ export function globalMult(state, now = Date.now()) {
   const tenets = tenetMods(state);
   const sigils = sigilMods(state);
   const seals = sealMods(state);
+  const mandates = mandateMods(state);
   return stardustMult
     .mul(coresMult)
     .mul(echoMult)
@@ -659,6 +704,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(infinitudeMult)
     .mul(paragonMult)
     .mul(apexMult)
+    .mul(ultimaMult)
     .mul(ampMult)
     .mul(surge)
     .mul(res.aether)
@@ -671,7 +717,8 @@ export function globalMult(state, now = Date.now()) {
     .mul(doctrines.aether)
     .mul(tenets.aether)
     .mul(sigils.aether)
-    .mul(seals.aether);
+    .mul(seals.aether)
+    .mul(mandates.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
@@ -710,7 +757,8 @@ export function fluxPS(state) {
     .mul(doctrineMods(state).flux)
     .mul(tenetMods(state).flux)
     .mul(sigilMods(state).flux)
-    .mul(sealMods(state).flux);
+    .mul(sealMods(state).flux)
+    .mul(mandateMods(state).flux);
 }
 export function clickGain(state, now = Date.now()) {
   const ps = aetherPS(state, now);
@@ -756,7 +804,8 @@ export function condenseGain(state, now = Date.now()) {
     .mul(doctrineMods(state).condense)
     .mul(tenetMods(state).condense)
     .mul(sigilMods(state).condense)
-    .mul(sealMods(state).condense);
+    .mul(sealMods(state).condense)
+    .mul(mandateMods(state).condense);
 }
 
 // ---- resonance ------------------------------------------------------------
@@ -816,7 +865,8 @@ export function resonancePS(state) {
     .mul(doctrineMods(state).resonance)
     .mul(tenetMods(state).resonance)
     .mul(sigilMods(state).resonance)
-    .mul(sealMods(state).resonance);
+    .mul(sealMods(state).resonance)
+    .mul(mandateMods(state).resonance);
 }
 
 export function resUpgCost(state, i) {
@@ -856,6 +906,7 @@ export function ascensionGain(state) {
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
     .floor();
 }
 
@@ -881,6 +932,7 @@ export function singularityGain(state) {
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
     .floor();
 }
 
@@ -918,6 +970,7 @@ export function transcendenceGain(state) {
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
     .floor();
 }
 
@@ -953,6 +1006,7 @@ export function convergenceGain(state) {
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
     .floor();
 }
 
@@ -978,6 +1032,7 @@ export function unbindingGain(state) {
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
     .floor();
 }
 
@@ -1008,6 +1063,7 @@ export function realizationGain(state) {
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
     .mul(vowMods(state).nova)
     .floor();
 }
@@ -1039,6 +1095,7 @@ export function confluenceGain(state) {
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
     .mul(accordMods(state).aeon)
     .floor();
 }
@@ -1071,6 +1128,7 @@ export function apotheosisGain(state) {
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
     .mul(decreeMods(state).luminary)
     .floor();
 }
@@ -1100,11 +1158,11 @@ export function zenithGain(state) {
     .mul(accordMods(state).prestige)
     .mul(decreeMods(state).prestige)
     .mul(doctrineMods(state).prestige)
-    .mul(decreeMods(state).luminary)
     .mul(doctrineMods(state).zenith)
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
     .floor();
 }
 
@@ -1137,6 +1195,7 @@ export function eternityGain(state) {
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
     .mul(tenetMods(state).eternity)
     .floor();
 }
@@ -1170,6 +1229,7 @@ export function infinitudeGain(state) {
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
     .mul(sigilMods(state).infinitude)
     .floor();
 }
@@ -1216,6 +1276,8 @@ export function createState(now = Date.now()) {
     paragonTotal: D(0),
     apexes: D(0),
     apexTotal: D(0),
+    ultimates: D(0),
+    ultimaTotal: D(0),
     asc: 0,
     sing: 0,
     trans: 0,
@@ -1229,6 +1291,7 @@ export function createState(now = Date.now()) {
     infinitude: 0,
     paragon: 0,
     apex: 0,
+    ultima: 0,
     resGens: new Array(C.RES_COUNT).fill(0),
     resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     conduits: new Array(C.GEN_COUNT).fill(0),
@@ -1242,6 +1305,7 @@ export function createState(now = Date.now()) {
     tenets: new Array(C.INFINITUDE_TENETS.length).fill(0),
     sigils: new Array(C.PARAGON_SIGILS.length).fill(0),
     seals: new Array(C.APEX_SEALS.length).fill(0),
+    mandates: new Array(C.ULTIMA_MANDATES.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     condenses: 0,
     surgeEnd: 0,
@@ -1601,6 +1665,7 @@ export function paragonGain(state) {
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
     .mul(sealMods(state).paragon)
     .floor();
 }
@@ -1666,8 +1731,9 @@ export function apexReq(state) {
 /**
  * Apexes are threshold-derived, like every deep layer: overshoot never feeds
  * back into the reward, and the 1/14 exponent matches the fourteenth-power
- * lifetime multiplier. The Seal of Supremacy track feeds this reward (and
- * the Paragon reward beneath it) directly.
+ * lifetime multiplier. The Mandate of the Apex track feeds this reward
+ * directly; the Seal of Supremacy track only feeds the Paragon reward beneath
+ * it, through the Paragon requirement this reset is gated on.
  */
 export function apexGain(state) {
   const ratio = apexReq(state).div(C.APEX_REQ_PARAGON_BASE);
@@ -1681,7 +1747,8 @@ export function apexGain(state) {
     .mul(tenetMods(state).prestige)
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
-    .mul(sealMods(state).paragon)
+    .mul(mandateMods(state).prestige)
+    .mul(mandateMods(state).apex)
     .floor();
 }
 
@@ -1737,6 +1804,92 @@ export function apex(state) {
   state.eternity = 0;
   state.infinitude = 0;
   state.paragon = 0;
+  return { ok: true, gain };
+}
+
+// ---- ultima (fourteenth reset layer) ----------------------------------------
+
+export function ultimaReq(state) {
+  return D(C.ULTIMA_REQ_APEX_BASE).mul(D(C.ULTIMA_REQ_MULT).pow(state.ultima));
+}
+
+/**
+ * Ultimates are threshold-derived, like every deep layer: overshoot never feeds
+ * back into the reward, and the 1/15 exponent matches the fifteenth-power
+ * lifetime multiplier. The Mandate of the Apex track feeds this reward (and
+ * the Apex reward beneath it) directly.
+ */
+export function ultimaGain(state) {
+  const ratio = ultimaReq(state).div(C.ULTIMA_REQ_APEX_BASE);
+  return ratio
+    .pow(C.ULTIMA_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
+    .mul(tenetMods(state).prestige)
+    .mul(sigilMods(state).prestige)
+    .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
+    .floor();
+}
+
+/** Requirement is the lifetime Apex record of the current cycle. */
+export function canUltima(state) {
+  return state.apexTotal.gte(ultimaReq(state));
+}
+
+export function ultima(state) {
+  if (!canUltima(state)) return { ok: false, reason: "requirement" };
+  const gain = ultimaGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.ultimates = state.ultimates.add(gain);
+  state.ultimaTotal = state.ultimaTotal.add(gain);
+  addCounter(state, "ultima");
+
+  // Ultima restarts the complete Apex-and-below cycle. The Ultima balance, its
+  // lifetime total, Mandates, and every older permanent investment survive;
+  // banked Ultimates can buy the Mandate shop and the Ultima Relay immediately
+  // after the reset.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.echoes = D(0);
+  state.echoTotal = D(0);
+  state.axioms = D(0);
+  state.axiomTotal = D(0);
+  state.essence = D(0);
+  state.essenceTotal = D(0);
+  state.novae = D(0);
+  state.novaTotal = D(0);
+  state.aeons = D(0);
+  state.aeonTotal = D(0);
+  state.luminaries = D(0);
+  state.luminaryTotal = D(0);
+  state.zeniths = D(0);
+  state.zenithTotal = D(0);
+  state.eternities = D(0);
+  state.eternityTotal = D(0);
+  state.infinitudes = D(0);
+  state.infinitudeTotal = D(0);
+  state.paragons = D(0);
+  state.paragonTotal = D(0);
+  state.apexes = D(0);
+  state.apexTotal = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  state.trans = 0;
+  state.conv = 0;
+  state.unbind = 0;
+  state.realize = 0;
+  state.confluence = 0;
+  state.apotheosis = 0;
+  state.zenith = 0;
+  state.eternity = 0;
+  state.infinitude = 0;
+  state.paragon = 0;
+  state.apex = 0;
   return { ok: true, gain };
 }
 
@@ -1929,7 +2082,9 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canApex(state)
+  const pending = canUltima(state)
+    ? "ultima"
+    : canApex(state)
     ? "apex"
     : canParagon(state)
     ? "paragon"
@@ -1961,7 +2116,8 @@ export function runAutomation(state, now = Date.now()) {
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
   if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
-    if (pending === "apex") apex(state);
+    if (pending === "ultima") ultima(state);
+    else if (pending === "apex") apex(state);
     else if (pending === "paragon") paragon(state);
     else if (pending === "infinitude") infinitude(state);
     else if (pending === "eternity") eternity(state);

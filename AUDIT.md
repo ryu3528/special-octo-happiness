@@ -1263,3 +1263,119 @@ The save format moves to v14 with a `migrateV13` path. The baseline was
   levels of every Aeon Edict and Luminary Accord. Zenith through Apex sit
   beyond the 24-hour window by design, and a paired `1e1000` Aether/Apex
   budget buys 38 Seal levels, which is bounded.
+
+# Expansion 15 — Code Audit
+
+This iteration added **Ultima**, the fourteenth reset layer, the permanent Ultima
+currency, the six-track Ultima Mandate shop, the Ultima Relay at the deepest end
+of the relay order, and the Busy Beaver Engine / Goodstein Reactor generator
+tiers. The save format moves to v15 with a `migrateV14` path. The baseline was
+308/308 passing tests.
+
+## Pre-implementation findings and fixes
+
+104. **Wrong-layer feeder double-dips.** Every deep shop's final track boosts the
+     gain of the layer *beneath* it (its own requirement currency), but two
+     tracks also inflated the reward one layer up. The Decree of Radiance
+     (Luminary gain) was multiplied into `zenithGain` as well as
+     `apotheosisGain`, and the Seal of Supremacy (Paragon gain) was multiplied
+     into `apexGain` as well as `paragonGain` — probed directly: five levels of
+     either track raised the wrong layer's reward. Both tracks now feed only
+     the reward they name; `zenithGain` keeps the Doctrine of Radiance track
+     (Zenith gain) and `apexGain` gains the new Mandate of the Apex track
+     (Apex gain), which is its correct feeder. Regression tests pin both
+     exclusions in each direction.
+105. **Stale "deepest" copy.** The Apex expansion-strip chip and the Apex reset
+     panel still called Apex the deepest reset. The chip now reads "the reset
+     beyond Paragon" and the Ultima panel owns "deepest" copy.
+106. **Simulator and suite pins.** The simulator's hardcoded generator notes
+     stopped at index 19, three older suites pinned `GEN_COUNT === 20`, and the
+     Expansion 14 migration test built its v13/v12 relay layouts by filtering
+     only the newest relay. All are extended to the new layout (22 tiers,
+     Ultima slot excluded from the historical layouts).
+
+## New number-growth content
+
+107. **Ultima layer.** Requirement is `1e24` lifetime Apexes in the current
+     cycle, multiplied by `1e144` per level (continuing the deep layers' +24
+     exponent step: 48 / 60 / 72 / 96 / 120 / 144). Gain is
+     `(req/1e24)^(1/15)`, and lifetime Ultimates multiply Aether by the
+     fifteenth power, preserving `(1/15) × 15 = 1`. The reset wipes every lower
+     currency and counter, including the Apex cycle. Ultimates, lifetime
+     Ultimates, Mandates, and older permanent investments survive. Overshoot
+     cannot increase the reward, and a failed reset does not mutate state. The
+     `1e24` base gate sits above the bare first Apex gain of 1, so the first
+     Ultima needs a second Apex rather than chaining two deepest-layer resets
+     back to back.
+108. **Ultima Mandates.** Six tracks: Abundance (×2 Aether), Current (×1.8 flux),
+     Harmony (×1.7 resonance), Return (×1.7 condensed Aether), Recurrence
+     (×1.5 every reset reward), and Apex (×1.6 Apex gain). Each level costs
+     `1e66×` Aether and `1e48×` Ultimates — each continuing the previous deep
+     shops' +6 exponent step — against effects of at most ×2. Prices are
+     decimal strings above `1e720`. Purchases are atomic dual-currency charges,
+     and every track is wired into production or a reset reward (`fluxPS`,
+     `resonancePS`, `condenseGain`, all thirteen prestige gains, and `apexGain`
+     for the Apex feeder; the Recurrence track additionally lifts `ultimaGain`).
+109. **Ultima generator tiers.** Busy Beaver Engine (`4.1e48` base, `5.7e44`
+     Aether/unit) and Goodstein Reactor (`6.2e50`, `7.4e46`) continue the
+     strictly decreasing value-per-Aether chain (1.7e-4 → 1.4e-4 → 1.2e-4).
+     Their Conduits and upgrade state come from the existing tables, so they
+     join production, automation, and saves with no parallel code path. Flux
+     scales with Aether output rather than repeating an outsized flux jump.
+110. **Ultima Relay.** Inserted at the head of the deep relay tail, so it is
+     checked first by `runAutomation`. A missing Ultima Relay blocks every
+     shallower automatic reset under a ready Ultima, and the existing
+     60-second run-age floor applies.
+
+## Post-implementation audit
+
+- **Number safety:** probes across Ultima levels `0` to `1e6` (and
+  `MAX_SAFE_INTEGER` counters), Mandate levels `0` to `1e9`, and generator
+  stacks of `1e6` on all 22 tiers produced finite requirements, gains, costs,
+  and shop multipliers. Exact-funds Mandate purchases leave `0`, never a
+  negative balance. A `1e1e6` Ultimates balance round-trips through the save,
+  and `tick` with NaN / infinite / negative / huge `dt` never yields a
+  non-finite gain. A recursive scan found no non-finite numeric constants in
+  the config; every new deep price is a Decimal-safe string.
+- **Save integrity:** v14 migrations insert the Ultima slot at the historical
+  twenty-entry boundary and preserve every legacy relay flag; v13 payloads
+  chain through both insertions. The two new generator tiers pad to zero via
+  `safeArr`. A v15 save with the new relay slot is not remapped again.
+  Tampered Ultima fields are repaired to zero, and the lifetime/banked `max()`
+  guard keeps the passive multiplier intact after Mandate purchases.
+- **Exploits and dead code:** every new state key has a threshold, multiplier,
+  purchase, automation, UI, or simulation role. Threshold-derived gains keep
+  overshoot out of the reward; lifetime-versus-banked gating prevents spending
+  from weakening production; both Mandate balances are checked before either
+  is charged. An Apex reset does not wipe Ultimates or Mandates
+  (regression-tested), and the two wrong-layer feeder lines from finding 104
+  are removed rather than left to double-count.
+- **Performance:** the header updates per frame without a DOM rebuild.
+  Panels stay on the 400 ms cadence with pointer-down deferral. The new
+  panels add no per-frame work beyond computing one more shop's mods inside
+  the existing multiplier passes.
+- **UI:** the Permanent section gains "Ultima Mandates", Resets gains
+  "Ultima", Automation gains an "Ultima Relays" group, Records includes the
+  counters, the header discloses Ultimates progressively, and the expansion
+  strip gains an Ultima chip. No internal iteration codename or version
+  number is rendered, and a UI test enforces it.
+
+## Verification
+
+- `npm test` — **332 tests, 0 failures**. The new `test/expansion15.test.js`
+  covers the threshold and multiplier invariants, lifetime gating, overshoot
+  immunity, complete wipes and survivals (including Ultimates surviving an
+  Apex reset), failed-reset atomicity, deepest-first automation and the
+  run-age floor, Mandate atomicity and price-decimal safety, every Mandate
+  route back to Aether, the feeder-audit regressions from finding 104, the
+  finite-budget stagnation probe, the generator value chain and tier
+  integration, v14 (and chained v13) migration, tamper repair, and UI wiring.
+- `npm run simulate` (one simulated day) completed with exit code 0 and no
+  `NaN` / `Infinity` / `undefined` markers in the log. All twenty-two
+  generator tiers are used; the Busy Beaver Engine and Goodstein Reactor land
+  at 1 h 31 m and 1 h 32 m; the first Convergence stays at 1 h 38 m and the
+  first Unbinding at 4 h 15 m. The run reaches 824 Convergences with the
+  usual two-minute median gap, 90 levels of every Aether Law, and two levels
+  of every Aeon Edict and Luminary Accord. Zenith through Ultima sit beyond
+  the 24-hour window by design, and a paired `1e1000` Aether/Ultima budget
+  buys 26 Mandate levels, which is bounded.
