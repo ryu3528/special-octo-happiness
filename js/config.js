@@ -29,13 +29,15 @@
  *    -> stagnate.
  *  - Summit Crowns cost 1e78x Aether / 1e60x Summits and give at most 2x
  *    -> stagnate.
+ *  - Horizon Mirrors cost 1e84x Aether / 1e66x Horizons and give at most 2x
+ *    -> stagnate.
  *  - Generator count milestones give x1.25 per doubling from 25 units, a power
  *    law that the x1.15 exponential unit price still outruns at every scale.
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
  *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x / 1e96x / 1e120x / 1e144x /
- *    1e168x / 1e192x), and gains derive from the
+ *    1e168x / 1e192x / 1e216x), and gains derive from the
  *    threshold rather than overshoot. Every reset layer except Convergence has
  *    gain exponent * multiplier exponent = 1; Convergence uses 2.5 to traverse
  *    its long ladder, bounded by its threshold jumps and the Relay's minimum
@@ -151,6 +153,16 @@ export const GENERATORS = [
   // aether-to-flux ratio near the Goodstein Reactor's.
   { id: "hydra", name: "Hydra Reactor", baseCost: 9.4e52, aether: 9.2e48, flux: 2.1e47, desc: "Grows a new head for every head cut and pays out the whole writhing tangle; the battle only ends because the sequence is finite." },
   { id: "graham", name: "Graham Engine", baseCost: 1.4e55, aether: 1.15e51, flux: 2.6e49, desc: "Runs a tower of arrows so tall it has no name; every level of the tower pays what all the levels below it could not count." },
+  // ---- Horizon tier -------------------------------------------------------
+  // Same pattern as the Summit pair: each tier's value per aether sits just
+  // below the one before it (8.2e-5 -> 6.7e-5 -> 5.4e-5), so the new tiers are
+  // bought during the deepest Summit-cycle climb rather than ignored or
+  // dominating. The Graham Engine's marginal unit value drops 1.15x per unit
+  // owned, so the Tree Engine overtakes it after a few Engine purchases.
+  // Flux scales with aether output, keeping each tier's aether-to-flux ratio
+  // near the Graham Engine's.
+  { id: "tree", name: "TREE Function Engine", baseCost: 2e57, aether: 1.35e53, flux: 3e51, desc: "Counts the gap between layers of a finite-but-unreachable tree; every level of the tree pays the aether that the level below could not name." },
+  { id: "rayo", name: "Rayo Generator", baseCost: 3.2e59, aether: 1.7e55, flux: 3.6e53, desc: "Names the smallest number that a first-order formula can define in a googol symbols; the definition itself pays aether as it is spoken." },
 ];
 
 export const GEN_COUNT = GENERATORS.length;
@@ -225,6 +237,13 @@ export const RESONATORS = [
   { id: "tuning",   name: "Absolute Tuning Fork", baseCost: 2.4e11, res: 4.6e6 },
   { id: "omegafork", name: "Omega Tuning Fork", baseCost: 5.8e12, res: 9.3e7 },
   { id: "eternalchoir", name: "Eternal Choir", baseCost: 1.5e14, res: 2.0e9 },
+  // ---- deep resonance tiers (Horizon) ----------------------------------------
+  // Value per aether continues the descent (1.92e-5 -> 1.54e-5 -> 1.2e-5),
+  // so the new tiers are bought during normal deep runs instead of one
+  // dominating. The Eternal Choir's marginal unit value drops 1.15x per unit
+  // owned, so the Horizon tiers overtake it naturally.
+  { id: "horizonfork", name: "Horizon Tuning Fork", baseCost: 3.8e15, res: 4.2e10 },
+  { id: "rayochime", name: "Rayo Chime", baseCost: 1e17, res: 8.8e11 },
 ];
 export const RES_COUNT = RESONATORS.length;
 export const RES_COST_MULT = 1.15; // same stagnation profile as generators
@@ -314,8 +333,10 @@ export const RELAYS = [
   // migration inserted the Paragon Relay ahead of Infinitude, the
   // v13 -> v14 migration inserted the Apex Relay ahead of Paragon, the
   // v14 -> v15 migration inserted the Ultima Relay ahead of Apex, the
-  // v15 -> v16 migration inserted the Pinnacle Relay ahead of Ultima, and the
-  // v16 -> v17 migration inserts the Summit Relay ahead of Pinnacle.
+  // v15 -> v16 migration inserted the Pinnacle Relay ahead of Ultima, the
+  // v16 -> v17 migration inserted the Summit Relay ahead of Pinnacle, and the
+  // v17 -> v18 migration inserts the Horizon Relay ahead of Summit.
+  { id: "horizon", name: "Horizon Relay", currency: "horizons", cost: 1, desc: "Reaches Horizon automatically when the Summit requirement is met, restarting every lower ladder." },
   { id: "summit", name: "Summit Relay", currency: "summits", cost: 1, desc: "Reaches Summit automatically when the Pinnacle requirement is met, restarting every lower ladder." },
   { id: "pinnacle", name: "Pinnacle Relay", currency: "pinnacles", cost: 1, desc: "Reaches Pinnacle automatically when the Ultima requirement is met, restarting every lower ladder." },
   { id: "ultima", name: "Ultima Relay", currency: "ultimates", cost: 1, desc: "Reaches Ultima automatically when the Apex requirement is met, restarting every lower ladder." },
@@ -769,8 +790,43 @@ export const SUMMIT_CROWNS = [
 export const CROWN_AETHER_COST_MULT = 1e78;
 export const CROWN_SUMMIT_COST_MULT = 1e60;
 
+// ---- Horizon (seventeenth reset layer) ----------------------------------------
+// Horizon sits above Summit. It requires the lifetime Summit record of the
+// current cycle, grants a permanent Horizon balance, and restarts every lower
+// ladder including the Summit cycle. The jump (1e216 per level) continues the
+// deep layers' +24 exponent step (48 / 60 / 72 / 96 / 120 / 144 / 168 / 192 /
+// 216), and the threshold-derived gain keeps the 1/18 x 18 invariant that
+// every other layer obeys. The base gate (1e24 Summits, like the
+// Zenith/Eternity/Infinitude/Apex/Ultima/Pinnacle/Summit gates) sits above the
+// bare first Summit gain of 1, so the first Horizon needs a second Summit
+// rather than chaining two deepest-layer resets back to back. Horizons power
+// Aether through the lifetime multiplier (eighteenth power) and are spent in
+// the Mirror shop below.
+export const HORIZON_REQ_SUMMIT_BASE = 1e24;
+export const HORIZON_REQ_MULT = 1e216;
+export const HORIZON_GAIN_EXP = 1 / 18;
+export const HORIZON_MULT_EXP = 18;
+
+// ---- Horizon Mirrors (infinite Aether + Horizon shop) -------------------------
+// Every Mirror consumes Aether and banked Horizons. Lifetime Horizons keep the
+// passive multiplier active, so spending cannot weaken production. Each track
+// feeds Aether directly or through a production or reset path, and both price
+// curves (1e84 Aether and 1e66 Horizons per level, each continuing the +6
+// exponent step of the previous deep shops) outgrow the at-most-2x effects, so
+// the shop stagnates. String prices stay above Number.MAX_VALUE.
+export const HORIZON_MIRRORS = [
+  { id: "aether",   name: "Mirror of Origin",      baseAether: "1e940", baseHorizons: 1,  power: 2,   desc: "All aether production x2 per level." },
+  { id: "flux",     name: "Mirror of Current",     baseAether: "1e950", baseHorizons: 2,  power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Mirror of Harmony",    baseAether: "1e960", baseHorizons: 4,  power: 1.7, desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense", name: "Mirror of Return",      baseAether: "1e970", baseHorizons: 8,  power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "prestige", name: "Mirror of Recurrence",  baseAether: "1e980", baseHorizons: 16, power: 1.5, desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "summit",   name: "Mirror of the Summit",  baseAether: "1e990", baseHorizons: 32, power: 1.6, desc: "Summit gain x1.6 per level; Summits feed the Horizon requirement." },
+];
+export const MIRROR_AETHER_COST_MULT = 1e84;
+export const MIRROR_HORIZON_COST_MULT = 1e66;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 17;
+export const SAVE_VERSION = 18;
 export const AUTOSAVE_SECONDS = 10;

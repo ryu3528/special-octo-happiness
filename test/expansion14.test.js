@@ -330,7 +330,7 @@ test("Seal of Supremacy feeds the Paragon reward and Recurrence feeds every rese
 // ---- Apex generator tiers --------------------------------------------------
 
 test("the Apex generator tiers extend the value chain with strictly worse value", () => {
-  assert.equal(C.GEN_COUNT, 24);
+  assert.equal(C.GEN_COUNT, 26);
   assert.equal(C.GENERATORS[18].id, "diagonal");
   assert.equal(C.GENERATORS[19].id, "ackermann");
   assert.equal(C.CONDUITS.length, C.GEN_COUNT);
@@ -380,7 +380,7 @@ test("v13 saves migrate forward, insert the Apex slot and keep legacy relay flag
   old.paragonTotal = "9";
   old.paragon = 2;
   old.sigils[0] = 3;
-  const legacyOrder = C.RELAYS.filter((r) => !["apex", "ultima", "pinnacle", "summit"].includes(r.id));
+  const legacyOrder = C.RELAYS.filter((r) => !["apex", "ultima", "pinnacle", "summit", "horizon"].includes(r.id));
   assert.equal(legacyOrder.length, 19, "v13 payloads carry nineteen relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "paragon", "infinitude", "realize"]) {
@@ -430,7 +430,7 @@ test("older saves still migrate cleanly through the new version", () => {
   delete old.apexTotal;
   delete old.apex;
   delete old.seals;
-  const v12Order = C.RELAYS.filter((r) => !["paragon", "apex", "ultima", "pinnacle", "summit"].includes(r.id));
+  const v12Order = C.RELAYS.filter((r) => !["paragon", "apex", "ultima", "pinnacle", "summit", "horizon"].includes(r.id));
   old.relays = v12Order.map(() => 0);
   old.relays[v12Order.findIndex((r) => r.id === "infinitude")] = 1;
   const back = deserialize(JSON.stringify(old));

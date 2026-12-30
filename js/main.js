@@ -151,6 +151,11 @@ const ui = new UI(state, {
     if (r.ok) ui.toast(`Summit: +${fmt(r.gain)} Summits`);
     else ui.toast("Requirement not met");
   },
+  horizon: () => {
+    const r = E.horizon(state);
+    if (r.ok) ui.toast(`Horizon: +${fmt(r.gain)} Horizons`);
+    else ui.toast("Requirement not met");
+  },
   "buy-sigil": (d) => {
     const r = E.buySigil(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Paragons");
@@ -194,6 +199,10 @@ const ui = new UI(state, {
   "buy-crown": (d) => {
     const r = E.buyCrown(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Summits");
+  },
+  "buy-mirror": (d) => {
+    const r = E.buyMirror(state, Number(d.i));
+    if (!r.ok) ui.toast("Need both aether and Horizons");
   },
   surge: () => E.surge(state),
   "hard-reset": () => {
