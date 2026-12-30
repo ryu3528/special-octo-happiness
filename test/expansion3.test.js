@@ -20,7 +20,7 @@ test("conduit unit cost grows by the configured multiplier per level", () => {
 
 test("conduits multiply their own generator and nothing else", () => {
   const s = fresh();
-  s.gens = [100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  s.gens = [100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   const before = E.aetherPS(s, 1000);
   s.conduits[0] = 2;
   assert.equal(E.aetherPS(s, 1000).div(before).toString(), D(C.CONDUITS[0].power ** 2).toString());
@@ -109,7 +109,7 @@ test("conduits survive every reset layer", () => {
 
 test("conduitValue ranks productive generators above idle ones", () => {
   const s = fresh();
-  s.gens = [10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  s.gens = [10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   assert.ok(E.conduitValue(s, 0).gt(0));
   assert.equal(E.conduitValue(s, 1).toString(), "0");
 });
@@ -152,7 +152,7 @@ test("spending Echoes never weakens the permanent Echo multiplier", () => {
 
 test("each attunement feeds a real production path", () => {
   const s = fresh();
-  s.gens = [100, 100, 100, 100, 100, 100, 100, 100, 0, 0, 0, 0];
+  s.gens = [100, 100, 100, 100, 100, 100, 100, 100, 0, 0, 0, 0, 0, 0];
   s.resGens[0] = 10;
   const base = {
     aether: E.aetherPS(s, 0),
@@ -376,7 +376,7 @@ test("v3 saves round-trip every new field", () => {
   s.echoTotal = D(77);
   s.axioms = D(12);
   s.conv = 3;
-  s.conduits = [1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0];
+  s.conduits = [1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0];
   s.attunements = [1, 2, 3, 4, 5, 6, 7];
   s.relays = C.RELAYS.map((_, i) => (i % 2 === 0 ? 1 : 0));
   s.runSeconds = 42;
@@ -386,7 +386,7 @@ test("v3 saves round-trip every new field", () => {
   assert.equal(back.echoTotal.toString(), "77");
   assert.equal(back.axioms.toString(), "12");
   assert.equal(back.conv, 3);
-  assert.deepEqual(back.conduits, [1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0]);
+  assert.deepEqual(back.conduits, [1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0]);
   assert.deepEqual(back.attunements, [1, 2, 3, 4, 5, 6, 7]);
   assert.deepEqual(back.relays, C.RELAYS.map((_, i) => (i % 2 === 0 ? 1 : 0)));
   assert.equal(back.runSeconds, 42);
@@ -425,7 +425,7 @@ test("v2 saves migrate forward with Echoes becoming lifetime Echoes", () => {
   assert.equal(back.echoTotal.toString(), "4242", "old Echoes become the lifetime total");
   assert.equal(back.axioms.toString(), "0");
   assert.equal(back.conv, 0);
-  assert.deepEqual(back.conduits, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(back.conduits, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   assert.deepEqual(back.attunements, [0, 0, 0, 0, 0, 0, 0]);
   assert.equal(back.relays.every((x) => x === 0), true);
   // the 6-entry Harmony array is extended, existing levels kept
