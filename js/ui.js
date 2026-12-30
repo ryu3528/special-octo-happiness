@@ -29,6 +29,7 @@ const EXPANSIONS = [
   { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence." },
   { name: "Equilibrium", tag: "Nova cycle", desc: "Vows spend banked Essence; Realization restarts every ladder for Novae." },
   { name: "Confluence", tag: "Aeon cycle", desc: "The deepest reset grants Aeons; Edicts spend Aether and Aeons for permanent growth." },
+  { name: "Apotheosis", tag: "Luminary cycle", desc: "The deepest reset grants Luminaries; Accords spend Aether and Luminaries for permanent growth." },
 ];
 
 
@@ -63,6 +64,8 @@ export class UI {
       novaSub: byId("novaSub"),
       aeons: byId("aeons"),
       aeonSub: byId("aeonSub"),
+      luminaries: byId("luminaries"),
+      luminarySub: byId("luminarySub"),
       tabs: byId("tabs"),
       expansions: byId("expansions"),
       view: byId("view"),
@@ -159,6 +162,8 @@ export class UI {
     this.el.novaSub.textContent = `total ${fmt(s.novaTotal)}`;
     this.el.aeons.textContent = fmt(s.aeons);
     this.el.aeonSub.textContent = `total ${fmt(s.aeonTotal)}`;
+    this.el.luminaries.textContent = fmt(s.luminaries);
+    this.el.luminarySub.textContent = `total ${fmt(s.luminaryTotal)}`;
 
     // Progressive disclosure keeps the header clean in the early game.
     this._show("res-flux", true);
@@ -170,6 +175,7 @@ export class UI {
     this._show("res-essence", s.unbind > 0 || s.essenceTotal.gt(0));
     this._show("res-novae", s.realize > 0 || s.novaTotal.gt(0));
     this._show("res-aeons", s.confluence > 0 || s.aeonTotal.gt(0));
+    this._show("res-luminaries", s.apotheosis > 0 || s.luminaryTotal.gt(0));
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -204,6 +210,7 @@ export class UI {
       laws: () => this._laws(now),
       vows: () => this._vows(now),
       edicts: () => this._edicts(now),
+      accords: () => this._accords(now),
       relays: () => this._relays(now),
       asc: () => this._asc(now),
       stats: () => this._stats(now),
@@ -243,6 +250,7 @@ export class UI {
       ["laws", "Aether Laws"],
       ["vows", "Vows"],
       ["edicts", "Aeon Edicts"],
+      ["accords", "Luminary Accords"],
     ]);
     const section = this.sections.permanent;
     if (section === "conduits") return nav + this._conduits(now);
@@ -250,6 +258,7 @@ export class UI {
     if (section === "laws") return nav + this._laws(now);
     if (section === "vows") return nav + this._vows(now);
     if (section === "edicts") return nav + this._edicts(now);
+    if (section === "accords") return nav + this._accords(now);
     return nav + this._res(now);
   }
 
@@ -523,6 +532,33 @@ export class UI {
     return h;
   }
 
+  _accords(now) {
+    const s = this.state;
+    let h = `<h2>Luminary Accords</h2>
+      <p class="hint">Accords are permanent and infinite after the first Apotheosis. Every level spends <strong>both aether and banked Luminaries</strong>; lifetime Luminaries keep powering your global multiplier, so spending cannot weaken you. Aether cost grows 1e${Math.round(Math.log10(C.ACCORD_AETHER_COST_MULT))}x and Luminary cost grows 1e${Math.round(Math.log10(C.ACCORD_LUMINARY_COST_MULT))}x per level, far faster than every effect.</p>
+      <div class="row"><div class="row-main">
+        <div class="row-title">Luminary record</div>
+        <div class="row-sub">${fmt(s.luminaries)} banked · ${fmt(s.luminaryTotal)} lifetime → aether x${fmt(D(1).add(s.luminaryTotal).pow(C.APOTHEOSIS_MULT_EXP))}</div>
+      </div></div>`;
+    for (let i = 0; i < C.LUMINARY_ACCORDS.length; i++) {
+      const accord = C.LUMINARY_ACCORDS[i];
+      const cost = E.accordCost(s, i);
+      const afford = s.aether.gte(cost.aether) && s.luminaries.gte(cost.luminaries);
+      const level = s.accords[i];
+      h += `<div class="row ${afford ? "" : "dim"}">
+        <div class="row-main">
+          <div class="row-title">${accord.name} <span class="count">Lv ${fmtInt(level)}</span></div>
+          <div class="row-desc">${accord.desc} Total x${fmt(D(accord.power).pow(level))}.</div>
+          <div class="row-sub">Cost: ${fmt(cost.aether)} aether + ${fmt(cost.luminaries)} Luminaries</div>
+        </div>
+        <div class="row-actions">
+          <button data-action="buy-accord" data-i="${i}" ${afford ? "" : "disabled"}>Enact</button>
+        </div>
+      </div>`;
+    }
+    return h;
+  }
+
   _relays(now) {
     const s = this.state;
     let h = `<h2>Relays</h2>
@@ -533,6 +569,7 @@ export class UI {
       { title: "Essence Relays", cur: "essence", note: "Bought with banked Essence after the first Unbinding; lifetime Essence keeps its multiplier." },
       { title: "Nova Relays", cur: "novae", note: "Bought with banked Novae after the first Realization; the Nova total keeps its multiplier forever." },
       { title: "Aeon Relays", cur: "aeons", note: "Bought with banked Aeons after the first Confluence; lifetime Aeons keep their multiplier forever." },
+      { title: "Luminary Relays", cur: "luminaries", note: "Bought with banked Luminaries after the first Apotheosis; lifetime Luminaries keep their multiplier forever." },
     ];
     for (const grp of groups) {
       h += `<h2>${grp.title}</h2><p class="hint">${grp.note}</p>`;
@@ -598,6 +635,9 @@ export class UI {
     const cfreq = E.confluenceReq(s);
     const cfgain = E.confluenceGain(s);
     const cfcan = E.canConfluence(s);
+    const areq = E.apotheosisReq(s);
+    const again = E.apotheosisGain(s);
+    const acan = E.canApotheosis(s);
 
     return `<h2>Ascension</h2>
       <p class="hint">Ascension resets this run (aether, flux, generators, upgrades, amplifiers) and grants Stardust. Stardust permanently multiplies all aether production. Requirements scale ${C.ASC_REQ_MULT}x each time, so resets are never swept.</p>
@@ -666,7 +706,7 @@ export class UI {
         label: "Realize",
       })}
       <h2>Confluence</h2>
-      <p class="hint">The deepest reset. It restarts every lower ladder — including Novae and the whole Essence cycle — and grants permanent Aeons. Edicts, Aether Laws, Vows, Conduits, Attunements, Relays, Resonance and Harmony survive. The requirement jumps 1e${Math.round(Math.log10(C.CONFLUENCE_REQ_MULT))}x each time and rewards are based on that threshold, never overshoot.</p>
+      <p class="hint">The seventh reset. It restarts every lower ladder — including Novae and the whole Essence cycle — and grants permanent Aeons. Edicts, Aether Laws, Vows, Conduits, Attunements, Relays, Resonance and Harmony survive. The requirement jumps 1e${Math.round(Math.log10(C.CONFLUENCE_REQ_MULT))}x each time and rewards are based on that threshold, never overshoot.</p>
       ${this._prestigeRow({
         title: "Confluence",
         count: `x${fmtInt(s.confluence)}`,
@@ -675,6 +715,17 @@ export class UI {
         can: cfcan,
         action: "confluence",
         label: "Confluence",
+      })}
+      <h2>Apotheosis</h2>
+      <p class="hint">The deepest reset. It restarts every lower ladder — including the whole Aeon cycle — and grants permanent Luminaries, which multiply aether forever. Accords, Aether Laws, Vows, Edicts, Conduits, Attunements, Relays, Resonance and Harmony survive. The requirement jumps 1e${Math.round(Math.log10(C.APOTHEOSIS_REQ_MULT))}x each time and rewards are based on that threshold, never overshoot.</p>
+      ${this._prestigeRow({
+        title: "Apotheose",
+        count: `x${fmtInt(s.apotheosis)}`,
+        desc: `Need ${fmt(areq)} lifetime Aeons. You have ${fmt(s.aeonTotal)}.`,
+        sub: `Gain: ${fmt(again)} Luminaries · total ${fmt(s.luminaryTotal)} → aether x${fmt(D(1).add(s.luminaryTotal).pow(C.APOTHEOSIS_MULT_EXP))}`,
+        can: acan,
+        action: "apotheosis",
+        label: "Apotheose",
       })}`;
   }
 
@@ -686,17 +737,19 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Aether this run</div><div class="row-sub">${fmt(s.runAether)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Play time</div><div class="row-sub">${fmtTime(s.playSeconds)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Harvests</div><div class="row-sub">${fmtInt(s.clicks)}</div></div></div>
-      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences / Convergences / Unbindings / Realizations / Confluences</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)} / ${fmtInt(s.conv)} / ${fmtInt(s.unbind)} / ${fmtInt(s.realize)} / ${fmtInt(s.confluence)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences / Convergences / Unbindings / Realizations / Confluences / Apotheoses</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)} / ${fmtInt(s.conv)} / ${fmtInt(s.unbind)} / ${fmtInt(s.realize)} / ${fmtInt(s.confluence)} / ${fmtInt(s.apotheosis)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Echoes (banked / lifetime)</div><div class="row-sub">${fmt(s.echoes)} / ${fmt(s.echoTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Axioms (banked / cycle total)</div><div class="row-sub">${fmt(s.axioms)} / ${fmt(s.axiomTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Essence (banked / lifetime)</div><div class="row-sub">${fmt(s.essence)} / ${fmt(s.essenceTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Novae (banked / lifetime)</div><div class="row-sub">${fmt(s.novae)} / ${fmt(s.novaTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Aeons (banked / lifetime)</div><div class="row-sub">${fmt(s.aeons)} / ${fmt(s.aeonTotal)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Luminaries (banked / lifetime)</div><div class="row-sub">${fmt(s.luminaries)} / ${fmt(s.luminaryTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Conduit levels</div><div class="row-sub">${fmtInt(s.conduits.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Attunement levels</div><div class="row-sub">${fmtInt(s.attunements.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Aether Law levels</div><div class="row-sub">${fmtInt(s.laws.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Vow levels</div><div class="row-sub">${fmtInt(s.vows.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Aeon Edict levels</div><div class="row-sub">${fmtInt(s.edicts.reduce((a, b) => a + b, 0))}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Luminary Accord levels</div><div class="row-sub">${fmtInt(s.accords.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Relays active</div><div class="row-sub">${relayCount} / ${C.RELAYS.length}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Global multiplier</div><div class="row-sub">x${fmt(E.globalMult(s, now))}</div></div></div>
       <div class="row"><div class="row-actions">

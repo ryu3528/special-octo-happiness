@@ -191,14 +191,34 @@ export class Decimal {
     return new Decimal(Math.abs(this.m), this.e);
   }
 
-  /** Compare absolute values. Returns -1, 0 or 1. */
+  /**
+   * Compare absolute values. Returns -1, 0 or 1.
+   *
+   * The fast path orders by exponent first, then mantissa. That is only valid
+   * when both exponents are plain integers. A fractional exponent is possible
+   * on a nested Decimal exponent at googology scale (e.g. `pow` with a
+   * fractional exponent produces `1e3.5`), and there "larger exponent"
+   * disagrees with the true value whenever the mantissas straddle a power of
+   * ten: `10^3.5` (3162) was compared as *greater* than `9.9e3` (9900) because
+   * 3.5 > 3. That corrupted every `cmp`-based check — cost affordability,
+   * `floor`, bulk-buy searches — at the deepest scales. When either exponent is
+   * not a plain integer, fall back to comparing the exact `log10` values, which
+   * is monotonic in the value and correct for any exponent shape.
+   */
   cmpAbs(b) {
     const a = this.abs();
     b = b.abs();
-    const ec = Decimal._cmpExp(a.e, b.e);
-    if (ec !== 0) return ec;
-    if (a.m === b.m) return 0;
-    return a.m < b.m ? -1 : 1;
+    if (
+      typeof a.e === "number" &&
+      typeof b.e === "number" &&
+      Number.isInteger(a.e) &&
+      Number.isInteger(b.e)
+    ) {
+      if (a.e !== b.e) return a.e < b.e ? -1 : 1;
+      if (a.m === b.m) return 0;
+      return a.m < b.m ? -1 : 1;
+    }
+    return a.log10().cmp(b.log10());
   }
 
   /** Full signed comparison. */
@@ -220,14 +240,6 @@ export class Decimal {
   lte(b) { return this.cmp(b) <= 0; }
   gt(b) { return this.cmp(b) > 0; }
   gte(b) { return this.cmp(b) >= 0; }
-
-  static _cmpExp(a, b) {
-    if (a instanceof Decimal || b instanceof Decimal) {
-      return Decimal.from(a).cmp(Decimal.from(b));
-    }
-    if (a === b) return 0;
-    return a < b ? -1 : 1;
-  }
 
   static _addExp(a, b) {
     if (a instanceof Decimal || b instanceof Decimal) {

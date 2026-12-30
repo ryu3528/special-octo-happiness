@@ -11,13 +11,16 @@
  *  - Attunements cost 8x banked Echoes per level and give at most 2x -> stagnate.
  *  - Aether Laws cost 1e30x Aether / 1e4x Axioms and give at most 3x -> stagnate.
  *  - Vows cost 100x banked Essence per level and give at most 2x -> stagnate.
+ *  - Luminary Accords cost 1e30x Aether / 1e12x Luminaries and give at most 2x
+ *    -> stagnate.
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
- *    1e36x / 1e36x), and gains derive from the threshold rather than overshoot.
- *    The first three, fifth, sixth and seventh reset layers have gain exponent *
- *    multiplier exponent = 1; Convergence uses 2.5 to traverse its long ladder,
- *    bounded by its threshold jumps and the Relay's minimum run age.
+ *    1e36x / 1e36x / 1e36x), and gains derive from the threshold rather than
+ *    overshoot. The first three, fifth, sixth, seventh and eighth reset layers
+ *    have gain exponent * multiplier exponent = 1; Convergence uses 2.5 to
+ *    traverse its long ladder, bounded by its threshold jumps and the Relay's
+ *    minimum run age.
  *  - Aeon Edicts spend both Aether and banked Aeons. Aether prices grow 1e30x
  *    and Aeon prices grow 1e12x per level while effects grow at most 2x, so the
  *    deepest shop remains infinite without becoming a runaway production loop.
@@ -54,6 +57,12 @@ export const GENERATORS = [
   // bought during normal play instead of being ignored or dominating.
   { id: "recursion", name: "Recursion Spire",  baseCost: 1.3e15,   aether: 1.13e12, flux: 2.9e5, desc: "A tower that contains itself; every floor runs the floor below and pays it in aether." },
   { id: "omega",     name: "Omega Bloom",      baseCost: 1.7e17,   aether: 1.15e14, flux: 2.1e6, desc: "The last number, flowering. Each petal counts everything that came before it." },
+  // ---- Ascension tier (Expansion 8) ----------------------------------------
+  // Same pattern as the Equilibrium pair: each tier's value per aether sits just
+  // below the one before it (6.8e-4 -> 5.5e-4 -> 4.7e-4), so the new tiers are
+  // bought during the Transcendence-cycle climb rather than ignored or dominating.
+  { id: "forge",  name: "Ascendant Forge",  baseCost: 2.2e22,  aether: 1.2e19,  flux: 2.2e11, desc: "Forges aether from the memory of every aether that ever was. The forge never cools." },
+  { id: "loom",   name: "Infinite Loom",    baseCost: 3e27,    aether: 1.4e24,  flux: 2.6e16, desc: "Weaves aether into a thread that has no end; each weave pays out the whole spool." },
 ];
 
 export const GEN_COUNT = GENERATORS.length;
@@ -202,9 +211,10 @@ export const RELAYS = [
   { id: "converge", name: "Convergence Relay",  currency: "echoes",    cost: 1e6,   desc: "Converges automatically when the requirement is met." },
   { id: "unbind",   name: "Unbinding Relay",    currency: "essence",   cost: 1,     desc: "Unbinds automatically when the Axiom requirement is met." },
   // Keep Realization last in the configured list: older saves use that slot as
-  // their final relay, and the v7 migration inserts the new Confluence slot
-  // before it explicitly. Automation itself is ordered by reset depth, not by
-  // this array's position.
+  // their final relay, and the v8 migration inserts the new Apotheosis slot
+  // before Confluence explicitly. Automation itself is ordered by reset depth,
+  // not by this array's position.
+  { id: "apotheosis", name: "Apotheosis Relay", currency: "luminaries", cost: 1,   desc: "Apotheoses automatically when the Aeon requirement is met, restarting every lower ladder." },
   { id: "confluence", name: "Confluence Relay", currency: "aeons",   cost: 1,     desc: "Confluences automatically when the Nova requirement is met, restarting every lower ladder." },
   { id: "realize",  name: "Realization Relay",  currency: "novae",     cost: 1,     desc: "Realizes automatically when the Essence requirement is met, restarting every ladder below." },
 ];
@@ -328,6 +338,37 @@ export const CONFLUENCE_REQ_MULT = 1e36;
 export const CONFLUENCE_GAIN_EXP = 1 / 8;
 export const CONFLUENCE_MULT_EXP = 8;
 
+// ---- Apotheosis (eighth reset layer) -------------------------------------
+// The deepest reset. It requires a lifetime Aeon total, wipes the Aeon cycle
+// and every lower ladder, and grants permanent Luminaries. The lifetime
+// Luminary total multiplies Aether to the ninth power. As with every other
+// threshold-based layer, the reward is derived from the requirement threshold,
+// never from overshoot, and (1/9 gain) * (power 9) = 1: each Apotheosis
+// requirement jump is matched by the same exponent of Luminary multiplier
+// growth, so the layer scales forever without a runaway or a stall.
+export const APOTHEOSIS_REQ_AEON_BASE = 1e6;
+export const APOTHEOSIS_REQ_MULT = 1e36;
+export const APOTHEOSIS_GAIN_EXP = 1 / 9;
+export const APOTHEOSIS_MULT_EXP = 9;
+
+// ---- Luminary Accords (infinite Aether + Luminary shop) -------------------
+// Every Accord spends both the primary currency and banked Luminaries.
+// Lifetime Luminaries keep powering the passive multiplier, so spending banked
+// Luminaries can never weaken the player. These tracks feed Aether directly or
+// through Flux, Resonance, Condense, reset rewards, or the Aeon cycle that
+// feeds the Aether multiplier. Neither price grows anywhere near as slowly as
+// the payoff, so the shop stays infinite but firmly stagnating.
+export const LUMINARY_ACCORDS = [
+  { id: "aether",    name: "Accord of Abundance", baseAether: 1e90,   baseLuminaries: 1,   power: 2,   desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Accord of Current",   baseAether: 1e100,  baseLuminaries: 2,   power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Accord of Harmony",   baseAether: 1e110,  baseLuminaries: 4,   power: 1.7, desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Accord of Return",    baseAether: 1e120,  baseLuminaries: 8,   power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "prestige",  name: "Accord of Recurrence", baseAether: 1e140, baseLuminaries: 16,  power: 1.5, desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "aeon",      name: "Accord of Ascent",    baseAether: 1e150,  baseLuminaries: 32,  power: 1.6, desc: "Aeon gain x1.6 per level; lifetime Aeons multiply all aether production." },
+];
+export const ACCORD_AETHER_COST_MULT = 1e30;
+export const ACCORD_LUMINARY_COST_MULT = 1e12;
+
 // ---- Aeon Edicts (infinite Aether + Aeon shop) ------------------------------
 // Every Edict spends both the primary currency and banked Aeons. Lifetime Aeons
 // keep powering the passive multiplier, so spending banked Aeons can never
@@ -348,5 +389,5 @@ export const EDICT_AEON_COST_MULT = 1e12;
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 export const AUTOSAVE_SECONDS = 10;

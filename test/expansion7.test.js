@@ -9,7 +9,7 @@ const fresh = () => E.createState(1000);
 const EPS = 1e-9;
 
 test("Confluence keeps the threshold and multiplier invariants", () => {
-  assert.equal(C.SAVE_VERSION, 8);
+  assert.equal(C.SAVE_VERSION, 9);
   assert.ok(C.CONFLUENCE_REQ_MULT >= 1e20);
   assert.ok(Math.abs(C.CONFLUENCE_GAIN_EXP * C.CONFLUENCE_MULT_EXP - 1) < EPS);
   assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "realize");

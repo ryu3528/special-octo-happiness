@@ -37,6 +37,8 @@ function trackGenerators(s, t) {
   if (s.gens[9] > 0) note("first paradox engine", t, s);
   if (s.gens[10] > 0) note("first recursion spire", t, s);
   if (s.gens[11] > 0) note("first omega bloom", t, s);
+  if (s.gens[12] > 0) note("first ascendant forge", t, s);
+  if (s.gens[13] > 0) note("first infinite loom", t, s);
 }
 
 function bestGenerator(s) {
@@ -212,9 +214,36 @@ function cheapestEdict(s) {
   return best;
 }
 
+function cheapestAccord(s) {
+  let best = -1;
+  let bestLum = null;
+  let bestAether = null;
+  for (let i = 0; i < C.LUMINARY_ACCORDS.length; i++) {
+    const cost = E.accordCost(s, i);
+    if (s.aether.lt(cost.aether) || s.luminaries.lt(cost.luminaries)) continue;
+    if (
+      bestLum === null ||
+      cost.luminaries.lt(bestLum) ||
+      (cost.luminaries.eq(bestLum) && cost.aether.lt(bestAether))
+    ) {
+      bestLum = cost.luminaries;
+      bestAether = cost.aether;
+      best = i;
+    }
+  }
+  return best;
+}
+
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    if (E.canApotheosis(s)) {
+      const n = s.apotheosis + 1;
+      const result = E.apotheosis(s);
+      if (result.ok) {
+        note(`apotheosis #${n}`, t, s);
+      }
+    }
     if (E.canConfluence(s)) {
       const n = s.confluence + 1;
       const result = E.confluence(s);
@@ -320,6 +349,11 @@ while (t < MAX_SECONDS) {
     if (edict < 0) break;
     E.buyEdict(s, edict);
   }
+  for (let guard = 0; guard < 50; guard++) {
+    const accord = cheapestAccord(s);
+    if (accord < 0) break;
+    E.buyAccord(s, accord);
+  }
 
   if (s.unbind !== lastUnbind) {
     // A Realization wipes the Unbinding counter; only ever note forward progress.
@@ -399,13 +433,15 @@ console.log("  axioms        ", s.axioms.toString(), "(cycle", s.axiomTotal.toSt
 console.log("  essence       ", s.essence.toString(), "(lifetime", s.essenceTotal.toString() + ")");
 console.log("  novae         ", s.novae.toString(), "(lifetime", s.novaTotal.toString() + ")");
 console.log("  aeons         ", s.aeons.toString(), "(lifetime", s.aeonTotal.toString() + ")");
-console.log("  asc/sing/trans/conv/unbind/realize/confluence", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence);
+console.log("  luminaries    ", s.luminaries.toString(), "(lifetime", s.luminaryTotal.toString() + ")");
+console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
 console.log("  generators    ", s.gens.join(","));
 console.log("  attunements   ", s.attunements.join(","));
 console.log("  Aether Laws   ", s.laws.join(","));
 console.log("  Vows          ", s.vows.join(","));
 console.log("  Aeon Edicts   ", s.edicts.join(","));
+console.log("  Luminary Accords", s.accords.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -483,6 +519,19 @@ for (let pass = 0; pass < 10000; pass++) {
   edictLevels++;
 }
 console.log("  Aeon Edict levels from 1e1000 budgets:", edictLevels, "(finite => Edicts stagnate)");
+
+const ac = E.createState(0);
+ac.aether = D("1e1000");
+ac.luminaries = D("1e1000");
+ac.luminaryTotal = ac.luminaries;
+let accordLevels = 0;
+for (let pass = 0; pass < 10000; pass++) {
+  const accord = cheapestAccord(ac);
+  if (accord < 0) break;
+  E.buyAccord(ac, accord);
+  accordLevels++;
+}
+console.log("  Luminary Accord levels from 1e1000 budgets:", accordLevels, "(finite => Accords stagnate)");
 
 const usedTiers = maxGens.filter((n) => n > 0).length;
 console.log("  generator tiers used:", usedTiers, "/", C.GEN_COUNT, "peak counts", maxGens.join(","));

@@ -581,3 +581,126 @@ baseline was 164/164 passing tests. Findings continue the numbering above.
   edits: **183 tests, 0 failures**. A six-hour post-change simulator run also
   completed with the expected early milestones, 99 Convergences, lifetime Aether
   `2.245e3845`, all 12 generator tiers, and no NaN/Infinity/undefined output.
+
+# Expansion 8 — Code Audit
+
+This iteration added **Apotheosis**, the eighth reset layer, the permanent
+**Luminary** currency, the infinite **Luminary Accord** shop, two deeper generator
+tiers, and the Apotheosis Relay. The pre-implementation pass re-read the number
+engine, every economy path, both persistence layers, the UI bootstrap, the
+simulator, the styles, and the complete test suite. The baseline was 201/201
+passing tests after the prior expansions (183 before this pass's own additions).
+Findings continue the numbering above. The save payload moves to v9; the storage
+key is unchanged so existing saves are discovered.
+
+## Correctness and exploit fixes
+
+61. **Fractional nested exponents compared by exponent instead of by value.**
+    `Decimal.cmpAbs` ordered two magnitudes by their exponent first and the
+    mantissa second. That is only valid for integer exponents. At googology scale
+    a fractional nested exponent is reachable (`pow` with a fractional exponent
+    produces values like `1e3.5`), and there "larger exponent" disagrees with the
+    true value whenever the mantissas straddle a power of ten: `10^3.5` (3162)
+    was compared as *greater* than `9.9e3` (9900) because 3.5 > 3. This corrupted
+    every `cmp`-based check — cost affordability, `floor`, the bulk-buy binary
+    searches, `Decimal.max/min` — exactly at the scales the deepest shop and reset
+    layer operate in. **Fix:** `cmpAbs` keeps the exact fast path when both
+    exponents are plain integers, and otherwise falls back to comparing the exact
+    `log10` values, which is monotonic in the value and correct for any exponent
+    shape. The now-unused `Decimal._cmpExp` helper was removed as dead code. A
+    regression test pins the `10^3.5 < 9.9e3` ordering and the unchanged integer
+    fast path.
+
+62. **Chained relay migrations could misalign the deepest relay flags.**
+    `migrateV7` derived the expected relay count from the *current* configured
+    length (`C.RELAYS.length - 1`). When Expansion 8 added the Apotheosis relay,
+    that expression became 14, but a real v7 save still has 13 relay entries, so
+    the Confluence insertion silently skipped. The chained v8→v9 migration then
+    also skipped, and the 13-entry v7 array was padded to 15 with every flag
+    shifted one slot — the legacy Realization flag landed on the Apotheosis relay.
+    **Fix:** both relay migrations now splice against explicit historical relay
+    counts (`V7_RELAY_COUNT = 13`, `V8_RELAY_COUNT = 14`) and insert relative to
+    the *source* layout (before the last slot, and before the second-to-last
+    slot), so they stay correct no matter how many relays later expansions add.
+    A dedicated test migrates a v7 save through the full chain and asserts the
+    prime, Confluence, Realization, and Apotheosis flags all land on their own
+    relays.
+
+## New number-growth content
+
+63. **Apotheosis and Luminaries.** Apotheosis requires 1e6 lifetime Aeons and
+    increases its requirement ×1e36 per level. The reward is threshold-derived
+    with exponent 1/9, never from overshoot; lifetime Luminaries multiply Aether
+    to the ninth power, preserving `(1/9) × 9 = 1`. The reset wipes every lower
+    currency and counter, including the Aeon cycle, while Resonance/Harmony,
+    Conduits, Attunements, Aether Laws, Vows, Edicts, Accords, Relays, and
+    banked/lifetime Luminaries survive. The one-Luminary Apotheosis Relay
+    automates the reset deepest-first with the existing minimum run age.
+
+64. **Luminary Accords.** Six infinite permanent upgrades spend both Aether and
+    banked Luminaries: Aether ×2, Flux ×1.8, Resonance ×1.7, Condense ×1.7, all
+    reset rewards ×1.5, and Aeon gain ×1.6. Every effect returns to Aether
+    directly or through an existing feeder/reset path — the Aeon-gain Accord
+    strengthens the Aeon cycle that feeds the Aether multiplier. Aether prices
+    grow ×1e30 and Luminary prices grow ×1e12 per level while effects grow at
+    most ×2, so both currencies stagnate against their payoff. Purchases check and
+    charge both balances atomically; lifetime Luminaries keep powering the passive
+    multiplier after spending. The Accord of Recurrence joins the Law and Vow
+    Recurrence bonuses on every reset reward, and the Accord of Ascent joins the
+    Confluence gain.
+
+65. **Ascension generator tiers.** Ascendant Forge (2.2e22 base, 1.2e19 Aether/unit,
+    2.2e11 Flux/unit) and Infinite Loom (3e27 base, 1.4e24 Aether/unit, 2.6e16
+    Flux/unit). Value per Aether keeps falling tier by tier (6.8e-4 → 5.5e-4 →
+    4.7e-4), so both tiers are bought during the Transcendence-cycle climb like the
+    tiers before them. The simulator confirms all fourteen tiers are used.
+
+## Post-implementation audit
+
+- **Number safety:** all new formulas use `Decimal`; lifetime Luminaries use the
+  same banked/lifetime `max()` guard as the other spendable currencies. The
+  `cmpAbs` fix removes the last comparison path that could mis-order fractional
+  nested exponents. Googology-scale UI rendering covers Luminaries, Accords, and
+  the eighth requirement without NaN/Infinity/undefined.
+- **Atomicity:** `buyAccord` checks both balances before charging either.
+  Apotheosis computes its gain before any wipe and reuses the tested run wipe.
+- **Reset ordering:** Apotheosis is checked before Confluence, Realization,
+  Unbinding, Convergence, Transcendence, Singularity, and Ascension. A missing
+  Apotheosis Relay blocks every shallower automatic reset while it is ready.
+- **Loop/race behavior:** no new per-tick loops; the 100 ms economy loop, 30 s
+  offline chunks, pointer-down render deferral, and bounded binary searches are
+  unchanged. The simulator interleaves one tick with one automation pass.
+- **Dead/redundant state:** `luminaries`, `luminaryTotal`, `apotheosis`, and
+  `accords` each have a distinct multiplier, threshold, or purchase purpose. The
+  dead `Decimal._cmpExp` helper was removed. No expansion iteration number appears
+  in the UI (`test/ui.test.js` extends the codename checks to the new strip entry).
+- **Primary-currency rule:** every new repeatable purchase consumes Aether, and
+  each new secondary currency/effect directly multiplies Aether or a feeder path.
+  No puzzle, mini-game, or non-growth gate was introduced.
+
+## Verification
+
+- `npm test` — **201 tests, 0 failures**. The 18 new tests in
+  `test/expansion8.test.js` cover the Apotheosis threshold/multiplier invariants,
+  threshold-derived gains, the full wipe/permanence semantics, atomic dual-currency
+  Accord purchases, every Accord effect, the Recurrence multiplier on reset rewards,
+  finite-budget Accord stagnation, save round-trips and tampering, v8 and chained
+  v7 relay migrations, deepest-first Apotheosis automation, run-age gating, the
+  `cmpAbs` fractional-exponent regression, and the new tiers' value ordering. The
+  prior migration, Decimal, engine, UI, and real-bootstrap suites were updated for
+  the new generator/relay counts and remain green.
+- `git diff --check` — clean.
+- A 24-hour simulator run (`SIM_SECONDS=86400 npm run simulate`) completed
+  successfully. It measured the first Confluence/Aeons at 17 h 30 m, the first
+  Apotheosis/Luminaries at 17 h 30 m, and the first Luminary Accord at 17 h 30 m,
+  reported 825 Convergence events, used all 14 generator tiers and all 15 Relays,
+  and ended at lifetime Aether `1.130e7815` with 90 levels of every Aether Law,
+  two levels of every Aeon Edict, and two levels of every Luminary Accord. Only
+  one Confluence (and one Apotheosis) occurred in that window because the next
+  requirement is intentionally `1e36` times higher; this is documented as deep
+  long-term pacing. A six-hour run confirmed the early pacing is unchanged
+  (first Convergence 1 h 38 m, first Unbinding 4 h 13 m) and that all 14 tiers
+  are used, with no NaN/Infinity/undefined output.
+- Finite-budget stagnation probes: a paired 1e1000 Aether/Luminary budget buys
+  179 Luminary Accord levels (finite, so the shop stagnates), joining the existing
+  Law, Vow, and Edict probes.

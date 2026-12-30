@@ -10,7 +10,7 @@ const fresh = () => E.createState(1000);
 // ---- Horizon tier ----------------------------------------------------------
 
 test("the Horizon tier adds two generators with stagnating costs", () => {
-  assert.equal(C.GEN_COUNT, 12);
+  assert.equal(C.GEN_COUNT, 14);
   assert.equal(C.GENERATORS[8].id, "horizon");
   assert.equal(C.GENERATORS[9].id, "paradox");
   // Every generator's unit cost still grows 1.15x per unit, against linear output.
@@ -170,7 +170,7 @@ test("each condense in a run costs more flux than the last", () => {
 
 test("a flux stockpile buys only a logarithmic number of condenses", () => {
   const s = fresh();
-  s.gens = [100, 50, 20, 10, 0, 0, 0, 0, 0, 0, 0, 0];
+  s.gens = [100, 50, 20, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   s.flux = D(1e6);
   let n = 0;
   while (n < 1e6 && E.condense(s, 1000).ok) n++;
@@ -192,7 +192,7 @@ test("the condense count resets with the run, and the price with it", () => {
 
 test("a condense relay cannot burst through a flux stockpile", () => {
   const s = fresh();
-  s.gens = [100, 50, 20, 10, 0, 0, 0, 0, 0, 0, 0, 0];
+  s.gens = [100, 50, 20, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   s.flux = D(1e9);
   s.relays[E.relayIndex("condense")] = 1;
   for (let t = 0; t < 2000; t++) E.runAutomation(s, t * 100);

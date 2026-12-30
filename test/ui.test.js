@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -98,14 +98,14 @@ test("every tab renders cleanly mid-run", () => {
   const s = E.createState(1000);
   s.aether = D("1.5e12");
   s.runAether = D("1.5e12");
-  s.gens = [40, 25, 12, 6, 3, 1, 0, 0, 0, 0, 0, 0];
-  s.upg = [3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+  s.gens = [40, 25, 12, 6, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+  s.upg = [3, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   s.amp = 2;
   s.flux = D("1.2e6");
   s.resonance = D("3.4e4");
   s.resGens = [8, 3, 1, 0, 0, 0];
   s.resUpg = [2, 1, 0, 0, 0, 0, 0];
-  s.conduits = [4, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  s.conduits = [4, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   for (const tab of TABS) assertClean(render(s, tab), `mid/${tab}`);
 });
 
@@ -114,7 +114,7 @@ test("every tab renders cleanly at googology scale", () => {
   s.aether = D("1.2e203434");
   s.lifeAether = D("2.4e203434");
   s.runAether = D("1.2e203434");
-  s.gens = [5000, 4000, 3000, 2000, 1000, 500, 200, 100, 0, 0, 0, 0];
+  s.gens = [5000, 4000, 3000, 2000, 1000, 500, 200, 100, 0, 0, 0, 0, 0, 0];
   s.upg = new Array(C.GEN_COUNT).fill(150);
   s.amp = 900;
   s.flux = D("1e5000");
@@ -142,9 +142,13 @@ test("every tab renders cleanly at googology scale", () => {
   s.resonance = D("1e12000");
   s.resGens = [300, 200, 100, 50, 20, 10];
   s.resUpg = new Array(7).fill(400);
-  s.conduits = [188500, 10, 6, 5, 1, 0, 0, 0, 0, 0, 0, 0];
+  s.conduits = [188500, 10, 6, 5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   s.attunements = new Array(C.ATTUNEMENTS.length).fill(21347);
   s.laws = new Array(C.AETHER_LAWS.length).fill(5432);
+  s.accords = new Array(C.LUMINARY_ACCORDS.length).fill(900);
+  s.luminaries = D("1e700");
+  s.luminaryTotal = D("1e900");
+  s.apotheosis = 3;
   s.relays = new Array(C.RELAYS.length).fill(1);
   s.runSeconds = 90;
   s.playSeconds = 259200;

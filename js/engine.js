@@ -304,6 +304,52 @@ export function buyEdict(state, i) {
   return { ok: true, cost };
 }
 
+// ---- Luminary Accords (Aether + Luminary shop) ----------------------------
+
+function assertAccord(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.LUMINARY_ACCORDS.length) {
+    throw new RangeError(`luminary accord index ${i}`);
+  }
+}
+
+/** Aether and banked-Luminary price of the next level of Accord `i`. */
+export function accordCost(state, i) {
+  assertAccord(i);
+  const accord = C.LUMINARY_ACCORDS[i];
+  const level = state.accords[i];
+  return {
+    aether: D(accord.baseAether).mul(D(C.ACCORD_AETHER_COST_MULT).pow(level)),
+    luminaries: D(accord.baseLuminaries).mul(D(C.ACCORD_LUMINARY_COST_MULT).pow(level)),
+  };
+}
+
+/** Permanent Accord multipliers, keyed by Accord id. */
+export function accordMods(state) {
+  const out = {};
+  for (let i = 0; i < C.LUMINARY_ACCORDS.length; i++) {
+    const accord = C.LUMINARY_ACCORDS[i];
+    out[accord.id] = D(accord.power).pow(state.accords[i]);
+  }
+  return out;
+}
+
+/**
+ * Accords are atomic dual-currency purchases. Check both balances before
+ * charging either one, just like Aether Laws and Aeon Edicts, so a failed
+ * purchase cannot leave a player with a partially paid level.
+ */
+export function buyAccord(state, i) {
+  assertAccord(i);
+  const cost = accordCost(state, i);
+  if (state.aether.lt(cost.aether) || state.luminaries.lt(cost.luminaries)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "luminaries", cost.luminaries);
+  state.accords[i] += 1;
+  return { ok: true, cost };
+}
+
 // ---- Relays (permanent automation) ---------------------------------------
 
 const RELAY_INDEX = Object.fromEntries(C.RELAYS.map((r, i) => [r.id, i]));
@@ -345,10 +391,12 @@ export function globalMult(state, now = Date.now()) {
   const essenceTotal = Decimal.max(state.essence, state.essenceTotal);
   const novaTotal = Decimal.max(state.novae, state.novaTotal);
   const aeonTotal = Decimal.max(state.aeons, state.aeonTotal);
+  const luminaryTotal = Decimal.max(state.luminaries, state.luminaryTotal);
   const axiomMult = D(1).add(axiomTotal).pow(C.CONVERGE_MULT_EXP);
   const essenceMult = D(1).add(essenceTotal).pow(C.UNBIND_MULT_EXP);
   const novaMult = D(1).add(novaTotal).pow(C.REALIZE_MULT_EXP);
   const aeonMult = D(1).add(aeonTotal).pow(C.CONFLUENCE_MULT_EXP);
+  const luminaryMult = D(1).add(luminaryTotal).pow(C.APOTHEOSIS_MULT_EXP);
   const ampMult = D(C.AMP_POWER).pow(state.amp);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
@@ -356,6 +404,7 @@ export function globalMult(state, now = Date.now()) {
   const laws = lawMods(state);
   const vows = vowMods(state);
   const edicts = edictMods(state);
+  const accords = accordMods(state);
   return stardustMult
     .mul(coresMult)
     .mul(echoMult)
@@ -363,13 +412,15 @@ export function globalMult(state, now = Date.now()) {
     .mul(essenceMult)
     .mul(novaMult)
     .mul(aeonMult)
+    .mul(luminaryMult)
     .mul(ampMult)
     .mul(surge)
     .mul(res.aether)
     .mul(attu.aether)
     .mul(laws.aether)
     .mul(vows.aether)
-    .mul(edicts.aether);
+    .mul(edicts.aether)
+    .mul(accords.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
@@ -402,7 +453,8 @@ export function fluxPS(state) {
     .mul(attunementMods(state).flux)
     .mul(lawMods(state).flux)
     .mul(vowMods(state).flux)
-    .mul(edictMods(state).flux);
+    .mul(edictMods(state).flux)
+    .mul(accordMods(state).flux);
 }
 
 export function clickGain(state, now = Date.now()) {
@@ -443,7 +495,8 @@ export function condenseGain(state, now = Date.now()) {
     .mul(attu.condense)
     .mul(lawMods(state).condense)
     .mul(vowMods(state).condense)
-    .mul(edictMods(state).condense);
+    .mul(edictMods(state).condense)
+    .mul(accordMods(state).condense);
 }
 
 // ---- resonance ------------------------------------------------------------
@@ -497,7 +550,8 @@ export function resonancePS(state) {
     .mul(attunementMods(state).resonance)
     .mul(lawMods(state).resonance)
     .mul(vowMods(state).resonance)
-    .mul(edictMods(state).resonance);
+    .mul(edictMods(state).resonance)
+    .mul(accordMods(state).resonance);
 }
 
 export function resUpgCost(state, i) {
@@ -530,6 +584,7 @@ export function ascensionGain(state) {
     .mul(attunementMods(state).stardust)
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
     .mul(edictMods(state).stardust)
     .floor();
 }
@@ -550,6 +605,7 @@ export function singularityGain(state) {
     .mul(attunementMods(state).cores)
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
     .floor();
 }
 
@@ -580,6 +636,7 @@ export function transcendenceGain(state) {
     .mul(attunementMods(state).echo)
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
     .mul(edictMods(state).echo)
     .floor();
 }
@@ -610,6 +667,7 @@ export function convergenceGain(state) {
     .pow(C.CONVERGE_GAIN_EXP)
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
     .floor();
 }
 
@@ -629,6 +687,7 @@ export function unbindingGain(state) {
     .pow(C.UNBIND_GAIN_EXP)
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
     .floor();
 }
 
@@ -653,6 +712,7 @@ export function realizationGain(state) {
     .pow(C.REALIZE_GAIN_EXP)
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
     .mul(vowMods(state).nova)
     .floor();
 }
@@ -678,11 +738,39 @@ export function confluenceGain(state) {
     .pow(C.CONFLUENCE_GAIN_EXP)
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
+    .mul(accordMods(state).aeon)
     .floor();
 }
 
 export function canConfluence(state) {
   return state.novaTotal.gte(confluenceReq(state));
+}
+
+// ---- apotheosis (eighth reset layer) --------------------------------------
+
+export function apotheosisReq(state) {
+  return D(C.APOTHEOSIS_REQ_AEON_BASE).mul(D(C.APOTHEOSIS_REQ_MULT).pow(state.apotheosis));
+}
+
+/**
+ * Luminaries are derived from the lifetime Aeon threshold, never from
+ * overshoot, exactly like every other layer. With (1/9) * 9 = 1 the Luminary
+ * multiplier grows exactly as fast as the next requirement, so the deepest
+ * layer scales forever without a runaway or a stall.
+ */
+export function apotheosisGain(state) {
+  const ratio = apotheosisReq(state).div(C.APOTHEOSIS_REQ_AEON_BASE);
+  return ratio
+    .pow(C.APOTHEOSIS_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
+    .floor();
+}
+
+export function canApotheosis(state) {
+  return state.aeonTotal.gte(apotheosisReq(state));
 }
 
 // ---- state lifecycle ------------------------------------------------------
@@ -711,6 +799,8 @@ export function createState(now = Date.now()) {
     novaTotal: D(0),
     aeons: D(0),
     aeonTotal: D(0),
+    luminaries: D(0),
+    luminaryTotal: D(0),
     asc: 0,
     sing: 0,
     trans: 0,
@@ -718,6 +808,7 @@ export function createState(now = Date.now()) {
     unbind: 0,
     realize: 0,
     confluence: 0,
+    apotheosis: 0,
     resGens: new Array(C.RES_COUNT).fill(0),
     resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     conduits: new Array(C.GEN_COUNT).fill(0),
@@ -725,6 +816,7 @@ export function createState(now = Date.now()) {
     laws: new Array(C.AETHER_LAWS.length).fill(0),
     vows: new Array(C.VOWS.length).fill(0),
     edicts: new Array(C.AEON_EDICTS.length).fill(0),
+    accords: new Array(C.LUMINARY_ACCORDS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     condenses: 0,
     surgeEnd: 0,
@@ -901,6 +993,41 @@ export function confluence(state) {
   state.conv = 0;
   state.unbind = 0;
   state.realize = 0;
+  return { ok: true, gain };
+}
+
+export function apotheosis(state) {
+  if (!canApotheosis(state)) return { ok: false, reason: "requirement" };
+  const gain = apotheosisGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.luminaries = state.luminaries.add(gain);
+  state.luminaryTotal = state.luminaryTotal.add(gain);
+  state.apotheosis += 1;
+
+  // Apotheosis is above every existing ladder. It wipes the run, all reset
+  // currencies and counters, and the entire Aeon cycle. Permanent investment
+  // tracks survive, as do banked and lifetime Luminaries: there is no layer
+  // above them, and the Apotheosis Relay is paid from banked Luminaries.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.echoes = D(0);
+  state.echoTotal = D(0);
+  state.axioms = D(0);
+  state.axiomTotal = D(0);
+  state.essence = D(0);
+  state.essenceTotal = D(0);
+  state.novae = D(0);
+  state.novaTotal = D(0);
+  state.aeons = D(0);
+  state.aeonTotal = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  state.trans = 0;
+  state.conv = 0;
+  state.unbind = 0;
+  state.realize = 0;
+  state.confluence = 0;
   return { ok: true, gain };
 }
 
@@ -1085,27 +1212,30 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canConfluence(state)
-    ? "confluence"
-    : canRealize(state)
-      ? "realize"
-      : canUnbind(state)
-        ? "unbind"
-        : canConverge(state)
-          ? "converge"
-          : canTranscend(state)
-            ? "transcend"
-            : canSingularity(state)
-              ? "singularity"
-              : canAscend(state)
-                ? "ascend"
-                : null;
+  const pending = canApotheosis(state)
+    ? "apotheosis"
+    : canConfluence(state)
+      ? "confluence"
+      : canRealize(state)
+        ? "realize"
+        : canUnbind(state)
+          ? "unbind"
+          : canConverge(state)
+            ? "converge"
+            : canTranscend(state)
+              ? "transcend"
+              : canSingularity(state)
+                ? "singularity"
+                : canAscend(state)
+                  ? "ascend"
+                  : null;
   // Relays only reset a run once it has had time to be productive. Without
   // this floor a fully automated game resets every fraction of a second, and
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
   if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
-    if (pending === "confluence") confluence(state);
+    if (pending === "apotheosis") apotheosis(state);
+    else if (pending === "confluence") confluence(state);
     else if (pending === "realize") realize(state);
     else if (pending === "unbind") unbind(state);
     else if (pending === "converge") converge(state);
