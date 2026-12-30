@@ -36,6 +36,7 @@ const EXPANSIONS = [
   { name: "Paragon", tag: "Sigil cycle", desc: "The reset beyond Infinitude grants Paragons; Sigils spend Aether and Paragons for permanent growth." },
   { name: "Apex", tag: "Seal cycle", desc: "The reset beyond Paragon grants Apexes; Seals spend Aether and Apexes for permanent growth." },
   { name: "Ultima", tag: "Mandate cycle", desc: "The deepest reset grants Ultimates; Mandates spend Aether and Ultimates for permanent growth." },
+  { name: "Pinnacle", tag: "Crest cycle", desc: "The reset above Ultima grants Pinnacles; Crests spend Aether and Pinnacles for permanent growth." },
 ];
 
 export class UI {
@@ -83,6 +84,8 @@ export class UI {
       apexSub: byId("apexSub"),
       ultimates: byId("ultimates"),
       ultimaSub: byId("ultimaSub"),
+      pinnacles: byId("pinnacles"),
+      pinnacleSub: byId("pinnacleSub"),
       tabs: byId("tabs"),
       expansions: byId("expansions"),
       view: byId("view"),
@@ -193,6 +196,8 @@ export class UI {
     this.el.apexSub.textContent = `total ${fmt(s.apexTotal)}`;
     this.el.ultimates.textContent = fmt(s.ultimates);
     this.el.ultimaSub.textContent = `total ${fmt(s.ultimaTotal)}`;
+    this.el.pinnacles.textContent = fmt(s.pinnacles);
+    this.el.pinnacleSub.textContent = `total ${fmt(s.pinnacleTotal)}`;
 
     // Progressive disclosure keeps the header clean in the early game.
     this._show("res-flux", true);
@@ -211,6 +216,7 @@ export class UI {
     this._show("res-paragons", s.paragon > 0 || s.paragons.gt(0) || s.paragonTotal.gt(0));
     this._show("res-apexes", s.apex > 0 || s.apexes.gt(0) || s.apexTotal.gt(0));
     this._show("res-ultimates", s.ultima > 0 || s.ultimates.gt(0) || s.ultimaTotal.gt(0));
+    this._show("res-pinnacles", s.pinnacle > 0 || s.pinnacles.gt(0) || s.pinnacleTotal.gt(0));
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -252,6 +258,7 @@ export class UI {
       sigils: () => this._sigils(now),
       seals: () => this._seals(now),
       mandates: () => this._mandates(now),
+      crests: () => this._crests(now),
       relays: () => this._relays(now),
       asc: () => this._asc(now),
       stats: () => this._stats(now),
@@ -298,6 +305,7 @@ export class UI {
       ["sigils", "Paragon Sigils"],
       ["seals", "Apex Seals"],
       ["mandates", "Ultima Mandates"],
+      ["crests", "Pinnacle Crests"],
     ]);
     const section = this.sections.permanent;
     if (section === "conduits") return nav + this._conduits(now);
@@ -312,24 +320,30 @@ export class UI {
     if (section === "sigils") return nav + this._sigils(now);
     if (section === "seals") return nav + this._seals(now);
     if (section === "mandates") return nav + this._mandates(now);
+    if (section === "crests") return nav + this._crests(now);
     return nav + this._res(now);
   }
 
   _gens(now) {
     const s = this.state;
-    let h = `<h2>Generators</h2><p class="hint">Buy generators with aether. They produce aether and a little flux every second.</p>`;
+    let h = `<h2>Generators</h2><p class="hint">Buy generators with aether. They produce aether and a little flux every second. Every ${C.GEN_MILESTONE_FIRST} units doubles the count threshold: each milestone reached multiplies that tier's output x${C.GEN_MILESTONE_POWER}, and the price of the next unit still grows ${C.GEN_COST_MULT}x.</p>`;
     for (let i = 0; i < C.GEN_COUNT; i++) {
       const g = C.GENERATORS[i];
       const cost = E.genUnitCost(s, i);
       const afford = s.aether.gte(cost);
-      const out = D(g.aether).mul(s.gens[i]).mul(D(C.UPG_POWER).pow(s.upg[i])).mul(E.conduitAetherMult(s, i));
-      const fluxOut = D(g.flux).mul(s.gens[i]).mul(E.conduitFluxMult(s, i));
+      const out = E.genAetherOutput(s, i);
+      const fluxOut = E.genFluxOutput(s, i);
+      const steps = E.genMilestoneSteps(s.gens[i]);
+      const next = E.genNextMilestone(s, i);
+      const milestone = steps > 0 ? ` · ${steps} milestone${steps === 1 ? "" : "s"} x${fmt(E.genMilestoneMult(s, i))}` : "";
+      const nextLine = next === null ? "all milestones reached" : `next milestone at ${fmtInt(next)} units`;
       const conduit = s.conduits[i] > 0 ? ` · conduit x${fmt(E.conduitAetherMult(s, i))}` : "";
       h += `<div class="row ${afford ? "" : "dim"}">
         <div class="row-main">
           <div class="row-title">${g.name} <span class="count">x${fmtInt(s.gens[i])}</span></div>
           <div class="row-desc">${g.desc}</div>
-          <div class="row-sub">+${fmt(out)} aether/s${g.flux ? ` · +${fmt(fluxOut)} flux/s` : ""}${conduit}</div>
+          <div class="row-sub">+${fmt(out)} aether/s${g.flux ? ` · +${fmt(fluxOut)} flux/s` : ""}${conduit}${milestone}</div>
+          <div class="row-sub">${nextLine}</div>
         </div>
         <div class="row-actions">
           <button data-action="buy-gen" data-i="${i}" ${afford ? "" : "disabled"}>Buy ${fmt(cost)}</button>
@@ -774,6 +788,33 @@ export class UI {
     return h;
   }
 
+  _crests(now) {
+    const s = this.state;
+    let h = `<h2>Pinnacle Crests</h2>
+      <p class="hint">Crests are permanent and infinite after the first Pinnacle. Every level spends <strong>both aether and banked Pinnacles</strong>; lifetime Pinnacles keep powering the global multiplier, so spending cannot weaken you. Aether cost grows 1e${Math.round(Math.log10(C.CREST_AETHER_COST_MULT))}x and Pinnacle cost grows 1e${Math.round(Math.log10(C.CREST_PINNACLE_COST_MULT))}x per level, far faster than every effect.</p>
+      <div class="row"><div class="row-main">
+        <div class="row-title">Pinnacle record</div>
+        <div class="row-sub">${fmt(s.pinnacles)} banked · ${fmt(s.pinnacleTotal)} lifetime → aether x${fmt(D(1).add(s.pinnacleTotal).pow(C.PINNACLE_MULT_EXP))}</div>
+      </div></div>`;
+    for (let i = 0; i < C.PINNACLE_CRESTS.length; i++) {
+      const crest = C.PINNACLE_CRESTS[i];
+      const cost = E.crestCost(s, i);
+      const afford = s.aether.gte(cost.aether) && s.pinnacles.gte(cost.pinnacles);
+      const level = s.crests[i];
+      h += `<div class="row ${afford ? "" : "dim"}">
+        <div class="row-main">
+          <div class="row-title">${crest.name} <span class="count">Lv ${fmtInt(level)}</span></div>
+          <div class="row-desc">${crest.desc} Total x${fmt(D(crest.power).pow(level))}.</div>
+          <div class="row-sub">Cost: ${fmt(cost.aether)} aether + ${fmt(cost.pinnacles)} Pinnacles</div>
+        </div>
+        <div class="row-actions">
+          <button data-action="buy-crest" data-i="${i}" ${afford ? "" : "disabled"}>Raise</button>
+        </div>
+      </div>`;
+    }
+    return h;
+  }
+
   _relays(now) {
     const s = this.state;
     let h = `<h2>Relays</h2>
@@ -791,6 +832,7 @@ export class UI {
       { title: "Paragon Relays", cur: "paragons", note: "Bought with banked Paragons after the first Paragon; lifetime Paragons keep their multiplier forever." },
       { title: "Apex Relays", cur: "apexes", note: "Bought with banked Apexes after the first Apex; lifetime Apexes keep their multiplier forever." },
       { title: "Ultima Relays", cur: "ultimates", note: "Bought with banked Ultimates after the first Ultima; lifetime Ultimates keep their multiplier forever." },
+      { title: "Pinnacle Relays", cur: "pinnacles", note: "Bought with banked Pinnacles after the first Pinnacle; lifetime Pinnacles keep their multiplier forever." },
     ];
     for (const grp of groups) {
       h += `<h2>${grp.title}</h2><p class="hint">${grp.note}</p>`;
@@ -877,6 +919,9 @@ export class UI {
     const vreq = E.ultimaReq(s);
     const vgain = E.ultimaGain(s);
     const vcan = E.canUltima(s);
+    const pnreq = E.pinnacleReq(s);
+    const pngain = E.pinnacleGain(s);
+    const pncan = E.canPinnacle(s);
 
     return `<h2>Ascension</h2>
       <p class="hint">Ascension resets this run (aether, flux, generators, upgrades, amplifiers) and grants Stardust. Stardust permanently multiplies all aether production. Requirements scale ${C.ASC_REQ_MULT}x each time, so resets are never swept.</p>
@@ -1031,6 +1076,17 @@ export class UI {
         can: vcan,
         action: "ultima",
         label: "Reach Ultima",
+      })}
+      <h2>Pinnacle</h2>
+      <p class="hint">The reset above Ultima. It restarts every lower ladder — including the whole Ultima cycle — and grants permanent Pinnacles, which multiply aether to the sixteenth power. Crests, Mandates, Seals, Sigils, Tenets, Doctrines, Decrees, Accords, Edicts, Vows, Aether Laws, Conduits, Attunements, Relays, Resonance and Harmony survive. The requirement jumps 1e${Math.round(Math.log10(C.PINNACLE_REQ_MULT))}x each time and rewards are based on that threshold, never overshoot.</p>
+      ${this._prestigeRow({
+        title: "Pinnacle",
+        count: `x${fmtInt(s.pinnacle)}`,
+        desc: `Need ${fmt(pnreq)} lifetime Ultimates. You have ${fmt(s.ultimaTotal)}.`,
+        sub: `Gain: ${fmt(pngain)} Pinnacles · total ${fmt(s.pinnacleTotal)} → aether x${fmt(D(1).add(s.pinnacleTotal).pow(C.PINNACLE_MULT_EXP))}`,
+        can: pncan,
+        action: "pinnacle",
+        label: "Reach Pinnacle",
       })}`;
   }
 
@@ -1043,7 +1099,7 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Play time</div><div class="row-sub">${fmtTime(s.playSeconds)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Save age</div><div class="row-sub">${fmtTime(Math.max(0, (now - s.started) / 1000))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Harvests</div><div class="row-sub">${fmtInt(s.clicks)}</div></div></div>
-      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences / Convergences / Unbindings / Realizations / Confluences / Apotheoses / Zeniths / Eternities / Infinitudes / Paragons / Apexes / Ultimas</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)} / ${fmtInt(s.conv)} / ${fmtInt(s.unbind)} / ${fmtInt(s.realize)} / ${fmtInt(s.confluence)} / ${fmtInt(s.apotheosis)} / ${fmtInt(s.zenith)} / ${fmtInt(s.eternity)} / ${fmtInt(s.infinitude)} / ${fmtInt(s.paragon)} / ${fmtInt(s.apex)} / ${fmtInt(s.ultima)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences / Convergences / Unbindings / Realizations / Confluences / Apotheoses / Zeniths / Eternities / Infinitudes / Paragons / Apexes / Ultimas / Pinnacles</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)} / ${fmtInt(s.conv)} / ${fmtInt(s.unbind)} / ${fmtInt(s.realize)} / ${fmtInt(s.confluence)} / ${fmtInt(s.apotheosis)} / ${fmtInt(s.zenith)} / ${fmtInt(s.eternity)} / ${fmtInt(s.infinitude)} / ${fmtInt(s.paragon)} / ${fmtInt(s.apex)} / ${fmtInt(s.ultima)} / ${fmtInt(s.pinnacle)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Echoes (banked / lifetime)</div><div class="row-sub">${fmt(s.echoes)} / ${fmt(s.echoTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Axioms (banked / cycle total)</div><div class="row-sub">${fmt(s.axioms)} / ${fmt(s.axiomTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Essence (banked / lifetime)</div><div class="row-sub">${fmt(s.essence)} / ${fmt(s.essenceTotal)}</div></div></div>
@@ -1056,6 +1112,7 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Paragons (banked / lifetime)</div><div class="row-sub">${fmt(s.paragons)} / ${fmt(s.paragonTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Apexes (banked / lifetime)</div><div class="row-sub">${fmt(s.apexes)} / ${fmt(s.apexTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Ultimates (banked / lifetime)</div><div class="row-sub">${fmt(s.ultimates)} / ${fmt(s.ultimaTotal)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Pinnacles (banked / lifetime)</div><div class="row-sub">${fmt(s.pinnacles)} / ${fmt(s.pinnacleTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Conduit levels</div><div class="row-sub">${fmtInt(s.conduits.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Attunement levels</div><div class="row-sub">${fmtInt(s.attunements.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Aether Law levels</div><div class="row-sub">${fmtInt(s.laws.reduce((a, b) => a + b, 0))}</div></div></div>
@@ -1068,6 +1125,8 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Paragon Sigil levels</div><div class="row-sub">${fmtInt(s.sigils.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Apex Seal levels</div><div class="row-sub">${fmtInt(s.seals.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Ultima Mandate levels</div><div class="row-sub">${fmtInt(s.mandates.reduce((a, b) => a + b, 0))}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Pinnacle Crest levels</div><div class="row-sub">${fmtInt(s.crests.reduce((a, b) => a + b, 0))}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Generator milestones</div><div class="row-sub">${fmtInt(s.gens.reduce((a, b) => a + E.genMilestoneSteps(b), 0))} reached</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Relays active</div><div class="row-sub">${relayCount} / ${C.RELAYS.length}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Global multiplier</div><div class="row-sub">x${fmt(E.globalMult(s, now))}</div></div></div>
       <div class="row"><div class="row-actions">

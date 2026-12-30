@@ -380,7 +380,7 @@ test("v13 saves migrate forward, insert the Apex slot and keep legacy relay flag
   old.paragonTotal = "9";
   old.paragon = 2;
   old.sigils[0] = 3;
-  const legacyOrder = C.RELAYS.filter((r) => r.id !== "apex" && r.id !== "ultima");
+  const legacyOrder = C.RELAYS.filter((r) => !["apex", "ultima", "pinnacle"].includes(r.id));
   assert.equal(legacyOrder.length, 19, "v13 payloads carry nineteen relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "paragon", "infinitude", "realize"]) {

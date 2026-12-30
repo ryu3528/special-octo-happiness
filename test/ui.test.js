@@ -103,8 +103,8 @@ test("every tab renders cleanly mid-run", () => {
   s.amp = 2;
   s.flux = D("1.2e6");
   s.resonance = D("3.4e4");
-  s.resGens = [8, 3, 1, 0, 0, 0];
-  s.resUpg = [2, 1, 0, 0, 0, 0, 0];
+  s.resGens = [8, 3, 1, ...new Array(C.RES_COUNT - 3).fill(0)];
+  s.resUpg = [2, 1, ...new Array(C.RES_UPGRADES.length - 2).fill(0)];
   s.conduits = [4, 2, 1, ...new Array(C.GEN_COUNT - 3).fill(0)];
   for (const tab of TABS) assertClean(render(s, tab), `mid/${tab}`);
 });
@@ -140,8 +140,8 @@ test("every tab renders cleanly at googology scale", () => {
   s.realize = 42;
   s.vows = new Array(C.VOWS.length).fill(61);
   s.resonance = D("1e12000");
-  s.resGens = [300, 200, 100, 50, 20, 10];
-  s.resUpg = new Array(7).fill(400);
+  s.resGens = [300, 200, 100, 50, 20, 10, ...new Array(C.RES_COUNT - 6).fill(0)];
+  s.resUpg = new Array(C.RES_UPGRADES.length).fill(400);
   s.conduits = [188500, 10, 6, 5, 1, ...new Array(C.GEN_COUNT - 5).fill(0)];
   s.attunements = new Array(C.ATTUNEMENTS.length).fill(21347);
   s.laws = new Array(C.AETHER_LAWS.length).fill(5432);

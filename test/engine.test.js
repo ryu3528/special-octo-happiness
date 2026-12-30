@@ -301,16 +301,16 @@ test("save round-trips the resonance/transcendence fields", () => {
   s.echoes = D(7);
   s.echoTotal = D(9);
   s.trans = 3;
-  s.resGens = [4, 0, 1, 0, 0, 0];
-  s.resUpg = [2, 1, 0, 0, 0, 0, 0];
+  s.resGens = [4, 0, 1, ...new Array(C.RES_COUNT - 3).fill(0)];
+  s.resUpg = [2, 1, ...new Array(C.RES_UPGRADES.length - 2).fill(0)];
   const back = deserialize(serialize(s));
   assert.ok(back);
   assert.equal(back.resonance.toString(), "1234");
   assert.equal(back.echoes.toString(), "7");
   assert.equal(back.echoTotal.toString(), "9");
   assert.equal(back.trans, 3);
-  assert.deepEqual(back.resGens, [4, 0, 1, 0, 0, 0]);
-  assert.deepEqual(back.resUpg, [2, 1, 0, 0, 0, 0, 0]);
+  assert.deepEqual(back.resGens, [4, 0, 1, ...new Array(C.RES_COUNT - 3).fill(0)]);
+  assert.deepEqual(back.resUpg, [2, 1, ...new Array(C.RES_UPGRADES.length - 2).fill(0)]);
 });
 
 test("v1 saves migrate forward with zeroed new fields", () => {
@@ -345,8 +345,8 @@ test("v1 saves migrate forward with zeroed new fields", () => {
   assert.equal(back.resonance.toString(), "0");
   assert.equal(back.echoes.toString(), "0");
   assert.equal(back.trans, 0);
-  assert.deepEqual(back.resGens, [0, 0, 0, 0, 0, 0]);
-  assert.deepEqual(back.resUpg, [0, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(back.resGens, new Array(C.RES_COUNT).fill(0));
+  assert.deepEqual(back.resUpg, new Array(C.RES_UPGRADES.length).fill(0));
 });
 
 test("resonator bulk cost matches unit cost for k=1", () => {

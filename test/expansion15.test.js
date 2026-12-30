@@ -420,7 +420,7 @@ test("v14 saves migrate forward, insert the Ultima slot and keep legacy relay fl
   old.apexTotal = "9";
   old.apex = 2;
   old.seals[0] = 3;
-  const legacyOrder = C.RELAYS.filter((r) => r.id !== "ultima");
+  const legacyOrder = C.RELAYS.filter((r) => !["ultima", "pinnacle"].includes(r.id));
   assert.equal(legacyOrder.length, 20, "v14 payloads carry twenty relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "apex", "infinitude", "realize"]) {
@@ -470,7 +470,7 @@ test("older saves still migrate cleanly through the new version", () => {
   delete old.ultimaTotal;
   delete old.ultima;
   delete old.mandates;
-  const v13Order = C.RELAYS.filter((r) => r.id !== "apex" && r.id !== "ultima");
+  const v13Order = C.RELAYS.filter((r) => !["apex", "ultima", "pinnacle"].includes(r.id));
   old.relays = v13Order.map(() => 0);
   old.relays[v13Order.findIndex((r) => r.id === "infinitude")] = 1;
   const back = deserialize(JSON.stringify(old));

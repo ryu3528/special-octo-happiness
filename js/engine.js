@@ -85,6 +85,93 @@ export function genUnitCost(state, i) {
     .mul(genStackCostMult(state, i));
 }
 
+// ---- generator count milestones -------------------------------------------
+
+/**
+ * Count thresholds passed by `count` units of one tier: 25, 50, 100, 200, ...
+ *
+ * Output grows with these milestones only as a power law, while the unit price
+ * grows exponentially in the count, so the cost curve always wins (see the
+ * GEN_MILESTONE_* block in config.js). The result is clamped to
+ * GEN_MILESTONE_MAX_STEPS because a tampered count of 1e12 would otherwise
+ * still be fine, but the clamp keeps any future count cap safely bounded.
+ */
+export function genMilestoneSteps(count) {
+  const n = Number(count);
+  if (!Number.isFinite(n) || n < C.GEN_MILESTONE_FIRST) return 0;
+  const steps =
+    Math.floor(Math.log(n / C.GEN_MILESTONE_FIRST) / Math.log(C.GEN_MILESTONE_STEP) + 1e-9) + 1;
+  return Math.max(0, Math.min(C.GEN_MILESTONE_MAX_STEPS, steps));
+}
+
+/**
+ * Cached milestone multipliers, indexed by step count. Decimals are immutable,
+ * so one instance per step can be shared by every tier and every call site:
+ * this keeps the production hot path free of a `pow` per tier per frame.
+ */
+const MILESTONE_MULT = [];
+
+/** Multiplier contributed by the milestones reached at `count` units. */
+export function genMilestoneMultFor(count) {
+  const steps = genMilestoneSteps(count);
+  if (steps === 0) return Decimal.ONE;
+  let mult = MILESTONE_MULT[steps];
+  if (!mult) {
+    mult = D(C.GEN_MILESTONE_POWER).pow(steps);
+    MILESTONE_MULT[steps] = mult;
+  }
+  return mult;
+}
+
+/** Multiplier contributed by tier `i`'s current unit count. */
+export function genMilestoneMult(state, i) {
+  assertGenerator(i);
+  return genMilestoneMultFor(state.gens[i]);
+}
+
+/** Next count at which tier `i` gains another milestone (null once capped). */
+export function genNextMilestone(state, i) {
+  assertGenerator(i);
+  const steps = genMilestoneSteps(state.gens[i]);
+  if (steps >= C.GEN_MILESTONE_MAX_STEPS) return null;
+  const next = Math.ceil(C.GEN_MILESTONE_FIRST * Math.pow(C.GEN_MILESTONE_STEP, steps));
+  return next <= MAX_GEN_COUNT ? next : null;
+}
+
+/**
+ * Aether per second produced by tier `i` on its own: unit count x upgrade
+ * stack x Conduit stack x count milestones. This is the single source of truth
+ * for a tier's output, so the UI, the relays, the simulator and the economy can
+ * never disagree about what a tier produces.
+ */
+export function genAetherOutput(state, i) {
+  assertGenerator(i);
+  return D(C.GENERATORS[i].aether)
+    .mul(state.gens[i])
+    .mul(D(C.UPG_POWER).pow(state.upg[i]))
+    .mul(conduitAetherMult(state, i))
+    .mul(genMilestoneMult(state, i));
+}
+
+/** Flux per second produced by tier `i` on its own (upgrades do not lift flux). */
+export function genFluxOutput(state, i) {
+  assertGenerator(i);
+  return D(C.GENERATORS[i].flux).mul(state.gens[i]).mul(conduitFluxMult(state, i));
+}
+
+/**
+ * Aether per second that one more unit of tier `i` would add right now. Uses
+ * the milestone multiplier the *next* count would reach, so a purchase that
+ * crosses a threshold is valued at its true marginal worth.
+ */
+export function genMarginalAether(state, i) {
+  assertGenerator(i);
+  return D(C.GENERATORS[i].aether)
+    .mul(D(C.UPG_POWER).pow(state.upg[i]))
+    .mul(conduitAetherMult(state, i))
+    .mul(genMilestoneMultFor(state.gens[i] + 1));
+}
+
 export function genBulkCost(state, i, k) {
   assertGenerator(i);
   if (!Number.isInteger(k) || k < 0) throw new RangeError(`generator count ${k}`);
@@ -181,10 +268,7 @@ export function maxAffordableConduit(state, i) {
 export function conduitValue(state, i) {
   assertConduit(i);
   const c = C.CONDUITS[i];
-  const out = D(C.GENERATORS[i].aether)
-    .mul(state.gens[i])
-    .mul(D(C.UPG_POWER).pow(state.upg[i]))
-    .mul(conduitAetherMult(state, i));
+  const out = genAetherOutput(state, i);
   if (out.isZero()) return D(0);
   return out.mul(c.power - 1).div(conduitUnitCost(state, i));
 }
@@ -618,6 +702,48 @@ export function buyMandate(state, i) {
   return { ok: true, cost };
 }
 
+// ---- Pinnacle Crests (Aether + Pinnacle shop) ------------------------------
+
+function assertCrest(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.PINNACLE_CRESTS.length) {
+    throw new RangeError(`pinnacle crest index ${i}`);
+  }
+}
+
+/** Aether and banked-Pinnacle price of the next Crest level. */
+export function crestCost(state, i) {
+  assertCrest(i);
+  const crest = C.PINNACLE_CRESTS[i];
+  const level = state.crests[i];
+  return {
+    aether: D(crest.baseAether).mul(D(C.CREST_AETHER_COST_MULT).pow(level)),
+    pinnacles: D(crest.basePinnacles).mul(D(C.CREST_PINNACLE_COST_MULT).pow(level)),
+  };
+}
+
+/** Permanent Crest multipliers, keyed by Crest id. */
+export function crestMods(state) {
+  const out = {};
+  for (let i = 0; i < C.PINNACLE_CRESTS.length; i++) {
+    const crest = C.PINNACLE_CRESTS[i];
+    out[crest.id] = D(crest.power).pow(state.crests[i]);
+  }
+  return out;
+}
+
+/** Crests are atomic dual-currency purchases, like every deep shop. */
+export function buyCrest(state, i) {
+  assertCrest(i);
+  const cost = crestCost(state, i);
+  if (state.aether.lt(cost.aether) || state.pinnacles.lt(cost.pinnacles)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "pinnacles", cost.pinnacles);
+  state.crests[i] += 1;
+  return { ok: true, cost };
+}
+
 // ---- Relays (permanent automation) ---------------------------------------
 
 const RELAY_INDEX = Object.fromEntries(C.RELAYS.map((r, i) => [r.id, i]));
@@ -666,6 +792,7 @@ export function globalMult(state, now = Date.now()) {
   const paragonTotal = Decimal.max(state.paragons, state.paragonTotal);
   const apexTotal = Decimal.max(state.apexes, state.apexTotal);
   const ultimaTotal = Decimal.max(state.ultimates, state.ultimaTotal);
+  const pinnacleTotal = Decimal.max(state.pinnacles, state.pinnacleTotal);
   const axiomMult = D(1).add(axiomTotal).pow(C.CONVERGE_MULT_EXP);
   const essenceMult = D(1).add(essenceTotal).pow(C.UNBIND_MULT_EXP);
   const novaMult = D(1).add(novaTotal).pow(C.REALIZE_MULT_EXP);
@@ -677,6 +804,7 @@ export function globalMult(state, now = Date.now()) {
   const paragonMult = D(1).add(paragonTotal).pow(C.PARAGON_MULT_EXP);
   const apexMult = D(1).add(apexTotal).pow(C.APEX_MULT_EXP);
   const ultimaMult = D(1).add(ultimaTotal).pow(C.ULTIMA_MULT_EXP);
+  const pinnacleMult = D(1).add(pinnacleTotal).pow(C.PINNACLE_MULT_EXP);
   const ampMult = D(C.AMP_POWER).pow(state.amp);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
@@ -691,6 +819,7 @@ export function globalMult(state, now = Date.now()) {
   const sigils = sigilMods(state);
   const seals = sealMods(state);
   const mandates = mandateMods(state);
+  const crests = crestMods(state);
   return stardustMult
     .mul(coresMult)
     .mul(echoMult)
@@ -705,6 +834,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(paragonMult)
     .mul(apexMult)
     .mul(ultimaMult)
+    .mul(pinnacleMult)
     .mul(ampMult)
     .mul(surge)
     .mul(res.aether)
@@ -718,18 +848,19 @@ export function globalMult(state, now = Date.now()) {
     .mul(tenets.aether)
     .mul(sigils.aether)
     .mul(seals.aether)
-    .mul(mandates.aether);
+    .mul(mandates.aether)
+    .mul(crests.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
 export function baseAetherPS(state) {
   let total = D(0);
   for (let i = 0; i < C.GEN_COUNT; i++) {
-    if (state.gens[i] === 0) continue;
-    const g = C.GENERATORS[i];
-    total = total.add(
-      D(g.aether).mul(state.gens[i]).mul(D(C.UPG_POWER).pow(state.upg[i])).mul(conduitAetherMult(state, i))
-    );
+    // `!count` skips both an empty tier and a state array that is shorter than
+    // the configured ladder, so a partial or hand-built state can never feed
+    // `undefined` into a Decimal (a throw in the render path).
+    if (!state.gens[i]) continue;
+    total = total.add(genAetherOutput(state, i));
   }
   return total;
 }
@@ -742,8 +873,8 @@ export function aetherPS(state, now = Date.now()) {
 export function fluxPS(state) {
   let total = D(0);
   for (let i = 0; i < C.GEN_COUNT; i++) {
-    if (state.gens[i] === 0 || C.GENERATORS[i].flux === 0) continue;
-    total = total.add(D(C.GENERATORS[i].flux).mul(state.gens[i]).mul(conduitFluxMult(state, i)));
+    if (!state.gens[i] || C.GENERATORS[i].flux === 0) continue;
+    total = total.add(genFluxOutput(state, i));
   }
   return total
     .mul(D(1).add(D(0.25).mul(state.amp)))
@@ -758,7 +889,8 @@ export function fluxPS(state) {
     .mul(tenetMods(state).flux)
     .mul(sigilMods(state).flux)
     .mul(sealMods(state).flux)
-    .mul(mandateMods(state).flux);
+    .mul(mandateMods(state).flux)
+    .mul(crestMods(state).flux);
 }
 export function clickGain(state, now = Date.now()) {
   const ps = aetherPS(state, now);
@@ -805,7 +937,8 @@ export function condenseGain(state, now = Date.now()) {
     .mul(tenetMods(state).condense)
     .mul(sigilMods(state).condense)
     .mul(sealMods(state).condense)
-    .mul(mandateMods(state).condense);
+    .mul(mandateMods(state).condense)
+    .mul(crestMods(state).condense);
 }
 
 // ---- resonance ------------------------------------------------------------
@@ -850,7 +983,7 @@ export function maxAffordableRes(state, i) {
 export function resonancePS(state) {
   let total = D(0);
   for (let i = 0; i < C.RES_COUNT; i++) {
-    if (state.resGens[i] === 0) continue;
+    if (!state.resGens[i]) continue;
     const r = C.RESONATORS[i];
     total = total.add(D(r.res).mul(state.resGens[i]));
   }
@@ -866,7 +999,8 @@ export function resonancePS(state) {
     .mul(tenetMods(state).resonance)
     .mul(sigilMods(state).resonance)
     .mul(sealMods(state).resonance)
-    .mul(mandateMods(state).resonance);
+    .mul(mandateMods(state).resonance)
+    .mul(crestMods(state).resonance);
 }
 
 export function resUpgCost(state, i) {
@@ -907,6 +1041,7 @@ export function ascensionGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .floor();
 }
 
@@ -933,6 +1068,7 @@ export function singularityGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .floor();
 }
 
@@ -971,6 +1107,7 @@ export function transcendenceGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .floor();
 }
 
@@ -1007,6 +1144,7 @@ export function convergenceGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .floor();
 }
 
@@ -1033,6 +1171,7 @@ export function unbindingGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .floor();
 }
 
@@ -1064,6 +1203,7 @@ export function realizationGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .mul(vowMods(state).nova)
     .floor();
 }
@@ -1096,6 +1236,7 @@ export function confluenceGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .mul(accordMods(state).aeon)
     .floor();
 }
@@ -1129,6 +1270,7 @@ export function apotheosisGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .mul(decreeMods(state).luminary)
     .floor();
 }
@@ -1163,6 +1305,7 @@ export function zenithGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .floor();
 }
 
@@ -1196,6 +1339,7 @@ export function eternityGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .mul(tenetMods(state).eternity)
     .floor();
 }
@@ -1230,6 +1374,7 @@ export function infinitudeGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .mul(sigilMods(state).infinitude)
     .floor();
 }
@@ -1278,6 +1423,8 @@ export function createState(now = Date.now()) {
     apexTotal: D(0),
     ultimates: D(0),
     ultimaTotal: D(0),
+    pinnacles: D(0),
+    pinnacleTotal: D(0),
     asc: 0,
     sing: 0,
     trans: 0,
@@ -1292,6 +1439,7 @@ export function createState(now = Date.now()) {
     paragon: 0,
     apex: 0,
     ultima: 0,
+    pinnacle: 0,
     resGens: new Array(C.RES_COUNT).fill(0),
     resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     conduits: new Array(C.GEN_COUNT).fill(0),
@@ -1306,6 +1454,7 @@ export function createState(now = Date.now()) {
     sigils: new Array(C.PARAGON_SIGILS.length).fill(0),
     seals: new Array(C.APEX_SEALS.length).fill(0),
     mandates: new Array(C.ULTIMA_MANDATES.length).fill(0),
+    crests: new Array(C.PINNACLE_CRESTS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     condenses: 0,
     surgeEnd: 0,
@@ -1666,6 +1815,7 @@ export function paragonGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .mul(sealMods(state).paragon)
     .floor();
 }
@@ -1748,6 +1898,7 @@ export function apexGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
     .mul(mandateMods(state).apex)
     .floor();
 }
@@ -1832,6 +1983,8 @@ export function ultimaGain(state) {
     .mul(sigilMods(state).prestige)
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
+    .mul(crestMods(state).ultima)
     .floor();
 }
 
@@ -1890,6 +2043,96 @@ export function ultima(state) {
   state.infinitude = 0;
   state.paragon = 0;
   state.apex = 0;
+  return { ok: true, gain };
+}
+
+// ---- pinnacle (fifteenth reset layer) ---------------------------------------
+
+export function pinnacleReq(state) {
+  return D(C.PINNACLE_REQ_ULTIMA_BASE).mul(D(C.PINNACLE_REQ_MULT).pow(state.pinnacle));
+}
+
+/**
+ * Pinnacles are threshold-derived, like every deep layer: overshoot never feeds
+ * back into the reward, and the 1/16 exponent matches the sixteenth-power
+ * lifetime multiplier. Crest of Ascendancy feeds the Ultima reward this reset
+ * is gated on (and, through it, the Pinnacle requirement).
+ */
+export function pinnacleGain(state) {
+  const ratio = pinnacleReq(state).div(C.PINNACLE_REQ_ULTIMA_BASE);
+  return ratio
+    .pow(C.PINNACLE_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
+    .mul(tenetMods(state).prestige)
+    .mul(sigilMods(state).prestige)
+    .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
+    .floor();
+}
+
+/** Requirement is the lifetime Ultima record of the current cycle. */
+export function canPinnacle(state) {
+  return state.ultimaTotal.gte(pinnacleReq(state));
+}
+
+export function pinnacle(state) {
+  if (!canPinnacle(state)) return { ok: false, reason: "requirement" };
+  const gain = pinnacleGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.pinnacles = state.pinnacles.add(gain);
+  state.pinnacleTotal = state.pinnacleTotal.add(gain);
+  addCounter(state, "pinnacle");
+
+  // Pinnacle restarts the complete Ultima-and-below cycle. The Pinnacle
+  // balance, its lifetime total, Crests, and every older permanent investment
+  // survive; banked Pinnacles can buy the Crest shop and the Pinnacle Relay
+  // immediately after the reset.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.echoes = D(0);
+  state.echoTotal = D(0);
+  state.axioms = D(0);
+  state.axiomTotal = D(0);
+  state.essence = D(0);
+  state.essenceTotal = D(0);
+  state.novae = D(0);
+  state.novaTotal = D(0);
+  state.aeons = D(0);
+  state.aeonTotal = D(0);
+  state.luminaries = D(0);
+  state.luminaryTotal = D(0);
+  state.zeniths = D(0);
+  state.zenithTotal = D(0);
+  state.eternities = D(0);
+  state.eternityTotal = D(0);
+  state.infinitudes = D(0);
+  state.infinitudeTotal = D(0);
+  state.paragons = D(0);
+  state.paragonTotal = D(0);
+  state.apexes = D(0);
+  state.apexTotal = D(0);
+  state.ultimates = D(0);
+  state.ultimaTotal = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  state.trans = 0;
+  state.conv = 0;
+  state.unbind = 0;
+  state.realize = 0;
+  state.confluence = 0;
+  state.apotheosis = 0;
+  state.zenith = 0;
+  state.eternity = 0;
+  state.infinitude = 0;
+  state.paragon = 0;
+  state.apex = 0;
+  state.ultima = 0;
   return { ok: true, gain };
 }
 
@@ -2082,7 +2325,9 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canUltima(state)
+  const pending = canPinnacle(state)
+    ? "pinnacle"
+    : canUltima(state)
     ? "ultima"
     : canApex(state)
     ? "apex"
@@ -2116,7 +2361,8 @@ export function runAutomation(state, now = Date.now()) {
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
   if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
-    if (pending === "ultima") ultima(state);
+    if (pending === "pinnacle") pinnacle(state);
+    else if (pending === "ultima") ultima(state);
     else if (pending === "apex") apex(state);
     else if (pending === "paragon") paragon(state);
     else if (pending === "infinitude") infinitude(state);
@@ -2149,7 +2395,7 @@ export function runAutomation(state, now = Date.now()) {
     let best = -1;
     let bestValue = D(0);
     for (let i = 0; i < C.GEN_COUNT; i++) {
-      if (state.gens[i] === 0) continue;
+      if (!state.gens[i]) continue;
       if (state.aether.lt(conduitUnitCost(state, i))) continue;
       const v = conduitValue(state, i);
       if (v.gt(bestValue)) {
@@ -2174,7 +2420,7 @@ export function runAutomation(state, now = Date.now()) {
     let best = -1;
     let bestCost = null;
     for (let i = 0; i < C.GEN_COUNT; i++) {
-      if (state.gens[i] === 0) continue;
+      if (!state.gens[i]) continue;
       const cost = upgCost(state, i);
       if (state.aether.lt(cost)) continue;
       if (bestCost === null || cost.lt(bestCost)) {
@@ -2194,10 +2440,9 @@ export function runAutomation(state, now = Date.now()) {
     for (let i = 0; i < C.GEN_COUNT; i++) {
       const cost = genUnitCost(state, i);
       if (state.aether.lt(cost)) continue;
-      const out = D(C.GENERATORS[i].aether)
-        .mul(D(C.UPG_POWER).pow(state.upg[i]))
-        .mul(conduitAetherMult(state, i));
-      const ratio = out.div(cost);
+      // Marginal value, so a purchase that crosses a count milestone is
+      // ranked at what it is actually worth.
+      const ratio = genMarginalAether(state, i).div(cost);
       if (ratio.gt(bestRatio)) {
         bestRatio = ratio;
         best = i;
@@ -2265,12 +2510,56 @@ export function tick(state, dt, now = Date.now()) {
 }
 
 /**
+ * Advance the game by `dt` seconds of real time with the automation pass
+ * interleaved, exactly like live play.
+ *
+ * Short frames (the normal 100 ms game loop) are a single tick plus one
+ * automation pass. A long frame — a backgrounded tab, a sleeping laptop, a
+ * resumed debugger — is replayed in OFFLINE_STEP_SECONDS chunks with
+ * `runAutomation` between them, so a single catch-up frame cannot hand the
+ * player hours of production that no purchase or reset was allowed to spend.
+ * Without the chunking, idle play silently stopped acting for the length of the
+ * stall and then dumped the whole interval at once.
+ */
+export function advance(state, dt, now = Date.now()) {
+  if (!(dt > 0) || !Number.isFinite(dt)) {
+    return { aether: D(0), flux: D(0), resonance: D(0), seconds: 0 };
+  }
+  const capped = Math.min(dt, C.OFFLINE_CAP_SECONDS);
+  const stamp = Number.isFinite(now) && now >= 0 ? now : Date.now();
+  if (capped <= C.OFFLINE_STEP_SECONDS) {
+    const gained = tick(state, capped, stamp);
+    runAutomation(state, stamp);
+    return { aether: gained.aether, flux: gained.flux, resonance: gained.resonance, seconds: capped };
+  }
+  const start = stamp - capped * 1000;
+  let left = capped;
+  let elapsed = 0;
+  let aether = D(0);
+  let flux = D(0);
+  let resonance = D(0);
+  while (left > 0) {
+    const step = Math.min(left, C.OFFLINE_STEP_SECONDS);
+    elapsed += step;
+    const t = start + elapsed * 1000;
+    const gained = tick(state, step, t);
+    aether = aether.add(gained.aether);
+    flux = flux.add(gained.flux);
+    resonance = resonance.add(gained.resonance);
+    runAutomation(state, t);
+    left -= step;
+  }
+  return { aether, flux, resonance, seconds: capped };
+}
+
+/**
  * Apply offline progress based on the stored timestamp.
  *
- * Away time is replayed in OFFLINE_STEP_SECONDS chunks with the automation pass
- * run between them, exactly like live play. Before this, a player with relays
- * installed earned production while away but no purchases or resets, so
- * automation silently stopped the moment the tab closed.
+ * Away time is replayed through `advance`, so it is simulated in
+ * OFFLINE_STEP_SECONDS chunks with the automation pass run between them.
+ * Before this, a player with relays installed earned production while away but
+ * no purchases or resets, so automation silently stopped the moment the tab
+ * closed.
  */
 export function applyOffline(state, now = Date.now()) {
   if (!Number.isFinite(now) || now < 0) {
@@ -2287,23 +2576,7 @@ export function applyOffline(state, now = Date.now()) {
     state.last = now;
     return { aether: D(0), flux: D(0), resonance: D(0), seconds: 0 };
   }
-  const start = now - dt * 1000;
-  let left = dt;
-  let elapsed = 0;
-  let aether = D(0);
-  let flux = D(0);
-  let resonance = D(0);
-  while (left > 0) {
-    const step = Math.min(left, C.OFFLINE_STEP_SECONDS);
-    elapsed += step;
-    const t = start + elapsed * 1000;
-    const gained = tick(state, step, t);
-    aether = aether.add(gained.aether);
-    flux = flux.add(gained.flux);
-    resonance = resonance.add(gained.resonance);
-    runAutomation(state, t);
-    left -= step;
-  }
+  const gained = advance(state, dt, now);
   state.last = now;
-  return { aether, flux, resonance, seconds: dt };
+  return { aether: gained.aether, flux: gained.flux, resonance: gained.resonance, seconds: dt };
 }
