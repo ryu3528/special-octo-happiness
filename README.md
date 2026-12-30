@@ -1,6 +1,6 @@
 # Aetherbound
 
-A small, self-contained incremental game about growing one primary number — **Aether** — as far as mathematics will let it. There is no build step, dependency, puzzle, or mini-game: only production, purchases, permanent multipliers, automation, and sixteen reset layers.
+A small, self-contained incremental game about growing one primary number — **Aether** — as far as mathematics will let it. There is no build step, dependency, puzzle, or mini-game: only production, purchases, permanent multipliers, automation, and eighteen reset layers.
 
 ## Play
 
@@ -15,7 +15,7 @@ The game saves to `localStorage` every ten seconds and on `beforeunload`. Return
 The main navigation is deliberately limited to five workspaces:
 
 - **Produce** — Generators, Upgrades, Amplifier, and Flux sections.
-- **Permanent** — Resonance, Conduits, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, and Summit Crowns.
+- **Permanent** — Resonance, Conduits, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, and Eschaton Verdicts.
 - **Automation** — every Relay in one place.
 - **Resets** — the complete reset ladder, shallowest to deepest.
 - **Records** — statistics, save, and hard reset.
@@ -28,7 +28,7 @@ Produce and Permanent use a second scrollable section bar instead of adding more
 
 **Aether remains central.**
 
-- Twenty-four **Generators** produce Aether and Flux. Their unit costs grow ×1.15 against linear unit output.
+- Twenty-eight **Generators** produce Aether and Flux. Their unit costs grow ×1.15 against linear unit output.
 - Every 25 units of a tier doubles that tier's **count milestone** threshold (25, 50, 100, …), and each milestone reached multiplies that tier's output ×1.25. The exponential unit price still outruns the milestone power law, so the marginal value of a unit keeps falling.
 - **Upgrades** triple a tier for a price that grows ×10.
 - **Amplifiers** spend both Aether and Flux to double all Aether.
@@ -45,8 +45,10 @@ Produce and Permanent use a second scrollable section bar instead of adding more
 - **Ultima Mandates** spend both Aether and banked Ultimates, keeping the primary currency central at the newest depth.
 - **Pinnacle Crests** spend both Aether and banked Pinnacles, keeping the primary currency central at the newest depth.
 - **Summit Crowns** spend both Aether and banked Summits, keeping the primary currency central at the newest depth.
+- **Horizon Mirrors** spend both Aether and banked Horizons, keeping the primary currency central at the newest depth.
+- **Eschaton Verdicts** spend both Aether and banked Eschatons, keeping the primary currency central at the deepest shop.
 
-Upgrades and Conduits may amplify a generator tier freely through a large early-game allowance. Past that threshold, the excess stack also raises the price of that tier's future units. The surcharge asymptotically cancels the stack advantage for marginal units, so one cheap tier cannot dominate forever; all twenty-four tiers, including the transfinite, boundless, apex, ultima, and summit pairs, enter normal simulated play.
+Upgrades and Conduits may amplify a generator tier freely through a large early-game allowance. Past that threshold, the excess stack also raises the price of that tier's future units. The surcharge asymptotically cancels the stack advantage for marginal units, so one cheap tier cannot dominate forever; all twenty-eight tiers, including the transfinite, boundless, apex, ultima, summit, horizon, and eschaton pairs, enter normal simulated play.
 
 ## Secondary currencies feed Aether
 
@@ -66,7 +68,9 @@ Upgrades and Conduits may amplify a generator tier freely through a large early-
 - **Apexes** power a fourteenth-power Aether multiplier forever; banked Apexes buy Seals and the Apex Relay.
 - **Ultimates** power a fifteenth-power Aether multiplier forever; banked Ultimates buy Mandates and the Ultima Relay.
 - **Pinnacles** power a sixteenth-power Aether multiplier forever; banked Pinnacles buy Crests and the Pinnacle Relay.
-- **Summits** are the deepest currency. Lifetime Summits power a seventeenth-power Aether multiplier forever; banked Summits buy Crowns and the Summit Relay.
+- **Summits** power a seventeenth-power Aether multiplier forever; banked Summits buy Crowns and the Summit Relay.
+- **Horizons** power an eighteenth-power Aether multiplier forever; banked Horizons buy Mirrors and the Horizon Relay.
+- **Eschatons** are the deepest currency. Lifetime Eschatons power a nineteenth-power Aether multiplier forever; banked Eschatons buy Verdicts and the Eschaton Relay.
 
 Every secondary-currency sink either multiplies Aether directly or strengthens a production/reset path that returns to Aether.
 
@@ -202,6 +206,21 @@ track strengthens the Pinnacle reward the Summit requirement is read from. The
 Summit Relay sits at the deepest end of the relay order and waits for the
 usual 60-second run-age floor.
 
+## Infinite Eschaton Verdicts
+
+The eighteenth reset layer, **Eschaton**, sits above Horizon. It is gated by the
+lifetime Horizons of the current cycle, grants permanent Eschatons, and
+restarts every lower ladder. Lifetime Eschatons power a nineteenth-power Aether
+multiplier. Eschaton Verdicts are the Aether-and-Eschaton shop: six tracks
+(Abundance ×2 Aether, Current ×1.8 flux, Harmony ×1.7 resonance, Return ×1.7
+condensed Aether, Recurrence ×1.5 every reset reward, Horizon ×1.6 Horizon
+gain). Each level costs ×1e90 Aether and ×1e72 Eschatons — each continuing the
+previous deep shops' +6 exponent step — so every track stagnates. Every track
+feeds Aether directly or through a production or reset path: the Horizon track
+strengthens the Horizon reward the Eschaton requirement is read from. The
+Eschaton Relay sits at the deepest end of the relay order and waits for the
+usual 60-second run-age floor.
+
 ## Reset ladder
 
 | Layer | Requires | Grants | Main wipe |
@@ -222,16 +241,18 @@ usual 60-second run-age floor.
 | **Ultima** | 1e24 lifetime Apexes; requirement ×1e144/level | Ultimates `(req/1e24)^(1/15)` | every lower ladder, including the Apex cycle |
 | **Pinnacle** | 1e24 lifetime Ultimates; requirement ×1e168/level | Pinnacles `(req/1e24)^(1/16)` | every lower ladder, including the Ultima cycle |
 | **Summit** | 1e24 lifetime Pinnacles; requirement ×1e192/level | Summits `(req/1e24)^(1/17)` | every lower ladder, including the Pinnacle cycle |
+| **Horizon** | 1e24 lifetime Summits; requirement ×1e216/level | Horizons `(req/1e24)^(1/18)` | every lower ladder, including the Summit cycle |
+| **Eschaton** | 1e24 lifetime Horizons; requirement ×1e240/level | Eschatons `(req/1e24)^(1/19)` | every lower ladder, including the Horizon cycle |
 
-All gains derive from the current requirement threshold, never from overshoot. Huge overshoots therefore cannot feed a larger reward back into the same reset. Unbinding's reward exponent and Essence multiplier exponent satisfy `(1/5) × 5 = 1`, Realization's satisfy `(1/6) × 6 = 1`, Confluence's satisfy `(1/8) × 8 = 1`, Apotheosis's satisfy `(1/9) × 9 = 1`, Zenith's satisfy `(1/10) × 10 = 1`, Eternity's satisfy `(1/11) × 11 = 1`, and Infinitude's satisfy `(1/12) × 12 = 1`, Paragon's satisfy `(1/13) × 13 = 1`, Apex's satisfy `(1/14) × 14 = 1`, Ultima's satisfy `(1/15) × 15 = 1`, Pinnacle's satisfy `(1/16) × 16 = 1`, and Summit's satisfy `(1/17) × 17 = 1`, matching reward growth to each sharply scaling requirement.
+All gains derive from the current requirement threshold, never from overshoot. Huge overshoots therefore cannot feed a larger reward back into the same reset. Unbinding's reward exponent and Essence multiplier exponent satisfy `(1/5) × 5 = 1`, Realization's satisfy `(1/6) × 6 = 1`, Confluence's satisfy `(1/8) × 8 = 1`, Apotheosis's satisfy `(1/9) × 9 = 1`, Zenith's satisfy `(1/10) × 10 = 1`, Eternity's satisfy `(1/11) × 11 = 1`, and Infinitude's satisfy `(1/12) × 12 = 1`, Paragon's satisfy `(1/13) × 13 = 1`, Apex's satisfy `(1/14) × 14 = 1`, Ultima's satisfy `(1/15) × 15 = 1`, Pinnacle's satisfy `(1/16) × 16 = 1`, Summit's satisfy `(1/17) × 17 = 1`, Horizon's satisfy `(1/18) × 18 = 1`, and Eschaton's satisfy `(1/19) × 19 = 1`, matching reward growth to each sharply scaling requirement.
 
-Resonance/Harmony, Conduits, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, and Relays survive every layer. Convergence keeps the Transcendence count so repeated Convergences add ladder levels rather than replaying the entire early climb. Unbinding deliberately restarts both Transcendence and Convergence counts, making each new Essence cycle rebuild its Axiom record. Realization restarts every ladder below it, including Essence, so each new Nova cycle must re-earn its way up the full reset stack. Confluence restarts every ladder below it, including Novae, while banked and lifetime Aeons and the Edict shop remain permanent. Apotheosis restarts every ladder below it, including the Aeon cycle, while banked and lifetime Luminaries and the Accord shop remain permanent. Zenith restarts every ladder below it, including the Luminary cycle, while banked and lifetime Zeniths and the Decree shop remain permanent. Eternity restarts every ladder below it, including the Zenith cycle, while banked and lifetime Eternities and the Doctrine shop remain permanent. Infinitude restarts every ladder below it, including the Eternity cycle, while banked and lifetime Infinitudes and the Tenet shop remain permanent. Paragon restarts every ladder below it, including the Infinitude cycle, while banked and lifetime Paragons and the Sigil shop remain permanent. Apex restarts every ladder below it, including the Paragon cycle, while banked and lifetime Apexes and the Seal shop remain permanent. Ultima restarts every ladder below it, including the Apex cycle, while banked and lifetime Ultimates and the Mandate shop remain permanent. Pinnacle restarts every ladder below it, including the Ultima cycle, while banked and lifetime Pinnacles and the Crest shop remain permanent. Summit restarts every ladder below it, including the Pinnacle cycle, while banked and lifetime Summits and the Crown shop remain permanent.
+Resonance/Harmony, Conduits, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, and Relays survive every layer. Convergence keeps the Transcendence count so repeated Convergences add ladder levels rather than replaying the entire early climb. Unbinding deliberately restarts both Transcendence and Convergence counts, making each new Essence cycle rebuild its Axiom record. Realization restarts every ladder below it, including Essence, so each new Nova cycle must re-earn its way up the full reset stack. Confluence restarts every ladder below it, including Novae, while banked and lifetime Aeons and the Edict shop remain permanent. Apotheosis restarts every ladder below it, including the Aeon cycle, while banked and lifetime Luminaries and the Accord shop remain permanent. Zenith restarts every ladder below it, including the Luminary cycle, while banked and lifetime Zeniths and the Decree shop remain permanent. Eternity restarts every ladder below it, including the Zenith cycle, while banked and lifetime Eternities and the Doctrine shop remain permanent. Infinitude restarts every ladder below it, including the Eternity cycle, while banked and lifetime Infinitudes and the Tenet shop remain permanent. Paragon restarts every ladder below it, including the Infinitude cycle, while banked and lifetime Paragons and the Sigil shop remain permanent. Apex restarts every ladder below it, including the Paragon cycle, while banked and lifetime Apexes and the Seal shop remain permanent. Ultima restarts every ladder below it, including the Apex cycle, while banked and lifetime Ultimates and the Mandate shop remain permanent. Pinnacle restarts every ladder below it, including the Ultima cycle, while banked and lifetime Pinnacles and the Crest shop remain permanent. Summit restarts every ladder below it, including the Pinnacle cycle, while banked and lifetime Summits and the Crown shop remain permanent. Horizon restarts every ladder below it, including the Summit cycle, while banked and lifetime Horizons and the Mirror shop remain permanent. Eschaton restarts every ladder below it, including the Horizon cycle, while banked and lifetime Eschatons and the Verdict shop remain permanent.
 
 ## Relays and idle play
 
 Relays automate exactly the purchases and resets available manually; they never invent a separate production source. Reset Relays resolve deepest-first and wait for a 60-second minimum run age, preserving time for Flux, Resonance, and purchase tracks to grow. Offline catch-up invokes the same Relay pass between simulation chunks.
 
-The Conduit Relay buys bounded batches rather than draining all Aether. The Condense Relay preserves a large Flux reserve. The Priming Relay cannot remain trapped at zero production after a reset. The Unbinding Relay becomes available after the first manual Unbinding, the Realization Relay after the first manual Realization, the Confluence Relay after the first manual Confluence, the Apotheosis Relay after the first manual Apotheosis, the Zenith Relay after the first manual Zenith, and the Eternity Relay after the first manual Eternity. The Infinitude Relay becomes available after the first manual Infinitude. Reset Relays still resolve deepest-first, with Summit above Pinnacle above Ultima above Apex above Paragon above Infinitude above Eternity above Zenith. The Paragon Relay becomes available after the first manual Paragon, the Apex Relay becomes available after the first manual Apex, the Ultima Relay becomes available after the first manual Ultima, the Pinnacle Relay becomes available after the first manual Pinnacle, and the Summit Relay becomes available after the first manual Summit. A ready deeper reset always blocks every shallower automatic reset while its own relay is still missing.
+The Conduit Relay buys bounded batches rather than draining all Aether. The Condense Relay preserves a large Flux reserve. The Priming Relay cannot remain trapped at zero production after a reset. The Unbinding Relay becomes available after the first manual Unbinding, the Realization Relay after the first manual Realization, the Confluence Relay after the first manual Confluence, the Apotheosis Relay after the first manual Apotheosis, the Zenith Relay after the first manual Zenith, and the Eternity Relay after the first manual Eternity. The Infinitude Relay becomes available after the first manual Infinitude. Reset Relays still resolve deepest-first, with Eschaton above Horizon above Summit above Pinnacle above Ultima above Apex above Paragon above Infinitude above Eternity above Zenith. The Paragon Relay becomes available after the first manual Paragon, the Apex Relay becomes available after the first manual Apex, the Ultima Relay becomes available after the first manual Ultima, the Pinnacle Relay becomes available after the first manual Pinnacle, the Summit Relay becomes available after the first manual Summit, the Horizon Relay after the first manual Horizon, and the Eschaton Relay after the first manual Eschaton. A ready deeper reset always blocks every shallower automatic reset while its own relay is still missing.
 
 ## Scaling guarantees
 
@@ -256,8 +277,10 @@ These invariants live in `js/config.js` and are exercised by tests:
 - Ultima Mandates: ×1e66 Aether and ×1e48 Ultima costs against effects no larger than ×2.
 - Pinnacle Crests: ×1e72 Aether and ×1e54 Pinnacle costs against effects no larger than ×2.
 - Summit Crowns: ×1e78 Aether and ×1e60 Summit costs against effects no larger than ×2.
+- Horizon Mirrors: ×1e84 Aether and ×1e66 Horizon costs against effects no larger than ×2.
+- Eschaton Verdicts: ×1e90 Aether and ×1e72 Eschaton costs against effects no larger than ×2.
 - Condense: ×1.5 Flux cost after every conversion in a run.
-- Reset requirements: ×8, ×1000, ×1e8, ×1e6, ×1e60, ×1e36, ×1e36, ×1e36, ×1e48, ×1e60, ×1e72, ×1e96, ×1e120, ×1e144, ×1e168, and ×1e192 across the sixteen ladders.
+- Reset requirements: ×8, ×1000, ×1e8, ×1e6, ×1e60, ×1e36, ×1e36, ×1e36, ×1e48, ×1e60, ×1e72, ×1e96, ×1e120, ×1e144, ×1e168, ×1e192, ×1e216, and ×1e240 across the eighteen ladders.
 
 A mantissa-plus-nested-exponent `Decimal` carries the economy beyond ordinary scientific notation. Non-finite input is rejected, bulk purchases use bounded binary searches, timestamps are validated, and saves are migrated and sanitized field by field.
 
@@ -296,16 +319,16 @@ A 24-hour `tools/simulate.mjs` run uses the real economy and automation loops wi
 | First Hydra Reactor | 1 h 25 m |
 | First Graham Engine | 1 h 26 m |
 | First Convergence | 1 h 29 m |
-| Convergence #10 | 3 h 16 m |
-| First Unbinding / Essence | 4 h 6 m |
-| First Vow | 4 h 6 m |
-| First Realization / Novae | 7 h 44 m |
-| Second Unbinding cycle rebuild | 14 h 36 m |
-| Second Realization | 17 h 24 m |
-| First Confluence / Aeons | 17 h 24 m |
-| First Aeon Edict | 17 h 24 m |
-| First Apotheosis / Luminaries | 17 h 24 m |
-| First Luminary Accord | 17 h 24 m |
+| Convergence #10 | 3 h 18 m |
+| First Unbinding / Essence | 4 h 9 m |
+| First Vow | 4 h 10 m |
+| First Realization / Novae | 7 h 47 m |
+| Second Unbinding cycle rebuild | 14 h 39 m |
+| Second Realization | 17 h 27 m |
+| First Confluence / Aeons | 17 h 27 m |
+| First Aeon Edict | 17 h 27 m |
+| First Apotheosis / Luminaries | 17 h 27 m |
+| First Luminary Accord | 17 h 27 m |
 | First Zenith / Zeniths | beyond the 24-hour pacing window |
 | First Eternity / Eternities | beyond the 24-hour pacing window |
 | First Infinitude / Infinitudes | beyond the 24-hour pacing window |
@@ -314,15 +337,17 @@ A 24-hour `tools/simulate.mjs` run uses the real economy and automation loops wi
 | First Ultima / Ultimates | beyond the 24-hour pacing window |
 | First Pinnacle / Pinnacles | beyond the 24-hour pacing window |
 | First Summit / Summits | beyond the 24-hour pacing window |
+| First Horizon / Horizons | beyond the 24-hour pacing window |
+| First Eschaton / Eschatons | beyond the 24-hour pacing window |
 
-The first Convergence gap is 18 minutes; later gaps settle to a two-minute median under full automation. By 24 simulated hours the run reaches 829 Convergences, five Unbinding milestones, two Realizations, one Confluence, and one Apotheosis, with 90 levels of every Aether Law, two levels of every Aeon Edict, and two levels of every Luminary Accord at the end. All twenty-four generator tiers are used, and the early tiers carry 116 / 93 / 75 / 50 / 41 units, so their count milestones (×1.25 each at 25, 50 and 100 units) are live during normal play. The transfinite pair lands just after the Loom (1 h 14 m and 1 h 16 m), the Ouroboros/Boundless pair follows at 1 h 17 m and 1 h 18 m, the Diagonal Engine and Ackermann Reactor land at 1 h 20 m and 1 h 21 m, the Busy Beaver Engine and Goodstein Reactor land at 1 h 22 m and 1 h 23 m, and the Hydra Reactor and Graham Engine land at 1 h 25 m and 1 h 26 m; the first Convergence is at 1 h 29 m and the first Unbinding at 4 h 6 m. Each Realization still rebuilds the ladder beneath it. Zenith, Eternity, Infinitude, Paragon, Apex, Ultima, Pinnacle, and Summit intentionally sit beyond this day-scale loop: their first gates are lifetime `1e24` Luminaries, Zeniths, Eternities, Apexes, Ultimates, Pinnacles and Paragons, and `1e8` Infinitudes respectively, so they remain patient long-term targets rather than rapid reset sweeps.
+The first Convergence gap is 18 minutes; later gaps settle to a two-minute median under full automation. By 24 simulated hours the run reaches 827 Convergences, five Unbinding milestones, two Realizations, one Confluence, and one Apotheosis, with 90 levels of every Aether Law, two levels of every Aeon Edict, and two levels of every Luminary Accord at the end. All twenty-eight generator tiers are used, and the early tiers carry 116 / 93 / 75 / 50 / 41 units, so their count milestones (×1.25 each at 25, 50 and 100 units) are live during normal play. The transfinite pair lands just after the Loom (1 h 14 m and 1 h 16 m), the Ouroboros/Boundless pair follows at 1 h 17 m and 1 h 18 m, the Diagonal Engine and Ackermann Reactor land at 1 h 20 m and 1 h 21 m, the Busy Beaver Engine and Goodstein Reactor land at 1 h 22 m and 1 h 23 m, and the Hydra Reactor and Graham Engine land at 1 h 25 m and 1 h 26 m; the first Convergence is at 1 h 29 m; the Strong Critical Graph and Loader Number Engine follow at 1 h 33 m and 1 h 35 m, and the first Unbinding lands at 4 h 9 m. Each Realization still rebuilds the ladder beneath it. Zenith, Eternity, Infinitude, Paragon, Apex, Ultima, Pinnacle, Summit, Horizon, and Eschaton intentionally sit beyond this day-scale loop: their first gates are lifetime `1e24` Luminaries, Zeniths, Eternities, Apexes, Ultimates, Pinnacles, Summits and Horizons, and `1e8` Infinitudes respectively, so they remain patient long-term targets rather than rapid reset sweeps.
 
-Finite-budget stagnation probes remain bounded: 1e14 Aether buys 56 Upgrade levels without a measurable production ratio change in the configured probe, 1e30 Aether buys 217 Conduit levels, paired 1e1000 Aether/Axiom budgets buy 143 Aether Law levels, a 1e1000 Essence budget buys 2,996 Vow levels across the six tracks, paired 1e1000 Aether/Aeon budgets buy 181 Aeon Edict levels, paired 1e1000 Aether/Luminary budgets buy 179 Luminary Accord levels, paired 1e1000 Aether/Zenith budgets buy 135 Zenith Decree levels, paired 1e1000 Aether/Eternity budgets buy 105 Eternity Doctrine levels after the overflow repair, and paired 1e1000 Aether/Infinitude budgets buy 77 Infinitude Tenet levels, paired 1e1000 Aether/Paragon budgets buy 53 Paragon Sigil levels, paired 1e1000 Aether/Apex budgets buy 38 Apex Seal levels, paired 1e1000 Aether/Ultima budgets buy 26 Ultima Mandate levels, and paired 1e1000 Aether/Pinnacle budgets buy 16 Pinnacle Crest levels, and paired 1e1000 Aether/Summit budgets buy 11 Summit Crown levels. The milestone curve is bounded the same way: from 1 unit to a trillion, the aether-per-price value of one more unit of a tier never stops falling.
+Finite-budget stagnation probes remain bounded: 1e14 Aether buys 56 Upgrade levels without a measurable production ratio change in the configured probe, 1e30 Aether buys 217 Conduit levels, paired 1e1000 Aether/Axiom budgets buy 143 Aether Law levels, a 1e1000 Essence budget buys 2,996 Vow levels across the six tracks, paired 1e1000 Aether/Aeon budgets buy 181 Aeon Edict levels, paired 1e1000 Aether/Luminary budgets buy 179 Luminary Accord levels, paired 1e1000 Aether/Zenith budgets buy 135 Zenith Decree levels, paired 1e1000 Aether/Eternity budgets buy 105 Eternity Doctrine levels after the overflow repair, and paired 1e1000 Aether/Infinitude budgets buy 77 Infinitude Tenet levels, paired 1e1000 Aether/Paragon budgets buy 53 Paragon Sigil levels, paired 1e1000 Aether/Apex budgets buy 38 Apex Seal levels, paired 1e1000 Aether/Ultima budgets buy 26 Ultima Mandate levels, and paired 1e1000 Aether/Pinnacle budgets buy 16 Pinnacle Crest levels, paired 1e1000 Aether/Summit budgets buy 11 Summit Crown levels, paired 1e1000 Aether/Horizon budgets buy 6 Horizon Mirror levels, and paired 1e1200 Aether/Eschaton budgets buy 14 Eschaton Verdict levels. The milestone curve is bounded the same way: from 1 unit to a trillion, the aether-per-price value of one more unit of a tier never stops falling.
 
 ## Development
 
 ```bash
-npm test                         # 389 unit, migration, UI, and wiring tests
+npm test                         # 432 unit, migration, UI, and wiring tests
 npm run simulate                 # one simulated day (intentionally intensive)
 SIM_SECONDS=21600 npm run simulate   # six simulated hours
 TRACE=1 SIM_SECONDS=21600 npm run simulate

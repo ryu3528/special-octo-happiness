@@ -828,6 +828,48 @@ export function buyMirror(state, i) {
   return { ok: true, cost };
 }
 
+// ---- Eschaton Verdicts (Aether + Eschaton shop) -----------------------------
+
+function assertVerdict(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.ESCHATON_VERDICTS.length) {
+    throw new RangeError(`eschaton verdict index ${i}`);
+  }
+}
+
+/** Aether and banked-Eschaton price of the next Verdict level. */
+export function verdictCost(state, i) {
+  assertVerdict(i);
+  const verdict = C.ESCHATON_VERDICTS[i];
+  const level = state.verdicts[i];
+  return {
+    aether: D(verdict.baseAether).mul(D(C.VERDICT_AETHER_COST_MULT).pow(level)),
+    eschatons: D(verdict.baseEschatons).mul(D(C.VERDICT_ESCHATON_COST_MULT).pow(level)),
+  };
+}
+
+/** Permanent Verdict multipliers, keyed by Verdict id. */
+export function verdictMods(state) {
+  const out = {};
+  for (let i = 0; i < C.ESCHATON_VERDICTS.length; i++) {
+    const verdict = C.ESCHATON_VERDICTS[i];
+    out[verdict.id] = D(verdict.power).pow(state.verdicts[i]);
+  }
+  return out;
+}
+
+/** Verdicts are atomic dual-currency purchases, like every deep shop. */
+export function buyVerdict(state, i) {
+  assertVerdict(i);
+  const cost = verdictCost(state, i);
+  if (state.aether.lt(cost.aether) || state.eschatons.lt(cost.eschatons)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "eschatons", cost.eschatons);
+  state.verdicts[i] += 1;
+  return { ok: true, cost };
+}
+
 // ---- Relays (permanent automation) ---------------------------------------
 
 const RELAY_INDEX = Object.fromEntries(C.RELAYS.map((r, i) => [r.id, i]));
@@ -879,6 +921,7 @@ export function globalMult(state, now = Date.now()) {
   const pinnacleTotal = Decimal.max(state.pinnacles, state.pinnacleTotal);
   const summitTotal = Decimal.max(state.summits, state.summitTotal);
   const horizonTotal = Decimal.max(state.horizons, state.horizonTotal);
+  const eschatonTotal = Decimal.max(state.eschatons, state.eschatonTotal);
   const axiomMult = D(1).add(axiomTotal).pow(C.CONVERGE_MULT_EXP);
   const essenceMult = D(1).add(essenceTotal).pow(C.UNBIND_MULT_EXP);
   const novaMult = D(1).add(novaTotal).pow(C.REALIZE_MULT_EXP);
@@ -893,6 +936,7 @@ export function globalMult(state, now = Date.now()) {
   const pinnacleMult = D(1).add(pinnacleTotal).pow(C.PINNACLE_MULT_EXP);
   const summitMult = D(1).add(summitTotal).pow(C.SUMMIT_MULT_EXP);
   const horizonMult = D(1).add(horizonTotal).pow(C.HORIZON_MULT_EXP);
+  const eschatonMult = D(1).add(eschatonTotal).pow(C.ESCHATON_MULT_EXP);
   const ampMult = D(C.AMP_POWER).pow(state.amp);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
@@ -910,6 +954,7 @@ export function globalMult(state, now = Date.now()) {
   const crests = crestMods(state);
   const crowns = crownMods(state);
   const mirrors = mirrorMods(state);
+  const verdicts = verdictMods(state);
   return stardustMult
     .mul(coresMult)
     .mul(echoMult)
@@ -927,6 +972,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(pinnacleMult)
     .mul(summitMult)
     .mul(horizonMult)
+    .mul(eschatonMult)
     .mul(ampMult)
     .mul(surge)
     .mul(res.aether)
@@ -943,7 +989,8 @@ export function globalMult(state, now = Date.now()) {
     .mul(mandates.aether)
     .mul(crests.aether)
     .mul(crowns.aether)
-    .mul(mirrors.aether);
+    .mul(mirrors.aether)
+    .mul(verdicts.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
@@ -986,7 +1033,8 @@ export function fluxPS(state) {
     .mul(mandateMods(state).flux)
     .mul(crestMods(state).flux)
     .mul(crownMods(state).flux)
-    .mul(mirrorMods(state).flux);
+    .mul(mirrorMods(state).flux)
+    .mul(verdictMods(state).flux);
 }
 export function clickGain(state, now = Date.now()) {
   const ps = aetherPS(state, now);
@@ -1036,7 +1084,8 @@ export function condenseGain(state, now = Date.now()) {
     .mul(mandateMods(state).condense)
     .mul(crestMods(state).condense)
     .mul(crownMods(state).condense)
-    .mul(mirrorMods(state).condense);
+    .mul(mirrorMods(state).condense)
+    .mul(verdictMods(state).condense);
 }
 
 // ---- resonance ------------------------------------------------------------
@@ -1100,7 +1149,8 @@ export function resonancePS(state) {
     .mul(mandateMods(state).resonance)
     .mul(crestMods(state).resonance)
     .mul(crownMods(state).resonance)
-    .mul(mirrorMods(state).resonance);
+    .mul(mirrorMods(state).resonance)
+    .mul(verdictMods(state).resonance);
 }
 
 export function resUpgCost(state, i) {
@@ -1144,6 +1194,7 @@ export function ascensionGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .floor();
 }
 
@@ -1173,6 +1224,7 @@ export function singularityGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .floor();
 }
 
@@ -1214,6 +1266,7 @@ export function transcendenceGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .floor();
 }
 
@@ -1253,6 +1306,7 @@ export function convergenceGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .floor();
 }
 
@@ -1282,6 +1336,7 @@ export function unbindingGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .floor();
 }
 
@@ -1316,6 +1371,7 @@ export function realizationGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .mul(vowMods(state).nova)
     .floor();
 }
@@ -1351,6 +1407,7 @@ export function confluenceGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .mul(accordMods(state).aeon)
     .floor();
 }
@@ -1387,6 +1444,7 @@ export function apotheosisGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .mul(decreeMods(state).luminary)
     .floor();
 }
@@ -1424,6 +1482,7 @@ export function zenithGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .floor();
 }
 
@@ -1460,6 +1519,7 @@ export function eternityGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .mul(tenetMods(state).eternity)
     .floor();
 }
@@ -1497,6 +1557,7 @@ export function infinitudeGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .mul(sigilMods(state).infinitude)
     .floor();
 }
@@ -1551,6 +1612,8 @@ export function createState(now = Date.now()) {
     summitTotal: D(0),
     horizons: D(0),
     horizonTotal: D(0),
+    eschatons: D(0),
+    eschatonTotal: D(0),
     asc: 0,
     sing: 0,
     trans: 0,
@@ -1568,6 +1631,7 @@ export function createState(now = Date.now()) {
     pinnacle: 0,
     summit: 0,
     horizon: 0,
+    eschaton: 0,
     resGens: new Array(C.RES_COUNT).fill(0),
     resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     conduits: new Array(C.GEN_COUNT).fill(0),
@@ -1585,6 +1649,7 @@ export function createState(now = Date.now()) {
     crests: new Array(C.PINNACLE_CRESTS.length).fill(0),
     crowns: new Array(C.SUMMIT_CROWNS.length).fill(0),
     mirrors: new Array(C.HORIZON_MIRRORS.length).fill(0),
+    verdicts: new Array(C.ESCHATON_VERDICTS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     condenses: 0,
     surgeEnd: 0,
@@ -1948,6 +2013,7 @@ export function paragonGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .mul(sealMods(state).paragon)
     .floor();
 }
@@ -2033,6 +2099,7 @@ export function apexGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .mul(mandateMods(state).apex)
     .floor();
 }
@@ -2120,6 +2187,7 @@ export function ultimaGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .mul(crestMods(state).ultima)
     .floor();
 }
@@ -2210,6 +2278,7 @@ export function pinnacleGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .mul(crownMods(state).pinnacle)
     .floor();
 }
@@ -2303,6 +2372,7 @@ export function summitGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
     .mul(mirrorMods(state).summit)
     .floor();
 }
@@ -2400,6 +2470,8 @@ export function horizonGain(state) {
     .mul(crestMods(state).prestige)
     .mul(crownMods(state).prestige)
     .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
+    .mul(verdictMods(state).horizon)
     .floor();
 }
 
@@ -2467,6 +2539,109 @@ export function horizon(state) {
   state.ultima = 0;
   state.pinnacle = 0;
   state.summit = 0;
+  return { ok: true, gain };
+}
+
+// ---- eschaton (eighteenth reset layer) ---------------------------------------
+
+export function eschatonReq(state) {
+  return D(C.ESCHATON_REQ_HORIZON_BASE).mul(D(C.ESCHATON_REQ_MULT).pow(state.eschaton));
+}
+
+/**
+ * Eschatons are threshold-derived, like every deep layer: overshoot never feeds
+ * back into the reward, and the 1/19 exponent matches the nineteenth-power
+ * lifetime multiplier, preserving the (1/19) * 19 = 1 invariant shared by every
+ * threshold-derived layer. The Verdict of the Horizon feeds the Horizon reward
+ * this reset is gated on (and, through it, the Eschaton requirement).
+ */
+export function eschatonGain(state) {
+  const ratio = eschatonReq(state).div(C.ESCHATON_REQ_HORIZON_BASE);
+  return ratio
+    .pow(C.ESCHATON_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
+    .mul(tenetMods(state).prestige)
+    .mul(sigilMods(state).prestige)
+    .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
+    .mul(mirrorMods(state).prestige)
+    .mul(verdictMods(state).prestige)
+    .floor();
+}
+
+/** Requirement is the lifetime Horizon record of the current cycle. */
+export function canEschaton(state) {
+  return state.horizonTotal.gte(eschatonReq(state));
+}
+
+export function eschaton(state) {
+  if (!canEschaton(state)) return { ok: false, reason: "requirement" };
+  const gain = eschatonGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.eschatons = state.eschatons.add(gain);
+  state.eschatonTotal = state.eschatonTotal.add(gain);
+  addCounter(state, "eschaton");
+
+  // Eschaton restarts the complete Horizon-and-below cycle. The Eschaton
+  // balance, its lifetime total, Verdicts, and every older permanent investment
+  // survive; banked Eschatons can buy the Verdict shop and the Eschaton Relay
+  // immediately after the reset.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.echoes = D(0);
+  state.echoTotal = D(0);
+  state.axioms = D(0);
+  state.axiomTotal = D(0);
+  state.essence = D(0);
+  state.essenceTotal = D(0);
+  state.novae = D(0);
+  state.novaTotal = D(0);
+  state.aeons = D(0);
+  state.aeonTotal = D(0);
+  state.luminaries = D(0);
+  state.luminaryTotal = D(0);
+  state.zeniths = D(0);
+  state.zenithTotal = D(0);
+  state.eternities = D(0);
+  state.eternityTotal = D(0);
+  state.infinitudes = D(0);
+  state.infinitudeTotal = D(0);
+  state.paragons = D(0);
+  state.paragonTotal = D(0);
+  state.apexes = D(0);
+  state.apexTotal = D(0);
+  state.ultimates = D(0);
+  state.ultimaTotal = D(0);
+  state.pinnacles = D(0);
+  state.pinnacleTotal = D(0);
+  state.summits = D(0);
+  state.summitTotal = D(0);
+  state.horizons = D(0);
+  state.horizonTotal = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  state.trans = 0;
+  state.conv = 0;
+  state.unbind = 0;
+  state.realize = 0;
+  state.confluence = 0;
+  state.apotheosis = 0;
+  state.zenith = 0;
+  state.eternity = 0;
+  state.infinitude = 0;
+  state.paragon = 0;
+  state.apex = 0;
+  state.ultima = 0;
+  state.pinnacle = 0;
+  state.summit = 0;
+  state.horizon = 0;
   return { ok: true, gain };
 }
 
@@ -2659,7 +2834,9 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canHorizon(state)
+  const pending = canEschaton(state)
+    ? "eschaton"
+    : canHorizon(state)
     ? "horizon"
     : canSummit(state)
     ? "summit"
@@ -2699,7 +2876,8 @@ export function runAutomation(state, now = Date.now()) {
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
   if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
-    if (pending === "horizon") horizon(state);
+    if (pending === "eschaton") eschaton(state);
+    else if (pending === "horizon") horizon(state);
     else if (pending === "summit") summit(state);
     else if (pending === "pinnacle") pinnacle(state);
     else if (pending === "ultima") ultima(state);

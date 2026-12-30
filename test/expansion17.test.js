@@ -382,7 +382,7 @@ test("Crown of the Pinnacle feeds the Pinnacle reward and only that reward", () 
 // ---- new generator and resonator tiers ---------------------------------------
 
 test("the Summit generator tiers extend the value chain with strictly worse value", () => {
-  assert.equal(C.GEN_COUNT, 26);
+  assert.equal(C.GEN_COUNT, 28);
   assert.equal(C.GENERATORS[22].id, "hydra");
   assert.equal(C.GENERATORS[23].id, "graham");
   for (let i = 1; i < C.GEN_COUNT; i++) {
@@ -413,7 +413,7 @@ test("the Summit generator tiers produce, upgrade and conduit like every tier", 
 });
 
 test("the deep resonator tiers extend the value chain with strictly worse value", () => {
-  assert.equal(C.RES_COUNT, 12);
+  assert.equal(C.RES_COUNT, 14);
   for (let i = 1; i < C.RES_COUNT; i++) {
     const prev = C.RESONATORS[i - 1];
     const cur = C.RESONATORS[i];
@@ -445,7 +445,7 @@ test("v16 saves migrate forward, insert the Summit slot and keep legacy relay fl
   old.crests[0] = 3;
   old.gens = old.gens.slice(0, 22);
   old.resGens = old.resGens.slice(0, 8);
-  const legacyOrder = C.RELAYS.filter((r) => !["summit", "horizon"].includes(r.id));
+  const legacyOrder = C.RELAYS.filter((r) => !["summit", "horizon", "eschaton"].includes(r.id));
   assert.equal(legacyOrder.length, 22, "v16 payloads carry twenty-two relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "pinnacle", "ultima", "realize"]) {
@@ -488,7 +488,7 @@ test("v15 saves chain through both deep relay insertions", () => {
   const old = JSON.parse(serialize(s));
   old.v = 15;
   for (const f of ["summits", "summitTotal", "summit", "crowns", "pinnacles", "pinnacleTotal", "pinnacle", "crests"]) delete old[f];
-  const v15Order = C.RELAYS.filter((r) => !["pinnacle", "summit", "horizon"].includes(r.id));
+  const v15Order = C.RELAYS.filter((r) => !["pinnacle", "summit", "horizon", "eschaton"].includes(r.id));
   assert.equal(v15Order.length, 21);
   old.relays = v15Order.map(() => 0);
   old.relays[v15Order.findIndex((r) => r.id === "ultima")] = 1;

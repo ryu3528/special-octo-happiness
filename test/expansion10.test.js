@@ -332,7 +332,7 @@ test("v10 saves insert Eternity without shifting legacy relay ownership", () => 
     edicts: new Array(6).fill(0),
     accords: new Array(6).fill(0),
     decrees: new Array(6).fill(0),
-    relays: C.RELAYS.filter((r) => !["eternity", "infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon"].includes(r.id)).map(() => 0),
+    relays: C.RELAYS.filter((r) => !["eternity", "infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon", "eschaton"].includes(r.id)).map(() => 0),
     condenses: 0,
     surgeEnd: 0,
     surgeReadyAt: 0,
@@ -343,7 +343,7 @@ test("v10 saves insert Eternity without shifting legacy relay ownership", () => 
     playSeconds: 0,
   };
   // Mark the legacy zenith slot so we can prove ownership does not move.
-  const legacyOrder = C.RELAYS.filter((r) => !["eternity", "infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon"].includes(r.id));
+  const legacyOrder = C.RELAYS.filter((r) => !["eternity", "infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon", "eschaton"].includes(r.id));
   const zenithIdx = legacyOrder.findIndex((r) => r.id === "zenith");
   const apotheosisIdx = legacyOrder.findIndex((r) => r.id === "apotheosis");
   v10.relays[zenithIdx] = 1;
@@ -389,7 +389,7 @@ test("Eternity fields round-trip and tampering is sanitized", () => {
 });
 
 test("the transfinite generator tiers extend the ladder with strictly worse value", () => {
-  assert.equal(C.GEN_COUNT, 26);
+  assert.equal(C.GEN_COUNT, 28);
   assert.equal(C.GENERATORS[14].id, "aleph");
   assert.equal(C.GENERATORS[15].id, "absolute");
   for (let i = 1; i < C.GEN_COUNT; i++) {

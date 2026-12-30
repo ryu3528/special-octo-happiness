@@ -1651,3 +1651,158 @@ tests.
   the 24-hour window by design, and a paired `1e1000` Aether/Summit budget
   buys 11 Crown levels, which is bounded. The measured pacing table in the
   README was refreshed from this run.
+
+# Expansion 19 — Code Audit
+
+This iteration added **Eschaton**, the eighteenth reset layer, the permanent
+Eschaton currency, the six-track Eschaton Verdict shop, the Eschaton Relay at
+the deepest end of the relay order, the Strong Critical Graph / Loader Number
+Engine generator tiers, and the Graham Tuning Fork / Loader Chime resonator
+tiers. The save format moves to v19 with a `migrateV18` path. The baseline was
+407/407 passing tests. The Horizon layer and Mirror shop shipped in the
+previous iteration without an audit section or a README test-count refresh;
+both gaps are closed below.
+
+## Pre-implementation findings and fixes
+
+130. **Stale "deepest" copy and a duplicate chip name.** The Summit strip chip
+    and Summit reset panel still called Summit the deepest reset, and the
+    Horizon chip and panel repeated the claim after Horizon took the title.
+    The strip also used "Horizon" for two different chips (the Event Horizon
+    generator pair and the Horizon reset layer), and the Summit/Horizon panels
+    omitted the Mirrors and Verdicts shops from their survivor lists.
+    Summit now reads "the reset above Pinnacle", Horizon reads "the reset above
+    Summit", the generator chip is "Event Horizon", the survivor lists name
+    every permanent shop above them, and Eschaton owns the "deepest" copy.
+    A UI test pins exactly one "The deepest reset." sentence in the Resets
+    panel.
+131. **Historical relay-layout fixtures.** Adding the Eschaton Relay would
+    leave the v10-v18 migration fixtures (which filter only their own era's
+    later relays out of the *current* list) one entry too long. Every fixture
+    now also excludes "eschaton", restoring the true historical counts
+    (16/17/18/19/20/21/22/23/24). The suites that pinned `GEN_COUNT === 26`
+    and `RES_COUNT === 12` now pin 28 and 14.
+132. **The "every tab renders cleanly" lists had stopped growing.** `TABS` in
+    `test/ui.test.js` ended at "mandates", so the Crests, Crowns, and Mirrors
+    panels were never covered by the fresh/mid-run/googology render sweeps.
+    The list now includes crests, crowns, mirrors, and verdicts.
+133. **Dead conditional in the Mirror panel.** The row class ternary read
+    `afford ? "" : afford ? "" : "dim"`. It is a plain afford/dim split now.
+134. **Stale README counts.** The README still described sixteen reset layers,
+    twenty-four generator tiers, 389 tests, and ended its ladder table at
+    Summit (the Horizon row was missing). All counts, the ladder table, the
+    scaling-guarantee list, the relay-order prose, and the pacing table were
+    refreshed from the measured simulation below.
+135. **Probes that came back clean.** A recursive scan found no non-finite
+    numeric constants in the config, the Mirror feeder probe confirmed the
+    Summit track lifts only the Summit reward, hostile `dt` probes (`NaN`,
+    `Infinity`, negative, `1e308`) stayed finite, and the baseline suite was
+    407/407 green. One process note: a parallel-edit race corrupted
+    `js/config.js` mid-implementation; it was recovered from git and all
+    further same-file edits were made by a single sequential writer with
+    count-asserted replacements, then syntax-checked.
+
+## New number-growth content
+
+136. **Eschaton layer.** Requirement is `1e24` lifetime Horizons in the current
+    cycle, multiplied by `1e240` per level (continuing the deep layers' +24
+    exponent step: 48 / 60 / 72 / 96 / 120 / 144 / 168 / 192 / 216 / 240). Gain
+    is `(req/1e24)^(1/19)`, and lifetime Eschatons multiply Aether by the
+    nineteenth power, preserving `(1/19) × 19 = 1`. The reset wipes every lower
+    currency and counter, including the Horizon cycle. Eschatons, lifetime
+    Eschatons, Verdicts, and older permanent investments survive. Overshoot
+    cannot increase the reward, and a failed reset does not mutate state. The
+    `1e24` base gate sits above the bare first Horizon gain of 1, so the first
+    Eschaton needs a second Horizon rather than chaining two deepest-layer
+    resets back to back.
+137. **Eschaton Verdicts.** Six tracks: Abundance (×2 Aether), Current (×1.8
+    flux), Harmony (×1.7 resonance), Return (×1.7 condensed Aether),
+    Recurrence (×1.5 every reset reward), and Horizon (×1.6 Horizon gain).
+    Each level costs `1e90×` Aether and `1e72×` Eschatons — each continuing the
+    previous deep shops' +6 exponent step — against effects of at most ×2.
+    Prices are decimal strings above `1e1000`. Purchases are atomic
+    dual-currency charges, and every track is wired into production or a reset
+    reward (`fluxPS`, `resonancePS`, `condenseGain`, all eighteen prestige
+    gains, the global multiplier, and `horizonGain` for the Horizon feeder;
+    the Recurrence track additionally lifts `eschatonGain`). The feeder is
+    regression-tested in both directions: the Horizon track lifts only the
+    Horizon reward, never the Eschaton or Summit rewards.
+138. **Eschaton tiers.** Strong Critical Graph (`5e61` base, `2.15e57`
+    Aether/unit) and Loader Number Engine (`8e63`, `2.8e59`) continue the
+    strictly decreasing value-per-Aether chain (5.31e-5 → 4.3e-5 → 3.5e-5).
+    Their Conduits and upgrade state come from the existing tables, so they
+    join production, automation, and saves with no parallel code path. The
+    Graham Tuning Fork (`2.6e18`) and Loader Chime (`6.8e19`) extend the
+    resonator value chain the same way (8.8e-6 → 6.9e-6 → 5.7e-6).
+139. **Eschaton Relay and save v19.** The relay is inserted at the head of the
+    deep relay tail, so it is checked first by `runAutomation`; a missing
+    Eschaton Relay blocks every shallower automatic reset under a ready
+    Eschaton, and the existing 60-second run-age floor applies. `migrateV18`
+    inserts the Eschaton slot at the historical twenty-four-entry boundary
+    (before Horizon) and preserves every legacy relay flag; v17 payloads chain
+    through both deep insertions. The new generator and resonator tiers pad to
+    zero via `safeArr`. The two new state pairs (`eschatons`/`eschatonTotal`,
+    `eschaton`, `verdicts`) are serialized and sanitized field by field.
+
+## Post-implementation audit
+
+- **Number safety:** probes across Eschaton levels `0` to `1e6`, Verdict levels
+  `0` to `1e9`, and saturated 28-tier stacks (every shop at level 1000)
+  produced finite requirements, gains, costs, and shop multipliers. Exact-
+  funds Verdict purchases leave `0`, never a negative balance. `tick` /
+  `advance` with `NaN` / infinite / negative / huge `dt` never yield a
+  non-finite gain, and a recursive config scan found no non-finite numeric
+  constants (every new deep price is a Decimal-safe string).
+- **Save integrity:** v18 migrations insert the Eschaton slot at the historical
+  twenty-four-entry boundary and preserve every legacy relay flag; v17
+  payloads chain through both deep insertions. A current-version save is not
+  remapped again. Tampered Eschaton fields are repaired to zero (`safeDec`
+  rejects the negative lifetime sentinel, `safeInt` clamps the counter,
+  `safeArr` zeroes negative Verdict entries), and the lifetime/banked `max()`
+  guard keeps the passive multiplier intact after Verdict purchases.
+- **Exploits and dead code:** every new state key has a threshold, multiplier,
+  purchase, automation, UI, or simulation role. Threshold-derived gains keep
+  overshoot out of the reward; lifetime-versus-banked gating prevents spending
+  from weakening production; both Verdict balances are checked before either
+  is charged. A Horizon reset does not wipe Eschatons or Verdicts
+  (regression-tested in both directions). An action audit over `js/ui.js`
+  found every concrete `data-action` handled in `js/main.js` (the prestige
+  rows dispatch through a shared `${action}` template whose call sites were
+  checked individually, Eschaton included), and every `E.*` call in the UI,
+  main, and simulator resolves to a real engine export.
+- **Performance:** on a saturated 28-tier, googology-scale state a tick costs
+  ~1.9 ms and a full global-multiplier pass ~0.4 ms (an absurd
+  every-shop-at-1000 state ticks in ~4.6 ms). The header updates per frame
+  without a DOM rebuild; panels stay on the 400 ms cadence with pointer-down
+  deferral. The new panels add no per-frame work beyond computing one more
+  shop's mods inside the existing multiplier passes.
+- **UI:** the Permanent section gains "Eschaton Verdicts", Resets gains
+  "Eschaton", Automation gains an "Eschaton Relays" group, Records includes
+  the counters, the header discloses Eschatons progressively, and the
+  expansion strip gains an Eschaton chip. No internal iteration codename or
+  version number is rendered, and a UI test enforces it.
+
+## Verification
+
+- `npm test` — **432 tests, 0 failures**. The new `test/expansion19.test.js`
+  (23 tests) covers the threshold and multiplier invariants, lifetime gating,
+  overshoot immunity, complete wipes and survivals (including Eschatons
+  surviving a Horizon reset), failed-reset atomicity, deepest-first automation
+  blocking and the run-age floor, Verdict atomicity and price-decimal safety,
+  every Verdict route back to Aether, the feeder-direction regressions, the
+  finite-budget stagnation probe, the generator/resonator value chains and
+  tier integration, v18 (and chained v17) migration, tamper repair, and UI
+  wiring. The older migration fixtures, count pins, boot save-key list, and
+  render-tab sweep were updated for the new layout and remain green.
+- `npm run simulate` (one simulated day) completed with exit code 0 and no
+  `NaN` / `Infinity` / `undefined` markers in the log. All twenty-eight
+  generator tiers are used; the Strong Critical Graph and Loader Number Engine
+  land at 1 h 33 m and 1 h 35 m, just after the Rayo Generator. Early pacing
+  is unchanged through the first Resonance and Transcendence milestones; the
+  first Convergence stays at 1 h 29 m, the first Unbinding moves 4 h 6 m →
+  4 h 9 m, and the run reaches 827 Convergences with the usual two-minute
+  median gap, 90 levels of every Aether Law, and two levels of every Aeon
+  Edict and Luminary Accord. Zenith through Eschaton sit beyond the 24-hour
+  window by design, and a paired `1e1200` Aether/Eschaton budget buys 14
+  Verdict levels, which is bounded. The measured pacing table in the README
+  was refreshed from this run.

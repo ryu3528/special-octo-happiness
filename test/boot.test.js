@@ -159,6 +159,8 @@ test("clicking an unaffordable button only shows a toast, never throws", () => {
   el("view").clickChild("[data-action]", { action: "apex" });
   el("view").clickChild("[data-action]", { action: "buy-seal", i: "0" });
   el("view").clickChild("[data-action]", { action: "buy-tenet", i: "0" });
+  el("view").clickChild("[data-action]", { action: "buy-verdict", i: "0" });
+  el("view").clickChild("[data-action]", { action: "eschaton" });
   assert.ok(el("toast").textContent.length > 0);
 });
 
@@ -168,7 +170,7 @@ test("the surge button and autosave are wired", () => {
   assert.ok(store.has(C.SAVE_KEY));
   const saved = JSON.parse(store.get(C.SAVE_KEY));
   assert.equal(saved.v, C.SAVE_VERSION);
-  for (const k of ["conduits", "attunements", "relays", "axioms", "echoTotal", "runSeconds", "aeons", "aeonTotal", "edicts", "confluence", "zeniths", "zenithTotal", "decrees", "zenith", "eternities", "eternityTotal", "eternity", "doctrines", "infinitudes", "infinitudeTotal", "infinitude", "tenets", "paragons", "paragonTotal", "paragon", "sigils", "apexes", "apexTotal", "apex", "seals", "ultimates", "ultimaTotal", "ultima", "mandates", "pinnacles", "pinnacleTotal", "pinnacle", "crests", "summits", "summitTotal", "summit", "crowns"]) {
+  for (const k of ["conduits", "attunements", "relays", "axioms", "echoTotal", "runSeconds", "aeons", "aeonTotal", "edicts", "confluence", "zeniths", "zenithTotal", "decrees", "zenith", "eternities", "eternityTotal", "eternity", "doctrines", "infinitudes", "infinitudeTotal", "infinitude", "tenets", "paragons", "paragonTotal", "paragon", "sigils", "apexes", "apexTotal", "apex", "seals", "ultimates", "ultimaTotal", "ultima", "mandates", "pinnacles", "pinnacleTotal", "pinnacle", "crests", "summits", "summitTotal", "summit", "crowns", "horizons", "horizonTotal", "horizon", "mirrors", "eschatons", "eschatonTotal", "eschaton", "verdicts"]) {
     assert.ok(k in saved, `${k} missing from the save`);
   }
 });
