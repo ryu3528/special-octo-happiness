@@ -19,10 +19,12 @@
  *    2x -> stagnate.
  *  - Infinitude Tenets cost 1e48x Aether / 1e30x Infinitudes and give at most
  *    2x -> stagnate.
+ *  - Paragon Sigils cost 1e54x Aether / 1e36x Paragons and give at most 2x
+ *    -> stagnate.
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
- *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x), and gains derive from the
+ *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x / 1e96x), and gains derive from the
  *    threshold rather than overshoot. Every reset layer except Convergence has
  *    gain exponent * multiplier exponent = 1; Convergence uses 2.5 to traverse
  *    its long ladder, bounded by its threshold jumps and the Relay's minimum
@@ -233,8 +235,10 @@ export const RELAYS = [
   { id: "converge", name: "Convergence Relay",  currency: "echoes",    cost: 1e6,   desc: "Converges automatically when the requirement is met." },
   { id: "unbind",   name: "Unbinding Relay",    currency: "essence",   cost: 1,     desc: "Unbinds automatically when the Axiom requirement is met." },
   // Deep relays stay in deepest-first order. Realization remains the final
-  // legacy slot; the v10 -> v11 migration inserted Eternity before this block
-  // and the v11 -> v12 migration inserts Infinitude at its head.
+  // legacy slot; the v10 -> v11 migration inserted Eternity before this block,
+  // the v11 -> v12 migration inserted Infinitude at its head, and the
+  // v12 -> v13 migration inserts the Paragon Relay ahead of Infinitude.
+  { id: "paragon", name: "Paragon Relay", currency: "paragons", cost: 1, desc: "Reaches Paragon automatically when the Infinitude requirement is met, restarting every lower ladder." },
   { id: "infinitude", name: "Infinitude Relay", currency: "infinitudes", cost: 1,   desc: "Reaches Infinitude automatically when the Eternity requirement is met, restarting every lower ladder." },
   { id: "eternity", name: "Eternity Relay",     currency: "eternities", cost: 1,   desc: "Reaches Eternity automatically when the Zenith requirement is met, restarting every lower ladder." },
   { id: "zenith",   name: "Zenith Relay",       currency: "zeniths",   cost: 1,     desc: "Reaches Zenith automatically when the Luminary requirement is met, restarting every lower ladder." },
@@ -514,8 +518,40 @@ export const INFINITUDE_TENETS = [
 export const TENET_AETHER_COST_MULT = 1e48;
 export const TENET_INFINITUDE_COST_MULT = 1e30;
 
+// ---- Paragon (twelfth reset layer) -----------------------------------------
+// Paragon sits above Infinitude. It requires the lifetime Infinitude record of
+// the current cycle, grants a permanent Paragon balance, and restarts every
+// lower ladder including the Infinitude cycle. The jump (1e96 per level) is
+// sharper than Infinitude's 1e72, and the threshold-derived gain keeps the
+// 1/13 x 13 invariant. The base gate (1e8 Infinitudes) sits above the first
+// Infinitude's gain of 1, so the first Paragon needs a few Infinitude resets
+// rather than chaining two deepest-layer resets back to back. Paragons power
+// Aether through the lifetime multiplier (thirteenth power) and are spent in
+// the Sigil shop below.
+export const PARAGON_REQ_INFINITUDE_BASE = 1e8;
+export const PARAGON_REQ_MULT = 1e96;
+export const PARAGON_GAIN_EXP = 1 / 13;
+export const PARAGON_MULT_EXP = 13;
+
+// ---- Paragon Sigils (infinite Aether + Paragon shop) -----------------------
+// Every Sigil consumes Aether and banked Paragons. Lifetime Paragons keep the
+// passive multiplier active, so spending cannot weaken production. Each track
+// feeds Aether directly or through a production or reset path, and both price
+// curves (1e54 Aether and 1e36 Paragons per level) outgrow the at-most-2x
+// effects, so the shop stagnates. String prices stay above Number.MAX_VALUE.
+export const PARAGON_SIGILS = [
+  { id: "aether",    name: "Sigil of Abundance",  baseAether: "1e520", baseParagons: 1,  power: 2,   desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Sigil of Current",    baseAether: "1e530", baseParagons: 2,  power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Sigil of Harmony",    baseAether: "1e540", baseParagons: 4,  power: 1.7, desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Sigil of Return",     baseAether: "1e550", baseParagons: 8,  power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "prestige",  name: "Sigil of Recurrence", baseAether: "1e560", baseParagons: 16, power: 1.5, desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "infinitude", name: "Sigil of Perpetuity",  baseAether: "1e570", baseParagons: 32, power: 1.6, desc: "Infinitude gain x1.6 per level; Infinitudes feed the Paragon requirement." },
+];
+export const SIGIL_AETHER_COST_MULT = 1e54;
+export const SIGIL_PARAGON_COST_MULT = 1e36;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 export const AUTOSAVE_SECONDS = 10;

@@ -9,7 +9,7 @@ const fresh = () => E.createState(1000);
 const EPS = 1e-9;
 
 test("Infinitude keeps the sharp threshold and multiplier invariant", () => {
-  assert.equal(C.SAVE_VERSION, 12);
+  assert.ok(C.SAVE_VERSION >= 12);
   assert.ok(C.INFINITUDE_REQ_MULT >= 1e30);
   assert.ok(C.INFINITUDE_REQ_MULT > C.ETERNITY_REQ_MULT);
   assert.ok(Math.abs(C.INFINITUDE_GAIN_EXP * C.INFINITUDE_MULT_EXP - 1) < EPS);

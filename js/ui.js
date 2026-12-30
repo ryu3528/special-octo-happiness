@@ -32,7 +32,8 @@ const EXPANSIONS = [
   { name: "Apotheosis", tag: "Luminary cycle", desc: "The deepest reset grants Luminaries; Accords spend Aether and Luminaries for permanent growth." },
   { name: "Zenith", tag: "Crown cycle", desc: "The crown reset grants Zeniths; Decrees spend Aether and Zeniths for permanent growth." },
   { name: "Eternity", tag: "Endless cycle", desc: "Aleph-tier generators extend every deep run; the reset beyond Zeniths grants Eternities, and Doctrines spend them with Aether." },
-  { name: "Infinitude", tag: "Infinite cycle", desc: "The deepest reset grants Infinitudes; Tenets spend them with Aether for permanent growth." },
+  { name: "Infinitude", tag: "Infinite cycle", desc: "The reset beyond Eternity grants Infinitudes; Tenets spend them with Aether for permanent growth." },
+  { name: "Paragon", tag: "Sigil cycle", desc: "The deepest reset grants Paragons; Sigils spend Aether and Paragons for permanent growth." },
 ];
 
 export class UI {
@@ -74,6 +75,8 @@ export class UI {
       eternitySub: byId("eternitySub"),
       infinitudes: byId("infinitudes"),
       infinitudeSub: byId("infinitudeSub"),
+      paragons: byId("paragons"),
+      paragonSub: byId("paragonSub"),
       tabs: byId("tabs"),
       expansions: byId("expansions"),
       view: byId("view"),
@@ -178,6 +181,8 @@ export class UI {
     this.el.eternitySub.textContent = `total ${fmt(s.eternityTotal)}`;
     this.el.infinitudes.textContent = fmt(s.infinitudes);
     this.el.infinitudeSub.textContent = `total ${fmt(s.infinitudeTotal)}`;
+    this.el.paragons.textContent = fmt(s.paragons);
+    this.el.paragonSub.textContent = `total ${fmt(s.paragonTotal)}`;
 
     // Progressive disclosure keeps the header clean in the early game.
     this._show("res-flux", true);
@@ -193,6 +198,7 @@ export class UI {
     this._show("res-zeniths", s.zenith > 0 || s.zenithTotal.gt(0));
     this._show("res-eternities", s.eternity > 0 || s.eternityTotal.gt(0));
     this._show("res-infinitudes", s.infinitude > 0 || s.infinitudes.gt(0) || s.infinitudeTotal.gt(0));
+    this._show("res-paragons", s.paragon > 0 || s.paragons.gt(0) || s.paragonTotal.gt(0));
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -231,6 +237,7 @@ export class UI {
       decrees: () => this._decrees(now),
       doctrines: () => this._doctrines(now),
       tenets: () => this._tenets(now),
+      sigils: () => this._sigils(now),
       relays: () => this._relays(now),
       asc: () => this._asc(now),
       stats: () => this._stats(now),
@@ -274,6 +281,7 @@ export class UI {
       ["decrees", "Zenith Decrees"],
       ["doctrines", "Eternity Doctrines"],
       ["tenets", "Infinitude Tenets"],
+      ["sigils", "Paragon Sigils"],
     ]);
     const section = this.sections.permanent;
     if (section === "conduits") return nav + this._conduits(now);
@@ -285,6 +293,7 @@ export class UI {
     if (section === "decrees") return nav + this._decrees(now);
     if (section === "doctrines") return nav + this._doctrines(now);
     if (section === "tenets") return nav + this._tenets(now);
+    if (section === "sigils") return nav + this._sigils(now);
     return nav + this._res(now);
   }
 
@@ -666,6 +675,33 @@ export class UI {
     return h;
   }
 
+  _sigils(now) {
+    const s = this.state;
+    let h = `<h2>Paragon Sigils</h2>
+      <p class="hint">Sigils are permanent and infinite after the first Paragon. Every level spends <strong>both aether and banked Paragons</strong>; lifetime Paragons keep powering the global multiplier, so spending cannot weaken you. Aether cost grows 1e${Math.round(Math.log10(C.SIGIL_AETHER_COST_MULT))}x and Paragon cost grows 1e${Math.round(Math.log10(C.SIGIL_PARAGON_COST_MULT))}x per level, far faster than every effect.</p>
+      <div class="row"><div class="row-main">
+        <div class="row-title">Paragon record</div>
+        <div class="row-sub">${fmt(s.paragons)} banked · ${fmt(s.paragonTotal)} lifetime → aether x${fmt(D(1).add(s.paragonTotal).pow(C.PARAGON_MULT_EXP))}</div>
+      </div></div>`;
+    for (let i = 0; i < C.PARAGON_SIGILS.length; i++) {
+      const sigil = C.PARAGON_SIGILS[i];
+      const cost = E.sigilCost(s, i);
+      const afford = s.aether.gte(cost.aether) && s.paragons.gte(cost.paragons);
+      const level = s.sigils[i];
+      h += `<div class="row ${afford ? "" : "dim"}">
+        <div class="row-main">
+          <div class="row-title">${sigil.name} <span class="count">Lv ${fmtInt(level)}</span></div>
+          <div class="row-desc">${sigil.desc} Total x${fmt(D(sigil.power).pow(level))}.</div>
+          <div class="row-sub">Cost: ${fmt(cost.aether)} aether + ${fmt(cost.paragons)} Paragons</div>
+        </div>
+        <div class="row-actions">
+          <button data-action="buy-sigil" data-i="${i}" ${afford ? "" : "disabled"}>Inscribe</button>
+        </div>
+      </div>`;
+    }
+    return h;
+  }
+
   _relays(now) {
     const s = this.state;
     let h = `<h2>Relays</h2>
@@ -680,6 +716,7 @@ export class UI {
       { title: "Zenith Relays", cur: "zeniths", note: "Bought with banked Zeniths after the first Zenith; lifetime Zeniths keep their multiplier forever." },
       { title: "Eternity Relays", cur: "eternities", note: "Bought with banked Eternities after the first Eternity; lifetime Eternities keep their multiplier forever." },
       { title: "Infinitude Relays", cur: "infinitudes", note: "Bought with banked Infinitudes after the first Infinitude; lifetime Infinitudes keep their multiplier forever." },
+      { title: "Paragon Relays", cur: "paragons", note: "Bought with banked Paragons after the first Paragon; lifetime Paragons keep their multiplier forever." },
     ];
     for (const grp of groups) {
       h += `<h2>${grp.title}</h2><p class="hint">${grp.note}</p>`;
@@ -757,6 +794,9 @@ export class UI {
     const nreq = E.infinitudeReq(s);
     const ngain = E.infinitudeGain(s);
     const ncan = E.canInfinitude(s);
+    const preq = E.paragonReq(s);
+    const pgain = E.paragonGain(s);
+    const pcan = E.canParagon(s);
 
     return `<h2>Ascension</h2>
       <p class="hint">Ascension resets this run (aether, flux, generators, upgrades, amplifiers) and grants Stardust. Stardust permanently multiplies all aether production. Requirements scale ${C.ASC_REQ_MULT}x each time, so resets are never swept.</p>
@@ -836,15 +876,15 @@ export class UI {
         label: "Confluence",
       })}
       <h2>Apotheosis</h2>
-      <p class="hint">The deepest reset. It restarts every lower ladder — including the whole Aeon cycle — and grants permanent Luminaries, which multiply aether forever. Accords, Aether Laws, Vows, Edicts, Conduits, Attunements, Relays, Resonance and Harmony survive. The requirement jumps 1e${Math.round(Math.log10(C.APOTHEOSIS_REQ_MULT))}x each time and rewards are based on that threshold, never overshoot.</p>
+      <p class="hint">A deep reset. It restarts every lower ladder — including the whole Aeon cycle — and grants permanent Luminaries, which multiply aether forever. Accords, Aether Laws, Vows, Edicts, Conduits, Attunements, Relays, Resonance and Harmony survive. The requirement jumps 1e${Math.round(Math.log10(C.APOTHEOSIS_REQ_MULT))}x each time and rewards are based on that threshold, never overshoot.</p>
       ${this._prestigeRow({
-        title: "Apotheose",
+        title: "Apotheosis",
         count: `x${fmtInt(s.apotheosis)}`,
         desc: `Need ${fmt(areq)} lifetime Aeons. You have ${fmt(s.aeonTotal)}.`,
         sub: `Gain: ${fmt(again)} Luminaries · total ${fmt(s.luminaryTotal)} → aether x${fmt(D(1).add(s.luminaryTotal).pow(C.APOTHEOSIS_MULT_EXP))}`,
         can: acan,
         action: "apotheosis",
-        label: "Apotheose",
+        label: "Apotheosis",
       })}
       <h2>Zenith</h2>
       <p class="hint">The reset above Apotheosis. It restarts every lower ladder — including the whole Luminary cycle — and grants permanent Zeniths, which multiply aether to the tenth power. Decrees, Accords, Edicts, Vows, Aether Laws, Conduits, Attunements, Relays, Resonance and Harmony survive. The requirement jumps 1e${Math.round(Math.log10(C.ZENITH_REQ_MULT))}x each time and rewards are based on that threshold, never overshoot.</p>
@@ -878,6 +918,17 @@ export class UI {
         can: ncan,
         action: "infinitude",
         label: "Reach Infinitude",
+      })}
+      <h2>Paragon</h2>
+      <p class="hint">The deepest reset. It restarts every lower ladder — including the whole Infinitude cycle — and grants permanent Paragons, which multiply aether to the thirteenth power. Sigils, Tenets, Doctrines, Decrees, Accords, Edicts, Vows, Aether Laws, Conduits, Attunements, Relays, Resonance and Harmony survive. The requirement jumps 1e${Math.round(Math.log10(C.PARAGON_REQ_MULT))}x each time and rewards are based on that threshold, never overshoot.</p>
+      ${this._prestigeRow({
+        title: "Paragon",
+        count: `x${fmtInt(s.paragon)}`,
+        desc: `Need ${fmt(preq)} lifetime Infinitudes. You have ${fmt(s.infinitudeTotal)}.`,
+        sub: `Gain: ${fmt(pgain)} Paragons · total ${fmt(s.paragonTotal)} → aether x${fmt(D(1).add(s.paragonTotal).pow(C.PARAGON_MULT_EXP))}`,
+        can: pcan,
+        action: "paragon",
+        label: "Reach Paragon",
       })}`;
   }
 
@@ -890,7 +941,7 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Play time</div><div class="row-sub">${fmtTime(s.playSeconds)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Save age</div><div class="row-sub">${fmtTime(Math.max(0, (now - s.started) / 1000))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Harvests</div><div class="row-sub">${fmtInt(s.clicks)}</div></div></div>
-      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences / Convergences / Unbindings / Realizations / Confluences / Apotheoses / Zeniths / Eternities / Infinitudes</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)} / ${fmtInt(s.conv)} / ${fmtInt(s.unbind)} / ${fmtInt(s.realize)} / ${fmtInt(s.confluence)} / ${fmtInt(s.apotheosis)} / ${fmtInt(s.zenith)} / ${fmtInt(s.eternity)} / ${fmtInt(s.infinitude)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences / Convergences / Unbindings / Realizations / Confluences / Apotheoses / Zeniths / Eternities / Infinitudes / Paragons</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)} / ${fmtInt(s.conv)} / ${fmtInt(s.unbind)} / ${fmtInt(s.realize)} / ${fmtInt(s.confluence)} / ${fmtInt(s.apotheosis)} / ${fmtInt(s.zenith)} / ${fmtInt(s.eternity)} / ${fmtInt(s.infinitude)} / ${fmtInt(s.paragon)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Echoes (banked / lifetime)</div><div class="row-sub">${fmt(s.echoes)} / ${fmt(s.echoTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Axioms (banked / cycle total)</div><div class="row-sub">${fmt(s.axioms)} / ${fmt(s.axiomTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Essence (banked / lifetime)</div><div class="row-sub">${fmt(s.essence)} / ${fmt(s.essenceTotal)}</div></div></div>
@@ -900,6 +951,7 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Zeniths (banked / lifetime)</div><div class="row-sub">${fmt(s.zeniths)} / ${fmt(s.zenithTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Eternities (banked / lifetime)</div><div class="row-sub">${fmt(s.eternities)} / ${fmt(s.eternityTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Infinitudes (banked / lifetime)</div><div class="row-sub">${fmt(s.infinitudes)} / ${fmt(s.infinitudeTotal)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Paragons (banked / lifetime)</div><div class="row-sub">${fmt(s.paragons)} / ${fmt(s.paragonTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Conduit levels</div><div class="row-sub">${fmtInt(s.conduits.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Attunement levels</div><div class="row-sub">${fmtInt(s.attunements.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Aether Law levels</div><div class="row-sub">${fmtInt(s.laws.reduce((a, b) => a + b, 0))}</div></div></div>
@@ -909,6 +961,7 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Zenith Decree levels</div><div class="row-sub">${fmtInt(s.decrees.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Eternity Doctrine levels</div><div class="row-sub">${fmtInt(s.doctrines.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Infinitude Tenet levels</div><div class="row-sub">${fmtInt(s.tenets.reduce((a, b) => a + b, 0))}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Paragon Sigil levels</div><div class="row-sub">${fmtInt(s.sigils.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Relays active</div><div class="row-sub">${relayCount} / ${C.RELAYS.length}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Global multiplier</div><div class="row-sub">x${fmt(E.globalMult(s, now))}</div></div></div>
       <div class="row"><div class="row-actions">
