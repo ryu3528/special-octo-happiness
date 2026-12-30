@@ -318,7 +318,7 @@ test("v12 saves migrate forward, insert the Paragon slot and keep legacy relay f
   old.infinitudeTotal = "9";
   old.infinitude = 2;
   old.tenets[0] = 3;
-  const legacyOrder = C.RELAYS.filter((r) => r.id !== "paragon");
+  const legacyOrder = C.RELAYS.filter((r) => !["paragon", "apex", "ultima", "pinnacle", "summit"].includes(r.id));
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "infinitude", "eternity", "realize"]) {
     old.relays[legacyOrder.findIndex((r) => r.id === id)] = 1;

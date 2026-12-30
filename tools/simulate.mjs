@@ -26,6 +26,8 @@ const paragonTimes = [];
 const apexTimes = [];
 const ultimaTimes = [];
 const pinnacleTimes = [];
+const summitTimes = [];
+let lastSummit = 0;
 let lastApex = 0;
 let lastUltima = 0;
 let lastPinnacle = 0;
@@ -61,6 +63,8 @@ function trackGenerators(s, t) {
   if (s.gens[19] > 0) note("first ackermann reactor", t, s);
   if (s.gens[20] > 0) note("first busy beaver engine", t, s);
   if (s.gens[21] > 0) note("first goodstein reactor", t, s);
+  if (s.gens[22] > 0) note("first hydra reactor", t, s);
+  if (s.gens[23] > 0) note("first graham engine", t, s);
 }
 
 function bestGenerator(s) {
@@ -372,6 +376,26 @@ function cheapestCrest(s) {
   return best;
 }
 
+function cheapestCrown(s) {
+  let best = -1;
+  let bestSummits = null;
+  let bestAether = null;
+  for (let i = 0; i < C.SUMMIT_CROWNS.length; i++) {
+    const cost = E.crownCost(s, i);
+    if (s.aether.lt(cost.aether) || s.summits.lt(cost.summits)) continue;
+    if (
+      bestSummits === null ||
+      cost.summits.lt(bestSummits) ||
+      (cost.summits.eq(bestSummits) && cost.aether.lt(bestAether))
+    ) {
+      bestSummits = cost.summits;
+      bestAether = cost.aether;
+      best = i;
+    }
+  }
+  return best;
+}
+
 function cheapestTenet(s) {
   let best = -1;
   let bestInfinitudes = null;
@@ -395,6 +419,15 @@ function cheapestTenet(s) {
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    if (E.canSummit(s)) {
+      const n = s.summit + 1;
+      const result = E.summit(s);
+      if (result.ok) {
+        note(`summit #${n}`, t, s);
+        summitTimes.push(t);
+        lastSummit = s.summit;
+      }
+    }
     if (E.canPinnacle(s)) {
       const n = s.pinnacle + 1;
       const result = E.pinnacle(s);
@@ -586,6 +619,11 @@ while (t < MAX_SECONDS) {
     if (crest < 0) break;
     E.buyCrest(s, crest);
   }
+  for (let guard = 0; guard < 50; guard++) {
+    const crown = cheapestCrown(s);
+    if (crown < 0) break;
+    E.buyCrown(s, crown);
+  }
 
   if (s.unbind !== lastUnbind) {
     // A Realization wipes the Unbinding counter; only ever note forward progress.
@@ -637,6 +675,11 @@ while (t < MAX_SECONDS) {
     pinnacleTimes.push(t);
   }
   lastPinnacle = s.pinnacle;
+  if (s.summit > lastSummit) {
+    note(`summit #${s.summit}`, t, s);
+    summitTimes.push(t);
+  }
+  lastSummit = s.summit;
   if (s.conv > lastConv) {
     convTimes.push(t);
     if (process.env.TRACE && (s.conv <= 8 || s.conv % 10 === 0)) {
@@ -689,6 +732,8 @@ while (t < MAX_SECONDS) {
   if (s.mandates.some((x) => x > 0)) note("first Ultima Mandate", t, s);
   if (s.pinnacleTotal.gt(0)) note("first Pinnacles", t, s);
   if (s.crests.some((x) => x > 0)) note("first Pinnacle Crest", t, s);
+  if (s.summitTotal.gt(0)) note("first Summits", t, s);
+  if (s.crowns.some((x) => x > 0)) note("first Summit Crown", t, s);
   if (s.gens.some((n) => E.genMilestoneSteps(n) > 0)) note("first tier milestone", t, s);
 }
 
@@ -723,12 +768,13 @@ console.log("  paragons      ", s.paragons.toString(), "(lifetime", s.paragonTot
 console.log("  apexes        ", s.apexes.toString(), "(lifetime", s.apexTotal.toString() + ")");
 console.log("  ultimates     ", s.ultimates.toString(), "(lifetime", s.ultimaTotal.toString() + ")");
 console.log("  pinnacles     ", s.pinnacles.toString(), "(lifetime", s.pinnacleTotal.toString() + ")");
+console.log("  summits       ", s.summits.toString(), "(lifetime", s.summitTotal.toString() + ")");
 {
   const steps = s.gens.reduce((a, n) => a + E.genMilestoneSteps(n), 0);
   const peak = s.gens.reduce((a, n) => Math.max(a, E.genMilestoneSteps(n)), 0);
   console.log("  generator milestones", steps, "(deepest tier", peak, "steps, x", E.genMilestoneMultFor(25 * 2 ** Math.max(0, peak - 1)).toString() + ")");
 }
-console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex/ultima/pinnacle", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex, "/", s.ultima, "/", s.pinnacle);
+console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex/ultima/pinnacle/summit", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex, "/", s.ultima, "/", s.pinnacle, "/", s.summit);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
 console.log("  generators    ", s.gens.join(","));
 console.log("  attunements   ", s.attunements.join(","));
@@ -743,6 +789,7 @@ console.log("  Paragon Sigils", s.sigils.join(","));
 console.log("  Apex Seals    ", s.seals.join(","));
 console.log("  Ultima Mandates", s.mandates.join(","));
 console.log("  Pinnacle Crests", s.crests.join(","));
+console.log("  Summit Crowns", s.crowns.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -788,6 +835,11 @@ if (ultimaTimes.length) {
 if (pinnacleTimes.length) {
   const shown = pinnacleTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   console.log(`  pinnacles (${pinnacleTimes.length}): ${shown}`);
+}
+
+if (summitTimes.length) {
+  const shown = summitTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log(`  summits (${summitTimes.length}): ${shown}`);
 }
 
 if (apexTimes.length) {
@@ -959,6 +1011,19 @@ for (let pass = 0; pass < 10000; pass++) {
   crestLevels++;
 }
 console.log("  Pinnacle Crest levels from 1e1000 budgets:", crestLevels, "(finite => Crests stagnate)");
+
+const sc2 = E.createState(0);
+sc2.aether = D("1e1000");
+sc2.summits = D("1e1000");
+sc2.summitTotal = sc2.summits;
+let crownLevels = 0;
+for (let pass = 0; pass < 10000; pass++) {
+  const crown = cheapestCrown(sc2);
+  if (crown < 0) break;
+  E.buyCrown(sc2, crown);
+  crownLevels++;
+}
+console.log("  Summit Crown levels from 1e1000 budgets:", crownLevels, "(finite => Crowns stagnate)");
 
 // Milestone curve: a power law that the exponential unit price outruns, so the
 // marginal value of a unit must still fall as the count grows.

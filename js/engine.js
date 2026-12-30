@@ -744,6 +744,48 @@ export function buyCrest(state, i) {
   return { ok: true, cost };
 }
 
+// ---- Summit Crowns (Aether + Summit shop) ----------------------------------
+
+function assertCrown(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.SUMMIT_CROWNS.length) {
+    throw new RangeError(`summit crown index ${i}`);
+  }
+}
+
+/** Aether and banked-Summit price of the next Crown level. */
+export function crownCost(state, i) {
+  assertCrown(i);
+  const crown = C.SUMMIT_CROWNS[i];
+  const level = state.crowns[i];
+  return {
+    aether: D(crown.baseAether).mul(D(C.CROWN_AETHER_COST_MULT).pow(level)),
+    summits: D(crown.baseSummits).mul(D(C.CROWN_SUMMIT_COST_MULT).pow(level)),
+  };
+}
+
+/** Permanent Crown multipliers, keyed by Crown id. */
+export function crownMods(state) {
+  const out = {};
+  for (let i = 0; i < C.SUMMIT_CROWNS.length; i++) {
+    const crown = C.SUMMIT_CROWNS[i];
+    out[crown.id] = D(crown.power).pow(state.crowns[i]);
+  }
+  return out;
+}
+
+/** Crowns are atomic dual-currency purchases, like every deep shop. */
+export function buyCrown(state, i) {
+  assertCrown(i);
+  const cost = crownCost(state, i);
+  if (state.aether.lt(cost.aether) || state.summits.lt(cost.summits)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "summits", cost.summits);
+  state.crowns[i] += 1;
+  return { ok: true, cost };
+}
+
 // ---- Relays (permanent automation) ---------------------------------------
 
 const RELAY_INDEX = Object.fromEntries(C.RELAYS.map((r, i) => [r.id, i]));
@@ -793,6 +835,7 @@ export function globalMult(state, now = Date.now()) {
   const apexTotal = Decimal.max(state.apexes, state.apexTotal);
   const ultimaTotal = Decimal.max(state.ultimates, state.ultimaTotal);
   const pinnacleTotal = Decimal.max(state.pinnacles, state.pinnacleTotal);
+  const summitTotal = Decimal.max(state.summits, state.summitTotal);
   const axiomMult = D(1).add(axiomTotal).pow(C.CONVERGE_MULT_EXP);
   const essenceMult = D(1).add(essenceTotal).pow(C.UNBIND_MULT_EXP);
   const novaMult = D(1).add(novaTotal).pow(C.REALIZE_MULT_EXP);
@@ -805,6 +848,7 @@ export function globalMult(state, now = Date.now()) {
   const apexMult = D(1).add(apexTotal).pow(C.APEX_MULT_EXP);
   const ultimaMult = D(1).add(ultimaTotal).pow(C.ULTIMA_MULT_EXP);
   const pinnacleMult = D(1).add(pinnacleTotal).pow(C.PINNACLE_MULT_EXP);
+  const summitMult = D(1).add(summitTotal).pow(C.SUMMIT_MULT_EXP);
   const ampMult = D(C.AMP_POWER).pow(state.amp);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
@@ -820,6 +864,7 @@ export function globalMult(state, now = Date.now()) {
   const seals = sealMods(state);
   const mandates = mandateMods(state);
   const crests = crestMods(state);
+  const crowns = crownMods(state);
   return stardustMult
     .mul(coresMult)
     .mul(echoMult)
@@ -835,6 +880,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(apexMult)
     .mul(ultimaMult)
     .mul(pinnacleMult)
+    .mul(summitMult)
     .mul(ampMult)
     .mul(surge)
     .mul(res.aether)
@@ -849,7 +895,8 @@ export function globalMult(state, now = Date.now()) {
     .mul(sigils.aether)
     .mul(seals.aether)
     .mul(mandates.aether)
-    .mul(crests.aether);
+    .mul(crests.aether)
+    .mul(crowns.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
@@ -890,7 +937,8 @@ export function fluxPS(state) {
     .mul(sigilMods(state).flux)
     .mul(sealMods(state).flux)
     .mul(mandateMods(state).flux)
-    .mul(crestMods(state).flux);
+    .mul(crestMods(state).flux)
+    .mul(crownMods(state).flux);
 }
 export function clickGain(state, now = Date.now()) {
   const ps = aetherPS(state, now);
@@ -938,7 +986,8 @@ export function condenseGain(state, now = Date.now()) {
     .mul(sigilMods(state).condense)
     .mul(sealMods(state).condense)
     .mul(mandateMods(state).condense)
-    .mul(crestMods(state).condense);
+    .mul(crestMods(state).condense)
+    .mul(crownMods(state).condense);
 }
 
 // ---- resonance ------------------------------------------------------------
@@ -1000,7 +1049,8 @@ export function resonancePS(state) {
     .mul(sigilMods(state).resonance)
     .mul(sealMods(state).resonance)
     .mul(mandateMods(state).resonance)
-    .mul(crestMods(state).resonance);
+    .mul(crestMods(state).resonance)
+    .mul(crownMods(state).resonance);
 }
 
 export function resUpgCost(state, i) {
@@ -1042,6 +1092,7 @@ export function ascensionGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .floor();
 }
 
@@ -1069,6 +1120,7 @@ export function singularityGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .floor();
 }
 
@@ -1108,6 +1160,7 @@ export function transcendenceGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .floor();
 }
 
@@ -1145,6 +1198,7 @@ export function convergenceGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .floor();
 }
 
@@ -1172,6 +1226,7 @@ export function unbindingGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .floor();
 }
 
@@ -1204,6 +1259,7 @@ export function realizationGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .mul(vowMods(state).nova)
     .floor();
 }
@@ -1237,6 +1293,7 @@ export function confluenceGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .mul(accordMods(state).aeon)
     .floor();
 }
@@ -1271,6 +1328,7 @@ export function apotheosisGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .mul(decreeMods(state).luminary)
     .floor();
 }
@@ -1306,6 +1364,7 @@ export function zenithGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .floor();
 }
 
@@ -1340,6 +1399,7 @@ export function eternityGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .mul(tenetMods(state).eternity)
     .floor();
 }
@@ -1375,6 +1435,7 @@ export function infinitudeGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .mul(sigilMods(state).infinitude)
     .floor();
 }
@@ -1425,6 +1486,8 @@ export function createState(now = Date.now()) {
     ultimaTotal: D(0),
     pinnacles: D(0),
     pinnacleTotal: D(0),
+    summits: D(0),
+    summitTotal: D(0),
     asc: 0,
     sing: 0,
     trans: 0,
@@ -1440,6 +1503,7 @@ export function createState(now = Date.now()) {
     apex: 0,
     ultima: 0,
     pinnacle: 0,
+    summit: 0,
     resGens: new Array(C.RES_COUNT).fill(0),
     resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     conduits: new Array(C.GEN_COUNT).fill(0),
@@ -1455,6 +1519,7 @@ export function createState(now = Date.now()) {
     seals: new Array(C.APEX_SEALS.length).fill(0),
     mandates: new Array(C.ULTIMA_MANDATES.length).fill(0),
     crests: new Array(C.PINNACLE_CRESTS.length).fill(0),
+    crowns: new Array(C.SUMMIT_CROWNS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     condenses: 0,
     surgeEnd: 0,
@@ -1816,6 +1881,7 @@ export function paragonGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .mul(sealMods(state).paragon)
     .floor();
 }
@@ -1899,6 +1965,7 @@ export function apexGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .mul(mandateMods(state).apex)
     .floor();
 }
@@ -1984,6 +2051,7 @@ export function ultimaGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
     .mul(crestMods(state).ultima)
     .floor();
 }
@@ -2072,6 +2140,8 @@ export function pinnacleGain(state) {
     .mul(sealMods(state).prestige)
     .mul(mandateMods(state).prestige)
     .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
+    .mul(crownMods(state).pinnacle)
     .floor();
 }
 
@@ -2133,6 +2203,100 @@ export function pinnacle(state) {
   state.paragon = 0;
   state.apex = 0;
   state.ultima = 0;
+  return { ok: true, gain };
+}
+
+// ---- summit (sixteenth reset layer) ----------------------------------------
+
+export function summitReq(state) {
+  return D(C.SUMMIT_REQ_PINNACLE_BASE).mul(D(C.SUMMIT_REQ_MULT).pow(state.summit));
+}
+
+/**
+ * Summits are threshold-derived, like every deep layer: overshoot never feeds
+ * back into the reward, and the 1/17 exponent matches the seventeenth-power
+ * lifetime multiplier. Crown of the Pinnacle feeds the Pinnacle reward this
+ * reset is gated on (and, through it, the Summit requirement).
+ */
+export function summitGain(state) {
+  const ratio = summitReq(state).div(C.SUMMIT_REQ_PINNACLE_BASE);
+  return ratio
+    .pow(C.SUMMIT_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
+    .mul(doctrineMods(state).prestige)
+    .mul(tenetMods(state).prestige)
+    .mul(sigilMods(state).prestige)
+    .mul(sealMods(state).prestige)
+    .mul(mandateMods(state).prestige)
+    .mul(crestMods(state).prestige)
+    .mul(crownMods(state).prestige)
+    .floor();
+}
+
+/** Requirement is the lifetime Pinnacle record of the current cycle. */
+export function canSummit(state) {
+  return state.pinnacleTotal.gte(summitReq(state));
+}
+
+export function summit(state) {
+  if (!canSummit(state)) return { ok: false, reason: "requirement" };
+  const gain = summitGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.summits = state.summits.add(gain);
+  state.summitTotal = state.summitTotal.add(gain);
+  addCounter(state, "summit");
+
+  // Summit restarts the complete Pinnacle-and-below cycle. The Summit balance,
+  // its lifetime total, Crowns, and every older permanent investment survive;
+  // banked Summits can buy the Crown shop and the Summit Relay immediately
+  // after the reset.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.echoes = D(0);
+  state.echoTotal = D(0);
+  state.axioms = D(0);
+  state.axiomTotal = D(0);
+  state.essence = D(0);
+  state.essenceTotal = D(0);
+  state.novae = D(0);
+  state.novaTotal = D(0);
+  state.aeons = D(0);
+  state.aeonTotal = D(0);
+  state.luminaries = D(0);
+  state.luminaryTotal = D(0);
+  state.zeniths = D(0);
+  state.zenithTotal = D(0);
+  state.eternities = D(0);
+  state.eternityTotal = D(0);
+  state.infinitudes = D(0);
+  state.infinitudeTotal = D(0);
+  state.paragons = D(0);
+  state.paragonTotal = D(0);
+  state.apexes = D(0);
+  state.apexTotal = D(0);
+  state.ultimates = D(0);
+  state.ultimaTotal = D(0);
+  state.pinnacles = D(0);
+  state.pinnacleTotal = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  state.trans = 0;
+  state.conv = 0;
+  state.unbind = 0;
+  state.realize = 0;
+  state.confluence = 0;
+  state.apotheosis = 0;
+  state.zenith = 0;
+  state.eternity = 0;
+  state.infinitude = 0;
+  state.paragon = 0;
+  state.apex = 0;
+  state.ultima = 0;
+  state.pinnacle = 0;
   return { ok: true, gain };
 }
 
@@ -2325,7 +2489,9 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canPinnacle(state)
+  const pending = canSummit(state)
+    ? "summit"
+    : canPinnacle(state)
     ? "pinnacle"
     : canUltima(state)
     ? "ultima"
@@ -2361,7 +2527,8 @@ export function runAutomation(state, now = Date.now()) {
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
   if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
-    if (pending === "pinnacle") pinnacle(state);
+    if (pending === "summit") summit(state);
+    else if (pending === "pinnacle") pinnacle(state);
     else if (pending === "ultima") ultima(state);
     else if (pending === "apex") apex(state);
     else if (pending === "paragon") paragon(state);
