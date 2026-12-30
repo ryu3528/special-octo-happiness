@@ -1379,3 +1379,137 @@ tiers. The save format moves to v15 with a `migrateV14` path. The baseline was
   of every Aeon Edict and Luminary Accord. Zenith through Ultima sit beyond
   the 24-hour window by design, and a paired `1e1000` Aether/Ultima budget
   buys 26 Mandate levels, which is bounded.
+
+# Expansion 16 — Code Audit
+
+This iteration added **Pinnacle**, the fifteenth reset layer, the permanent
+Pinnacle currency, the six-track Pinnacle Crest shop, the Pinnacle Relay at the
+deepest end of the relay order, **generator count milestones**, and three
+resonator tiers, plus a hardening pass on the frame loop and the number
+formatter. The save format moves to v16 with a `migrateV15` path. The baseline
+was 332/332 passing tests.
+
+## Pre-implementation findings and fixes
+
+111. **Five copies of the per-tier production formula.** `baseAetherPS`,
+     `fluxPS`, `conduitValue`, the relay purchase loop inside `runAutomation`,
+     the generator panel in `ui.js`, and `tools/simulate.mjs` each rebuilt
+     `count x broken-in x harmony x milestone x laws` by hand. Any new
+     multiplier added to one and not the others leaves the displayed income,
+     the automation's greedy buying, and the real tick disagreeing — the same
+     shape as finding 104's feeder double-count. The tier formulas now exist
+     once (`genAetherOutput`, `genFluxOutput`, `genMarginalAether`) and every
+     caller, including the panel and the simulator, goes through them.
+112. **A long frame was banked without automation.** The live loop ticked the
+     whole (capped) delta in one call and then ran a single automation pass, so
+     a backgrounded tab for twenty minutes produced twenty minutes of Aether
+     that no relay was ever allowed to spend, and idle play silently stopped
+     acting for the length of the stall. `advance()` now replays long frames in
+     `OFFLINE_STEP_SECONDS` chunks with `runAutomation` between them, and
+     `applyOffline` delegates to it instead of keeping a second, subtly
+     different copy of the same loop.
+113. **`undefined` counts killed the render loop.** The production loops tested
+     `count === 0` rather than falsiness, so a state whose `gens`/`resGens`
+     array was shorter than the configured ladder pushed `undefined` into a
+     Decimal addition and threw `Cannot convert undefined to Decimal` out of
+     `renderHeader`. Reproduced while growing the resonator ladder. The guards
+     are now falsy checks, and every fixture sizes its arrays from the config
+     constants so the class of failure cannot come back through a new tier.
+114. **`1000K`, `1000M`, `1000No`.** `fmt` picked the suffix from
+     `floor(e/3)` and only then rounded the mantissa, so any mantissa that
+     rounded up across the boundary printed four digits: `9.996e5` rendered as
+     `1000K`, `9.9999e8` as `1000M`, `9.995e32` as `1000No`. The rounding step
+     now runs first and promotes the suffix when it reaches 1000.
+115. **Milestone multipliers were recomputed every frame.** With twenty-two
+     tiers the multiplier was two `pow` calls per tier per frame (once for the
+     income readout, once for the marginal-value comparison). The multiplier is
+     a pure function of the step count, so the forty possible values are now
+     cached once (`MILESTONE_MULT`) and shared.
+
+## New number-growth content
+
+116. **Pinnacle layer.** Requirement is `1e24` lifetime Ultimates in the current
+     cycle, multiplied by `1e168` per level; the reward is
+     `(req / 1e24)^(1/16)` Pinnacles. `GAIN_EXP x MULT_EXP = 1` keeps the usual
+     reward/requirement balance: the requirement grows `1e168` per level while
+     the gain exponent shrinks the overshoot factor to a sixteenth, so each
+     Pinnacle level demands strictly more Ultimates than the last.
+117. **Pinnacle Crests.** Six permanent tracks bought with Aether *and* banked
+     Pinnacles at once: `x1e72` Aether and `x1e54` Pinnacles per level (the next
+     step after the Mandate shop's `1e66`/`1e48`), against `x2` Abundance, `x1.8`
+     Current, `x1.7` Harmony, `x1.7` Return, `x1.5` Recurrence and `x1.6`
+     Ascendancy. Every track is Aether or a production/reset input to it, and
+     Ascendancy feeds the Ultima reward the Pinnacle requirement is read from,
+     so the primary currency stays central at the newest depth. Both balances
+     are checked before either is charged.
+118. **Generator count milestones.** Every 25 units doubles that tier's next
+     threshold (25, 50, 100, …) and grants `x1.25` to that tier's output, capped
+     at forty steps. Output is `n * 1.25^(log2(n/25))`, a power law of `n^0.322`,
+     against a `1.15^n` unit price, so marginal value strictly decreases at
+     every count — the milestone cannot be farmed into infinite growth.
+119. **Three resonator tiers.** `Fractal Choir` (`9.2e9`), `Absolute Tuning
+     Fork` (`2.4e11`), giving Resonance (and through Harmony, Aether) a
+     mid-to-deep buying target instead of one saturated bell.
+120. **Pinnacle Relay.** Sits at the deepest index of the relay order, awaits
+     the first manual Pinnacle, and obeys the same 60-second run-age floor; a
+     ready deeper reset still blocks every shallower automatic reset.
+121. **Save v16.** `relays`, `pinnacles`, `pinnacleTotal`, `crestAether`,
+     `crestPinnacles` and `crests` are serialized, `migrateV15` inserts the
+     Pinnacle relay slot into historical layouts, and every new key is
+     sanitized to a clean default (non-negative, clamped, array padded to
+     `PINNACLE_CRESTS.length`).
+
+## Post-implementation audit
+
+- **Invariants.** `GAIN_EXP * MULT_EXP = 1` holds for the new layer, pinned by
+  test. Lifetime-versus-banked Pinnacles are separated so buying Crests can
+  never weaken the passive multiplier, and a Pinnacle reset never touches
+  Crests, banked Pinnacle totals, or anything below the Ultima cycle that
+  survives Ultima.
+- **Atomicity.** A failed Pinnacle (or a failed Crest purchase) charges
+  nothing: both budgets are verified before either is spent, and reset
+  side-effects only run after the threshold check.
+- **Races and drift.** `advance()` chunks long frames with the automation pass
+  interleaved and replays hostile `dt` values (negative, `NaN`, `Infinity`)
+  as no-ops. Every count is `Math.max(0, …)` clamped and every cost is a
+  Decimal, so a tampered or float-drifted count cannot produce a negative
+  price or a non-finite balance.
+- **Exploits and dead code.** The count milestone is threshold-derived, so
+  overshoot never feeds a larger reward; the Crest price continues the deep
+  shops' exponent rhythm, so it staggers. An unused-export scan over every
+  module found none; the action audit (`data-action` values against
+  `main.js` handlers) found no unhandled button and no handler without a
+  trigger.
+- **Performance** (saturated twenty-two-tier state, DOM stubbed): tick 1.19 ms,
+  header 1.05 ms, production panel 1.94 ms, resets panel 1.18 ms, three
+  automation passes 0.006 ms. Panels stay on the 400 ms cadence with
+  pointer-down deferral, the header updates per frame without a DOM rebuild,
+  and the milestone cache removed the per-tier `pow` work.
+- **UI.** The header discloses Pinnacles profitably, the Permanent section
+  gains "Pinnacle Crests", Resets gains "Pinnacle", Automation gains a
+  "Pinnacle Relays" group, the generator panel shows the next milestone and
+  the current tier multiplier, Records includes the new counters, and the
+  expansion strip gains a Pinnacle chip. No internal iteration codename or
+  version number appears in the rendered page (asserted by test), and no
+  formatted value can regress to `1000K`.
+
+## Verification
+
+- `npm test` — **365 tests, 0 failures**. The new `test/expansion16.test.js`
+  (32 tests) covers the Pinnacle exponent invariant, threshold and gain
+  monotonicity, the lifetime gating, complete wipes and survivals, failed-reset
+  atomicity, deepest-first automation with a missing relay, Crest cost growth,
+  dual-currency atomicity, bounded stacks, feeder routes, the milestone power
+  law, the strictly decreasing marginal value, deep resonator tiers, chunked
+  `advance` with hostile deltas, the v14/v15/v16 migrations, tamper sanitizing,
+  save round-trips, and the rendered UI.
+- `npm run simulate` (24 simulated hours, 12 m 17 s wall) exited 0 with no
+  `NaN`, `Infinity` or `undefined` in the log. The run reaches 830
+  Convergences, five Unbindings, two Realizations, one Confluence and one
+  Apotheosis; all twenty-two generator tiers are used with peak counts of
+  116 / 93 / 75 / 50 / 41, so the milestone tiers are exercised. The first
+  Convergence lands at 1 h 30 m and the first Unbinding at 4 h 5 m — slightly
+  earlier than the pre-milestone baseline, which is the intended early-game
+  lift. Zenith through Pinnacle sit beyond the window by design, and every
+  finite-budget stagnation probe stays bounded, including 16 Crest levels from
+  paired `1e1000` budgets.

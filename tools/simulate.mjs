@@ -25,8 +25,10 @@ const infinitudeTimes = [];
 const paragonTimes = [];
 const apexTimes = [];
 const ultimaTimes = [];
+const pinnacleTimes = [];
 let lastApex = 0;
 let lastUltima = 0;
+let lastPinnacle = 0;
 let lastParagon = 0;
 let lastConv = 0;
 let lastUnbind = 0;
@@ -67,8 +69,9 @@ function bestGenerator(s) {
   for (let i = 0; i < C.GEN_COUNT; i++) {
     const cost = E.genUnitCost(s, i);
     if (s.aether.lt(cost)) continue;
-    const out = D(C.GENERATORS[i].aether).mul(D(C.UPG_POWER).pow(s.upg[i])).mul(E.conduitAetherMult(s, i));
-    const ratio = out.div(cost);
+    // Marginal value from the engine's single output helper, so the simulator
+    // ranks tiers exactly the way the relays do (count milestones included).
+    const ratio = E.genMarginalAether(s, i).div(cost);
     if (ratio.gt(bestRatio)) {
       bestRatio = ratio;
       best = i;
@@ -94,17 +97,12 @@ function bestResonator(s) {
 
 /** Aether per second added by one more unit of generator i, per aether spent. */
 function genValue(s, i) {
-  const out = D(C.GENERATORS[i].aether).mul(D(C.UPG_POWER).pow(s.upg[i])).mul(E.conduitAetherMult(s, i));
-  return out.div(E.genUnitCost(s, i));
+  return E.genMarginalAether(s, i).div(E.genUnitCost(s, i));
 }
 
 /** Aether per second added by the next upgrade of tier i, per aether spent. */
 function upgradeValue(s, i) {
-  const out = D(C.GENERATORS[i].aether)
-    .mul(s.gens[i])
-    .mul(D(C.UPG_POWER).pow(s.upg[i]))
-    .mul(E.conduitAetherMult(s, i));
-  return out.mul(C.UPG_POWER - 1).div(E.upgCost(s, i));
+  return E.genAetherOutput(s, i).mul(C.UPG_POWER - 1).div(E.upgCost(s, i));
 }
 
 function bestUpgradeValue(s) {
@@ -354,6 +352,26 @@ function cheapestMandate(s) {
   return best;
 }
 
+function cheapestCrest(s) {
+  let best = -1;
+  let bestPinnacles = null;
+  let bestAether = null;
+  for (let i = 0; i < C.PINNACLE_CRESTS.length; i++) {
+    const cost = E.crestCost(s, i);
+    if (s.aether.lt(cost.aether) || s.pinnacles.lt(cost.pinnacles)) continue;
+    if (
+      bestPinnacles === null ||
+      cost.pinnacles.lt(bestPinnacles) ||
+      (cost.pinnacles.eq(bestPinnacles) && cost.aether.lt(bestAether))
+    ) {
+      bestPinnacles = cost.pinnacles;
+      bestAether = cost.aether;
+      best = i;
+    }
+  }
+  return best;
+}
+
 function cheapestTenet(s) {
   let best = -1;
   let bestInfinitudes = null;
@@ -377,6 +395,15 @@ function cheapestTenet(s) {
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    if (E.canPinnacle(s)) {
+      const n = s.pinnacle + 1;
+      const result = E.pinnacle(s);
+      if (result.ok) {
+        note(`pinnacle #${n}`, t, s);
+        pinnacleTimes.push(t);
+        lastPinnacle = s.pinnacle;
+      }
+    }
     if (E.canUltima(s)) {
       const n = s.ultima + 1;
       const result = E.ultima(s);
@@ -554,6 +581,11 @@ while (t < MAX_SECONDS) {
     if (mandate < 0) break;
     E.buyMandate(s, mandate);
   }
+  for (let guard = 0; guard < 50; guard++) {
+    const crest = cheapestCrest(s);
+    if (crest < 0) break;
+    E.buyCrest(s, crest);
+  }
 
   if (s.unbind !== lastUnbind) {
     // A Realization wipes the Unbinding counter; only ever note forward progress.
@@ -600,6 +632,11 @@ while (t < MAX_SECONDS) {
     ultimaTimes.push(t);
   }
   lastUltima = s.ultima;
+  if (s.pinnacle > lastPinnacle) {
+    note(`pinnacle #${s.pinnacle}`, t, s);
+    pinnacleTimes.push(t);
+  }
+  lastPinnacle = s.pinnacle;
   if (s.conv > lastConv) {
     convTimes.push(t);
     if (process.env.TRACE && (s.conv <= 8 || s.conv % 10 === 0)) {
@@ -650,6 +687,9 @@ while (t < MAX_SECONDS) {
   if (s.seals.some((x) => x > 0)) note("first Apex Seal", t, s);
   if (s.ultimaTotal.gt(0)) note("first Ultimates", t, s);
   if (s.mandates.some((x) => x > 0)) note("first Ultima Mandate", t, s);
+  if (s.pinnacleTotal.gt(0)) note("first Pinnacles", t, s);
+  if (s.crests.some((x) => x > 0)) note("first Pinnacle Crest", t, s);
+  if (s.gens.some((n) => E.genMilestoneSteps(n) > 0)) note("first tier milestone", t, s);
 }
 
 const fmt = (sec) => {
@@ -682,7 +722,13 @@ console.log("  infinitudes    ", s.infinitudes.toString(), "(lifetime", s.infini
 console.log("  paragons      ", s.paragons.toString(), "(lifetime", s.paragonTotal.toString() + ")");
 console.log("  apexes        ", s.apexes.toString(), "(lifetime", s.apexTotal.toString() + ")");
 console.log("  ultimates     ", s.ultimates.toString(), "(lifetime", s.ultimaTotal.toString() + ")");
-console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex/ultima", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex, "/", s.ultima);
+console.log("  pinnacles     ", s.pinnacles.toString(), "(lifetime", s.pinnacleTotal.toString() + ")");
+{
+  const steps = s.gens.reduce((a, n) => a + E.genMilestoneSteps(n), 0);
+  const peak = s.gens.reduce((a, n) => Math.max(a, E.genMilestoneSteps(n)), 0);
+  console.log("  generator milestones", steps, "(deepest tier", peak, "steps, x", E.genMilestoneMultFor(25 * 2 ** Math.max(0, peak - 1)).toString() + ")");
+}
+console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex/ultima/pinnacle", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex, "/", s.ultima, "/", s.pinnacle);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
 console.log("  generators    ", s.gens.join(","));
 console.log("  attunements   ", s.attunements.join(","));
@@ -696,6 +742,7 @@ console.log("  Infinitude Tenets ", s.tenets.join(","));
 console.log("  Paragon Sigils", s.sigils.join(","));
 console.log("  Apex Seals    ", s.seals.join(","));
 console.log("  Ultima Mandates", s.mandates.join(","));
+console.log("  Pinnacle Crests", s.crests.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -736,6 +783,11 @@ if (paragonTimes.length) {
 if (ultimaTimes.length) {
   const shown = ultimaTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   console.log(`  ultimates (${ultimaTimes.length}): ${shown}`);
+}
+
+if (pinnacleTimes.length) {
+  const shown = pinnacleTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log(`  pinnacles (${pinnacleTimes.length}): ${shown}`);
 }
 
 if (apexTimes.length) {
@@ -894,6 +946,37 @@ for (let pass = 0; pass < 10000; pass++) {
   mandateLevels++;
 }
 console.log("  Ultima Mandate levels from 1e1000 budgets:", mandateLevels, "(finite => Mandates stagnate)");
+
+const pc2 = E.createState(0);
+pc2.aether = D("1e1000");
+pc2.pinnacles = D("1e1000");
+pc2.pinnacleTotal = pc2.pinnacles;
+let crestLevels = 0;
+for (let pass = 0; pass < 10000; pass++) {
+  const crest = cheapestCrest(pc2);
+  if (crest < 0) break;
+  E.buyCrest(pc2, crest);
+  crestLevels++;
+}
+console.log("  Pinnacle Crest levels from 1e1000 budgets:", crestLevels, "(finite => Crests stagnate)");
+
+// Milestone curve: a power law that the exponential unit price outruns, so the
+// marginal value of a unit must still fall as the count grows.
+{
+  const ms = E.createState(0);
+  const valueAt = (n) => {
+    ms.gens[0] = n;
+    return E.genMarginalAether(ms, 0).div(E.genUnitCost(ms, 0));
+  };
+  let falling = true;
+  let prev = null;
+  for (const n of [1, 24, 25, 50, 100, 250, 1000, 5000, 25000, 1e6]) {
+    const v = valueAt(n);
+    if (prev !== null && v.gte(prev)) falling = false;
+    prev = v;
+  }
+  console.log("  milestone curve keeps marginal value falling:", falling);
+}
 
 const usedTiers = maxGens.filter((n) => n > 0).length;
 console.log("  generator tiers used:", usedTiers, "/", C.GEN_COUNT, "peak counts", maxGens.join(","));

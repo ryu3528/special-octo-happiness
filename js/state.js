@@ -51,6 +51,11 @@
  *    Ultima Mandate shop. The Ultima Relay is inserted immediately before
  *    Apex, using the historical twenty-entry layout. The two new generator
  *    tiers again need no explicit padding: `safeArr` pads them.
+ *  - v16 adds Pinnacles (the fifteenth reset layer) and the permanent Pinnacle
+ *    Crest shop. The Pinnacle Relay is inserted immediately before Ultima,
+ *    using the historical twenty-one-entry layout. The two new Resonator tiers
+ *    need no explicit padding either: `safeArr` pads `resGens` to the
+ *    configured length, so older saves start them at zero, which is correct.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -319,6 +324,30 @@ function migrateV14(o) {
   };
 }
 
+/**
+ * v15 -> v16: add Pinnacles (the fifteenth reset layer) and the permanent
+ * Pinnacle Crest shop. The Pinnacle Relay is inserted immediately before
+ * Ultima; v15 payloads have twenty-one relay entries, so the migration uses
+ * that historical count and preserves every old relay flag. The two new
+ * Resonator tiers pad to zero through `safeArr`.
+ */
+const V15_RELAY_COUNT = 21;
+function migrateV15(o) {
+  const relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  if (relays.length === V15_RELAY_COUNT) {
+    relays.splice(relays.length - 9, 0, 0); // Pinnacle before Ultima
+  }
+  return {
+    ...o,
+    v: 16,
+    pinnacles: "0",
+    pinnacleTotal: "0",
+    pinnacle: 0,
+    crests: [],
+    relays,
+  };
+}
+
 /** v3 -> v4: new generator tiers start at zero (padded by safeArr). */
 function migrateV3(o) {
   return { ...o, v: 4 };
@@ -375,9 +404,12 @@ export function serialize(state) {
     apexTotal: state.apexTotal.toJSON(),
     ultimates: state.ultimates.toJSON(),
     ultimaTotal: state.ultimaTotal.toJSON(),
+    pinnacles: state.pinnacles.toJSON(),
+    pinnacleTotal: state.pinnacleTotal.toJSON(),
     paragon: state.paragon,
     apex: state.apex,
     ultima: state.ultima,
+    pinnacle: state.pinnacle,
     asc: state.asc,
     sing: state.sing,
     trans: state.trans,
@@ -403,6 +435,7 @@ export function serialize(state) {
     sigils: state.sigils.slice(),
     seals: state.seals.slice(),
     mandates: state.mandates.slice(),
+    crests: state.crests.slice(),
     relays: state.relays.slice(),
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -440,6 +473,7 @@ export function deserialize(raw) {
   if (o.v === 12) o = migrateV12(o);
   if (o.v === 13) o = migrateV13(o);
   if (o.v === 14) o = migrateV14(o);
+  if (o.v === 15) o = migrateV15(o);
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());
@@ -474,6 +508,8 @@ export function deserialize(raw) {
   s.apexTotal = Decimal.max(s.apexes, safeDec(o.apexTotal));
   s.ultimates = safeDec(o.ultimates);
   s.ultimaTotal = Decimal.max(s.ultimates, safeDec(o.ultimaTotal));
+  s.pinnacles = safeDec(o.pinnacles);
+  s.pinnacleTotal = Decimal.max(s.pinnacles, safeDec(o.pinnacleTotal));
 
   s.gens = safeArr(o.gens, C.GEN_COUNT, 1e12);
   s.upg = safeArr(o.upg, C.GEN_COUNT, 1e9);
@@ -491,6 +527,7 @@ export function deserialize(raw) {
   s.sigils = safeArr(o.sigils, C.PARAGON_SIGILS.length, 1e9);
   s.seals = safeArr(o.seals, C.APEX_SEALS.length, 1e9);
   s.mandates = safeArr(o.mandates, C.ULTIMA_MANDATES.length, 1e9);
+  s.crests = safeArr(o.crests, C.PINNACLE_CRESTS.length, 1e9);
   s.relays = safeArr(o.relays, C.RELAYS.length, 1);
   s.condenses = safeInt(o.condenses, Number.MAX_SAFE_INTEGER);
 
@@ -509,6 +546,7 @@ export function deserialize(raw) {
   s.paragon = safeInt(o.paragon);
   s.apex = safeInt(o.apex);
   s.ultima = safeInt(o.ultima);
+  s.pinnacle = safeInt(o.pinnacle);
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);

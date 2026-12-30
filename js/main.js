@@ -141,6 +141,11 @@ const ui = new UI(state, {
     if (r.ok) ui.toast(`Ultima: +${fmt(r.gain)} Ultimates`);
     else ui.toast("Requirement not met");
   },
+  pinnacle: () => {
+    const r = E.pinnacle(state);
+    if (r.ok) ui.toast(`Pinnacle: +${fmt(r.gain)} Pinnacles`);
+    else ui.toast("Requirement not met");
+  },
   "buy-sigil": (d) => {
     const r = E.buySigil(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Paragons");
@@ -176,6 +181,10 @@ const ui = new UI(state, {
   "buy-mandate": (d) => {
     const r = E.buyMandate(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Ultimates");
+  },
+  "buy-crest": (d) => {
+    const r = E.buyCrest(state, Number(d.i));
+    if (!r.ok) ui.toast("Need both aether and Pinnacles");
   },
   surge: () => E.surge(state),
   "hard-reset": () => {
@@ -222,8 +231,10 @@ setInterval(() => {
   const frameNow = monotonicNow();
   const dt = Math.max(0, (frameNow - lastFrame) / 1000);
   lastFrame = frameNow;
-  E.tick(state, dt, now);
-  E.runAutomation(state, now);
+  // `advance` charges one tick per frame for normal frames and replays a long
+  // (backgrounded-tab) frame in chunks with the automation pass between them,
+  // so a resumed tab cannot bank hours of production that no relay could spend.
+  E.advance(state, dt, now);
   // Never move the persistence timestamp backwards if the system clock is
   // adjusted; applyOffline relies on it to prevent repeated catch-up farming.
   state.last = Math.max(state.last, now);

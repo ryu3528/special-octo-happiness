@@ -25,6 +25,10 @@
  *    -> stagnate.
  *  - Ultima Mandates cost 1e66x Aether / 1e48x Ultimates and give at most 2x
  *    -> stagnate.
+ *  - Pinnacle Crests cost 1e72x Aether / 1e54x Pinnacles and give at most 2x
+ *    -> stagnate.
+ *  - Generator count milestones give x1.25 per doubling from 25 units, a power
+ *    law that the x1.15 exponential unit price still outruns at every scale.
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
@@ -46,6 +50,29 @@ export const GEN_COST_MULT = 1.15;
  * no longer make it the best generator forever.
  */
 export const GEN_STACK_FREE_MULT = 1e12;
+
+/**
+ * Generator count milestones: depth-within-a-run rewards.
+ *
+ * A tier's aether and flux output is multiplied by GEN_MILESTONE_POWER once for
+ * every count threshold it passes (25, 50, 100, 200, ...). Output therefore
+ * grows as a mild power of the unit count (n^0.32) instead of purely linearly.
+ *
+ * Anti-runaway: the unit price still grows GEN_COST_MULT^n, i.e. exponentially
+ * in the count, while the milestone factor is only a power law. The cost curve
+ * outruns the milestone curve for every tier at every scale, so milestones
+ * reward breadth and deep runs without ever letting one tier become the whole
+ * economy (see `genUnitCost` and the stack surcharge above). Milestones are
+ * run-scoped because the counts they measure are wiped by every reset.
+ */
+export const GEN_MILESTONE_FIRST = 25;
+export const GEN_MILESTONE_STEP = 2;
+export const GEN_MILESTONE_POWER = 1.25;
+/**
+ * Defensive cap on milestone steps. 25 * 2^39 is already past MAX_GEN_COUNT, so
+ * the cap is unreachable in normal play and only guards a tampered count.
+ */
+export const GEN_MILESTONE_MAX_STEPS = 40;
 
 export const GENERATORS = [
   { id: "spark",     name: "Spark Collector",  baseCost: 10,       aether: 0.5,     flux: 0.02, desc: "A tiny spark of aether, harvested by hand. Traces of flux cling to it." },
@@ -175,6 +202,14 @@ export const RESONATORS = [
   { id: "void",     name: "Void Resonator",    baseCost: 1.8e6, res: 120 },
   { id: "chime",    name: "Aetheric Chime",    baseCost: 2.2e7, res: 950 },
   { id: "bell",     name: "Singularity Bell",  baseCost: 2.8e8, res: 8000 },
+  // ---- deep resonance tiers ---------------------------------------------------
+  // Resonance production is bought with Aether inside a run and wiped by every
+  // reset, so its ladder has to keep pace with deep runs or the permanent
+  // Harmony shop stops receiving new Resonance. Each new tier's value per
+  // aether sits just below the one before it (2.86e-5 -> 2.39e-5 -> 1.92e-5),
+  // so the tiers are bought during normal play instead of one dominating.
+  { id: "choir",    name: "Fractal Choir",      baseCost: 9.2e9,  res: 2.2e5 },
+  { id: "tuning",   name: "Absolute Tuning Fork", baseCost: 2.4e11, res: 4.6e6 },
 ];
 export const RES_COUNT = RESONATORS.length;
 export const RES_COST_MULT = 1.15; // same stagnation profile as generators
@@ -262,8 +297,10 @@ export const RELAYS = [
   // legacy slot; the v10 -> v11 migration inserted Eternity before this block,
   // the v11 -> v12 migration inserted Infinitude at its head, the v12 -> v13
   // migration inserted the Paragon Relay ahead of Infinitude, the
-  // v13 -> v14 migration inserted the Apex Relay ahead of Paragon, and the
-  // v14 -> v15 migration inserts the Ultima Relay ahead of Apex.
+  // v13 -> v14 migration inserted the Apex Relay ahead of Paragon, the
+  // v14 -> v15 migration inserted the Ultima Relay ahead of Apex, and the
+  // v15 -> v16 migration inserts the Pinnacle Relay ahead of Ultima.
+  { id: "pinnacle", name: "Pinnacle Relay", currency: "pinnacles", cost: 1, desc: "Reaches Pinnacle automatically when the Ultima requirement is met, restarting every lower ladder." },
   { id: "ultima", name: "Ultima Relay", currency: "ultimates", cost: 1, desc: "Reaches Ultima automatically when the Apex requirement is met, restarting every lower ladder." },
   { id: "apex", name: "Apex Relay", currency: "apexes", cost: 1, desc: "Reaches Apex automatically when the Paragon requirement is met, restarting every lower ladder." },
   { id: "paragon", name: "Paragon Relay", currency: "paragons", cost: 1, desc: "Reaches Paragon automatically when the Infinitude requirement is met, restarting every lower ladder." },
@@ -646,8 +683,42 @@ export const ULTIMA_MANDATES = [
 export const MANDATE_AETHER_COST_MULT = 1e66;
 export const MANDATE_ULTIMA_COST_MULT = 1e48;
 
+// ---- Pinnacle (fifteenth reset layer) ---------------------------------------
+// Pinnacle sits above Ultima. It requires the lifetime Ultima record of the
+// current cycle, grants a permanent Pinnacle balance, and restarts every lower
+// ladder including the Ultima cycle. The jump (1e168 per level) continues the
+// deep layers' +24 exponent step (48 / 60 / 72 / 96 / 120 / 144 / 168), and the
+// threshold-derived gain keeps the 1/16 x 16 invariant that every other layer
+// obeys. The base gate (1e24 Ultimates, like the Zenith/Eternity/Infinitude/
+// Apex/Ultima gates) sits above the bare first Ultima gain of 1, so the first
+// Pinnacle needs a second Ultima rather than chaining two deepest-layer resets
+// back to back. Pinnacles power Aether through the lifetime multiplier
+// (sixteenth power) and are spent in the Crest shop below.
+export const PINNACLE_REQ_ULTIMA_BASE = 1e24;
+export const PINNACLE_REQ_MULT = 1e168;
+export const PINNACLE_GAIN_EXP = 1 / 16;
+export const PINNACLE_MULT_EXP = 16;
+
+// ---- Pinnacle Crests (infinite Aether + Pinnacle shop) -----------------------
+// Every Crest consumes Aether and banked Pinnacles. Lifetime Pinnacles keep the
+// passive multiplier active, so spending cannot weaken production. Each track
+// feeds Aether directly or through a production or reset path, and both price
+// curves (1e72 Aether and 1e54 Pinnacles per level, each continuing the +6
+// exponent step of the previous deep shops) outgrow the at-most-2x effects, so
+// the shop stagnates. String prices stay above Number.MAX_VALUE.
+export const PINNACLE_CRESTS = [
+  { id: "aether",    name: "Crest of Abundance",  baseAether: "1e820", basePinnacles: 1,  power: 2,   desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Crest of Current",    baseAether: "1e830", basePinnacles: 2,  power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Crest of Harmony",    baseAether: "1e840", basePinnacles: 4,  power: 1.7, desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Crest of Return",     baseAether: "1e850", basePinnacles: 8,  power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "prestige",  name: "Crest of Recurrence", baseAether: "1e860", basePinnacles: 16, power: 1.5, desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "ultima",    name: "Crest of Ascendancy", baseAether: "1e870", basePinnacles: 32, power: 1.6, desc: "Ultima gain x1.6 per level; Ultimates feed the Pinnacle requirement." },
+];
+export const CREST_AETHER_COST_MULT = 1e72;
+export const CREST_PINNACLE_COST_MULT = 1e54;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 15;
+export const SAVE_VERSION = 16;
 export const AUTOSAVE_SECONDS = 10;
