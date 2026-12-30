@@ -155,6 +155,8 @@ test("clicking an unaffordable button only shows a toast, never throws", () => {
   el("view").clickChild("[data-action]", { action: "buy-decree", i: "0" });
   el("view").clickChild("[data-action]", { action: "confluence" });
   el("view").clickChild("[data-action]", { action: "zenith" });
+  el("view").clickChild("[data-action]", { action: "infinitude" });
+  el("view").clickChild("[data-action]", { action: "buy-tenet", i: "0" });
   assert.ok(el("toast").textContent.length > 0);
 });
 
@@ -164,7 +166,7 @@ test("the surge button and autosave are wired", () => {
   assert.ok(store.has(C.SAVE_KEY));
   const saved = JSON.parse(store.get(C.SAVE_KEY));
   assert.equal(saved.v, C.SAVE_VERSION);
-  for (const k of ["conduits", "attunements", "relays", "axioms", "echoTotal", "runSeconds", "aeons", "aeonTotal", "edicts", "confluence", "zeniths", "zenithTotal", "decrees", "zenith", "eternities", "eternityTotal", "eternity", "doctrines"]) {
+  for (const k of ["conduits", "attunements", "relays", "axioms", "echoTotal", "runSeconds", "aeons", "aeonTotal", "edicts", "confluence", "zeniths", "zenithTotal", "decrees", "zenith", "eternities", "eternityTotal", "eternity", "doctrines", "infinitudes", "infinitudeTotal", "infinitude", "tenets"]) {
     assert.ok(k in saved, `${k} missing from the save`);
   }
 });
