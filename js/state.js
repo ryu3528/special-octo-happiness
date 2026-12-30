@@ -43,6 +43,10 @@
  *  - v13 adds Paragons (the twelfth reset layer) and the permanent Paragon
  *    Sigil shop. The Paragon Relay is inserted immediately before Infinitude,
  *    using the historical eighteen-entry layout.
+ *  - v14 adds Apexes (the thirteenth reset layer) and the permanent Apex
+ *    Seal shop. The Apex Relay is inserted immediately before Paragon,
+ *    using the historical nineteen-entry layout. The two new generator
+ *    tiers again need no explicit padding: `safeArr` pads them.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -265,6 +269,29 @@ function migrateV12(o) {
   };
 }
 
+/**
+ * v13 -> v14: add Apexes (the thirteenth reset layer) and the permanent Apex
+ * Seal shop. The Apex Relay is inserted immediately before Paragon; v13
+ * payloads have nineteen relay entries, so the migration uses that historical
+ * count and preserves every old relay flag.
+ */
+const V13_RELAY_COUNT = 19;
+function migrateV13(o) {
+  const relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  if (relays.length === V13_RELAY_COUNT) {
+    relays.splice(relays.length - 7, 0, 0); // Apex before Paragon
+  }
+  return {
+    ...o,
+    v: 14,
+    apexes: "0",
+    apexTotal: "0",
+    apex: 0,
+    seals: [],
+    relays,
+  };
+}
+
 /** v3 -> v4: new generator tiers start at zero (padded by safeArr). */
 function migrateV3(o) {
   return { ...o, v: 4 };
@@ -317,7 +344,10 @@ export function serialize(state) {
     infinitudeTotal: state.infinitudeTotal.toJSON(),
     paragons: state.paragons.toJSON(),
     paragonTotal: state.paragonTotal.toJSON(),
+    apexes: state.apexes.toJSON(),
+    apexTotal: state.apexTotal.toJSON(),
     paragon: state.paragon,
+    apex: state.apex,
     asc: state.asc,
     sing: state.sing,
     trans: state.trans,
@@ -341,6 +371,7 @@ export function serialize(state) {
     doctrines: state.doctrines.slice(),
     tenets: state.tenets.slice(),
     sigils: state.sigils.slice(),
+    seals: state.seals.slice(),
     relays: state.relays.slice(),
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -376,6 +407,7 @@ export function deserialize(raw) {
   if (o.v === 10) o = migrateV10(o);
   if (o.v === 11) o = migrateV11(o);
   if (o.v === 12) o = migrateV12(o);
+  if (o.v === 13) o = migrateV13(o);
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());
@@ -406,6 +438,8 @@ export function deserialize(raw) {
   s.infinitudeTotal = Decimal.max(s.infinitudes, safeDec(o.infinitudeTotal));
   s.paragons = safeDec(o.paragons);
   s.paragonTotal = Decimal.max(s.paragons, safeDec(o.paragonTotal));
+  s.apexes = safeDec(o.apexes);
+  s.apexTotal = Decimal.max(s.apexes, safeDec(o.apexTotal));
 
   s.gens = safeArr(o.gens, C.GEN_COUNT, 1e12);
   s.upg = safeArr(o.upg, C.GEN_COUNT, 1e9);
@@ -421,6 +455,7 @@ export function deserialize(raw) {
   s.doctrines = safeArr(o.doctrines, C.ETERNITY_DOCTRINES.length, 1e9);
   s.tenets = safeArr(o.tenets, C.INFINITUDE_TENETS.length, 1e9);
   s.sigils = safeArr(o.sigils, C.PARAGON_SIGILS.length, 1e9);
+  s.seals = safeArr(o.seals, C.APEX_SEALS.length, 1e9);
   s.relays = safeArr(o.relays, C.RELAYS.length, 1);
   s.condenses = safeInt(o.condenses, Number.MAX_SAFE_INTEGER);
 
@@ -437,6 +472,7 @@ export function deserialize(raw) {
   s.eternity = safeInt(o.eternity);
   s.infinitude = safeInt(o.infinitude);
   s.paragon = safeInt(o.paragon);
+  s.apex = safeInt(o.apex);
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);

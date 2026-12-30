@@ -1122,3 +1122,144 @@ The baseline was 263/263 passing tests.
   milestones are unchanged from Expansion 11, so the new layer adds no early-game
   pacing shift. The Paragon gate lies beyond the 24-hour window by design. A
   `1e1000` paired Sigil budget buys 53 levels, which is bounded.
+
+# Expansion 14 — Code Audit
+
+This iteration added **Apex**, the thirteenth reset layer, the permanent Apex
+currency, the six-track Apex Seal shop, the Apex Relay at the deepest end of
+the relay order, and the Diagonal Engine / Ackermann Reactor generator tiers.
+The save format moves to v14 with a `migrateV13` path. The baseline was
+281/281 passing tests.
+
+## Pre-implementation findings and fixes
+
+92. **Signed-overflow leaks in `Decimal.toNumber()`.** The plain-exponent
+    shortcut returned `+Infinity` for every exponent above 308 regardless of
+    the mantissa sign (`D("-1e400").toNumber()` was `+Infinity`), and the
+    nested-exponent branch returned `+Infinity` whenever the exponent's
+    magnitude exceeded 308 — including deeply negative exponents, where the
+    true value underflows to zero. `toNumber()` now returns a signed infinity
+    for huge positive exponents and `0` for huge negative ones.
+93. **`Decimal.floor()` produced the MAX sentinel for tiny nested values.**
+    Because of finding 92, `new Decimal(1, D("-1e10")).floor()` returned
+    `9.999e1000000000000000` (via `fromNumber(Infinity)`) for a value that is
+    effectively zero. Plain negative values that underflow `toNumber()` to
+    zero also floored to `0` instead of `-1` (`D("-1e-400")`). `floor()` now
+    resolves the sign from the exponent/mantissa when the magnitude is far
+    below 1.
+94. **`Decimal.fromString()` could not parse its own output.** Nested values
+    print as `1.000e1.45e6`, but the string parser accepted only a single
+    fractional exponent, so a round-trip through `toString()` threw — and a
+    save field carrying that shape would silently zero in `safeDec`. The
+    parser now handles a recursive exponent (depth-capped at the same 128
+    levels `fromJSON` uses, so a crafted `1e1e1e…` string fails cleanly) and
+    accepts a leading `+`. Malformed strings still throw.
+95. **Stale "deepest" copy.** The Confluence and Apotheosis expansion-strip
+    chips still called their resets "the deepest reset" several layers after
+    they stopped being deepest, and the Paragon reset panel owned the word
+    "deepest". The strip copy now reads neutrally for those layers, the
+    Paragon panel reads "the reset beyond Infinitude", and the new Apex
+    panel owns "deepest".
+96. **Wrong flux/generator hints.** The Flux panel claimed flux buys
+    "Amplifiers and Conduits" (Conduits are bought with Aether), and the
+    Generators panel claimed flux arrives "from the Condenser up" (every
+    tier produces flux). Both hints are corrected.
+97. **README drift.** The intro still said "eleven reset layers" and
+    "eighteen tiers", the Permanent list omitted Paragon Sigils, and the
+    secondary-currency list omitted Paragons. All are refreshed below.
+
+## New number-growth content
+
+98. **Apex layer.** Requirement is `1e24` lifetime Paragons in the current
+    cycle, multiplied by `1e120` per level (continuing the deep layers'
+    +24 exponent step: 48 / 60 / 72 / 96 / 120). Gain is
+    `(req/1e24)^(1/14)`, and lifetime Apexes multiply Aether by the
+    fourteenth power, preserving `(1/14) × 14 = 1`. The reset wipes every
+    lower currency and counter, including the Paragon cycle. Apexes,
+    lifetime Apexes, Seals, and older permanent investments survive.
+    Overshoot cannot increase the reward, and a failed reset does not mutate
+    state. The `1e24` base gate sits above the bare first Paragon gain of 1,
+    so the first Apex needs a second Paragon rather than chaining two
+    deepest-layer resets back to back.
+99. **Apex Seals.** Six tracks: Abundance (×2 Aether), Current (×1.8 flux),
+    Harmony (×1.7 resonance), Return (×1.7 condensed Aether), Recurrence
+    (×1.5 every reset reward), and Supremacy (×1.6 Paragon gain). Each level
+    costs `1e60×` Aether and `1e42×` Apexes — each continuing the previous
+    deep shops' +6 exponent step — against effects of at most ×2. Prices are
+    decimal strings above `1e620`. Purchases are atomic dual-currency
+    charges, and every track is wired into production or a reset reward
+    (`fluxPS`, `resonancePS`, `condenseGain`, all twelve prestige gains, and
+    `paragonGain` for the Supremacy feeder).
+100. **Apex generator tiers.** Diagonal Engine (`1.8e44` base, `3.6e40`
+     Aether/unit) and Ackermann Reactor (`2.7e46`, `4.5e42`) continue the
+     strictly decreasing value-per-Aether chain (2.4e-4 → 2.0e-4 → 1.7e-4).
+     Their Conduits and upgrade state come from the existing tables, so they
+     join production, automation, and saves with no parallel code path.
+     Flux scales with Aether output rather than repeating the Boundless
+     pair's outsized flux jump.
+101. **Apex Relay.** Inserted at the head of the deep relay tail, so it is
+     checked first by `runAutomation`. A missing Apex Relay blocks every
+     shallower automatic reset under a ready Apex, and the existing
+     60-second run-age floor applies.
+
+## Bugs and gaps closed during implementation
+
+102. **Simulator Sigil levels were never printed.** The final-state report
+     printed every shop except Paragon Sigils even though the simulator buys
+     them. Seals and Sigils are both printed now, alongside Apexes and the
+     Apex counter, and Apex firsts/times are tracked like every other layer.
+103. **Hardcoded tier counts.** Two older suites pinned `GEN_COUNT === 18`;
+     both now pin `20`, matching the new ladder size.
+
+## Post-implementation audit
+
+- **Number safety:** probes across Apex levels `0` to `1e9` and Seal levels
+  `0` to `1e9` produced finite requirements, gains, costs, and shop
+  multipliers. Exact-funds Seal purchases leave `0`, never a negative
+  balance. A `1e5000` Apex balance round-trips through the save, nested
+  exponent strings round-trip through `fromString`, and `tick` with NaN /
+  infinite / negative / huge `dt` never yields a non-finite gain.
+- **Save integrity:** v13 migrations insert the Apex slot at the historical
+  nineteen-entry boundary and preserve every legacy relay flag; v12 payloads
+  chain through both insertions. The two new generator tiers pad to zero via
+  `safeArr`. A v14 save with the new relay slot is not remapped again.
+  Tampered Apex fields are repaired to zero, and the lifetime/banked `max()`
+  guard keeps the passive multiplier intact after Seal purchases.
+- **Exploits and dead code:** every new state key has a threshold,
+  multiplier, purchase, automation, UI, or simulation role. Threshold-derived
+  gains keep overshoot out of the reward; lifetime-versus-banked gating
+  prevents spending from weakening production; both Seal balances are
+  checked before either is charged. A Paragon reset does not wipe Apexes or
+  Seals (regression-tested).
+- **Performance:** the header updates per frame without a DOM rebuild.
+  Panels stay on the 400 ms cadence with pointer-down deferral. The new
+  panels add no per-frame work beyond computing one more shop's mods inside
+  the existing multiplier passes.
+- **UI:** the Permanent section gains "Apex Seals", Resets gains "Apex",
+  Automation gains an "Apex Relays" group, Records includes the counters,
+  the header discloses Apexes progressively, and the expansion strip gains
+  an Apex chip. No internal iteration codename or version number is
+  rendered, and a UI test enforces it.
+
+## Verification
+
+- `npm test` — **308 tests, 0 failures**. The new `test/expansion14.test.js`
+  covers the threshold and multiplier invariants, lifetime gating, overshoot
+  immunity, complete wipes and survivals (including Apex surviving a
+  Paragon reset), failed-reset atomicity, deepest-first automation and the
+  run-age floor, Seal atomicity and price-decimal safety, every Seal route
+  back to Aether, the finite-budget stagnation probe, the generator value
+  chain and tier integration, v13 (and chained v12) migration, and tamper
+  repair. Four Decimal regressions cover signed `toNumber`, tiny-value
+  `floor`, and nested-string parsing.
+- `npm run simulate` (one simulated day) completed with exit code 0 and no
+  `NaN` / `Infinity` / `undefined` markers in the log. All twenty generator
+  tiers are used; the Diagonal Engine and Ackermann Reactor land at 1 h 29 m
+  and 1 h 30 m; the first Convergence stays at 1 h 38 m. Later milestones
+  shift by one minute (first Unbinding 4 h 15 m, first Realization 7 h 53 m,
+  first Confluence and Apotheosis 17 h 33 m) because the new tiers are
+  bought in the first deep cycle. The run reaches 823 Convergences with the
+  usual two-minute median gap, 90 levels of every Aether Law, and two
+  levels of every Aeon Edict and Luminary Accord. Zenith through Apex sit
+  beyond the 24-hour window by design, and a paired `1e1000` Aether/Apex
+  budget buys 38 Seal levels, which is bounded.

@@ -135,6 +135,49 @@ test("values that differ only in the mantissa still compare correctly", () => {
   assert.equal(a.cmp(b) > 0, true);
 });
 
+test("toNumber keeps the sign of astronomically large values", () => {
+  // The plain-exponent shortcut returned +Infinity for every exponent > 308,
+  // including negative mantissas: D("-1e400").toNumber() was +Infinity.
+  assert.equal(D("-1e400").toNumber(), -Infinity);
+  assert.equal(D("1e400").toNumber(), Infinity);
+  assert.equal(D("-1e309").toNumber(), -Infinity);
+});
+
+test("nested negative exponents underflow to zero instead of Infinity", () => {
+  // 10^(-1e10) written with a Decimal exponent: its toNumber used to return
+  // +Infinity (the nested branch ignored both sign and magnitude), which then
+  // made floor() produce the MAX sentinel for a value that is nearly zero.
+  const tiny = new Decimal(1, D("-1e10"));
+  assert.equal(tiny.toNumber(), 0);
+  assert.equal(tiny.floor().toString(), "0");
+  const tinyNeg = new Decimal(-1, D("-1e10"));
+  assert.equal(tinyNeg.toNumber(), 0);
+  assert.equal(tinyNeg.floor().toString(), "-1");
+  const hugeNeg = new Decimal(-1, D("1e10"));
+  assert.equal(hugeNeg.toNumber(), -Infinity);
+});
+
+test("floor of a negative value that underflows to zero is -1, not 0", () => {
+  assert.equal(D("-1e-400").floor().toString(), "-1");
+  assert.equal(D("1e-400").floor().toString(), "0");
+  assert.equal(D("-0.5").floor().toString(), "-1");
+});
+
+test("fromString parses the nested-exponent notation toString produces", () => {
+  const nested = new Decimal(1, D(10).pow(10000)); // 10^(1e10000)
+  assert.ok(nested.e instanceof Decimal, "fixture really is nested");
+  const back = Decimal.fromString(nested.toString());
+  assert.ok(back.cmp(nested) === 0, `${back.toString()} != ${nested.toString()}`);
+  const tinyBack = Decimal.fromString("1.000e-1.45e6");
+  assert.ok(tinyBack.gt(0) && tinyBack.lt(1), tinyBack.toString());
+  assert.equal(Decimal.fromString("+5").toNumber(), 5);
+  for (const bad of ["1ee5", "e5", "1e", "1.2.3e4", "--5", "abc", "1e5x"]) {
+    assert.throws(() => Decimal.fromString(bad), undefined, bad);
+  }
+  // A crafted tower of exponents must fail cleanly, not overflow the stack.
+  assert.throws(() => Decimal.fromString("1e".repeat(500) + "1"));
+});
+
 test("toInt accepts float dust but never silently truncates real fractions", () => {
   assert.equal(D(2).toInt(), 2);
   assert.equal(D("3.0000000000001").toInt(), 3, "float dust rounds cleanly");

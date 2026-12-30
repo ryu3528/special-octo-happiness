@@ -21,10 +21,12 @@
  *    2x -> stagnate.
  *  - Paragon Sigils cost 1e54x Aether / 1e36x Paragons and give at most 2x
  *    -> stagnate.
+ *  - Apex Seals cost 1e60x Aether / 1e42x Apexes and give at most 2x
+ *    -> stagnate.
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
- *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x / 1e96x), and gains derive from the
+ *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x / 1e96x / 1e120x), and gains derive from the
  *    threshold rather than overshoot. Every reset layer except Convergence has
  *    gain exponent * multiplier exponent = 1; Convergence uses 2.5 to traverse
  *    its long ladder, bounded by its threshold jumps and the Relay's minimum
@@ -87,6 +89,16 @@ export const GENERATORS = [
   // roughly a dozen Monolith purchases.
   { id: "ouroboros", name: "Ouroboros Reactor",  baseCost: 8e39,   aether: 2.3e36, flux: 5e31,   desc: "An engine that consumes its own exhaust and grows hotter; every cycle pays the last one's aether forward." },
   { id: "boundless", name: "Boundless Spire",    baseCost: 1.2e42, aether: 2.9e38, flux: 6.7e36, desc: "A spire with no top and no bottom; it counts the rung it stands on and pays out every rung below." },
+  // ---- Apex tier -------------------------------------------------------------
+  // Same pattern as the Boundless pair: each tier's value per aether sits just
+  // below the one before it (2.4e-4 -> 2.0e-4 -> 1.7e-4), so the new tiers are
+  // bought during the deepest Paragon-cycle climb rather than ignored or
+  // dominating. The Boundless Spire's marginal unit value drops 1.15x per unit
+  // owned, so the Diagonal Engine overtakes it after a few Spire purchases.
+  // Flux scales with aether output (unlike the Boundless pair's outsized flux
+  // jump), keeping each tier's aether-to-flux output ratio near the Spire's.
+  { id: "diagonal",  name: "Diagonal Engine",    baseCost: 1.8e44, aether: 3.6e40, flux: 8e38,   desc: "Lists every cardinal it can count, then steps off the diagonal and pays out the missing one." },
+  { id: "ackermann", name: "Ackermann Reactor",  baseCost: 2.7e46, aether: 4.5e42, flux: 1e41,   desc: "Runs the Ackermann recursion one level deeper than the last; each level pays out everything below it." },
 ];
 
 export const GEN_COUNT = GENERATORS.length;
@@ -236,8 +248,10 @@ export const RELAYS = [
   { id: "unbind",   name: "Unbinding Relay",    currency: "essence",   cost: 1,     desc: "Unbinds automatically when the Axiom requirement is met." },
   // Deep relays stay in deepest-first order. Realization remains the final
   // legacy slot; the v10 -> v11 migration inserted Eternity before this block,
-  // the v11 -> v12 migration inserted Infinitude at its head, and the
-  // v12 -> v13 migration inserts the Paragon Relay ahead of Infinitude.
+  // the v11 -> v12 migration inserted Infinitude at its head, the v12 -> v13
+  // migration inserted the Paragon Relay ahead of Infinitude, and the
+  // v13 -> v14 migration inserts the Apex Relay ahead of Paragon.
+  { id: "apex", name: "Apex Relay", currency: "apexes", cost: 1, desc: "Reaches Apex automatically when the Paragon requirement is met, restarting every lower ladder." },
   { id: "paragon", name: "Paragon Relay", currency: "paragons", cost: 1, desc: "Reaches Paragon automatically when the Infinitude requirement is met, restarting every lower ladder." },
   { id: "infinitude", name: "Infinitude Relay", currency: "infinitudes", cost: 1,   desc: "Reaches Infinitude automatically when the Eternity requirement is met, restarting every lower ladder." },
   { id: "eternity", name: "Eternity Relay",     currency: "eternities", cost: 1,   desc: "Reaches Eternity automatically when the Zenith requirement is met, restarting every lower ladder." },
@@ -550,8 +564,42 @@ export const PARAGON_SIGILS = [
 export const SIGIL_AETHER_COST_MULT = 1e54;
 export const SIGIL_PARAGON_COST_MULT = 1e36;
 
+// ---- Apex (thirteenth reset layer) ------------------------------------------
+// Apex sits above Paragon. It requires the lifetime Paragon record of the
+// current cycle, grants a permanent Apex balance, and restarts every lower
+// ladder including the Paragon cycle. The jump (1e120 per level) continues
+// Paragon's sharper +24 exponent step (48 / 60 / 72 / 96 / 120 across the deep
+// layers), and the threshold-derived gain keeps the 1/14 x 14 invariant. The
+// base gate (1e24 Paragons, like the Zenith/Eternity/Infinitude gates) sits
+// above the bare first Paragon gain of 1, so the first Apex needs a second
+// Paragon rather than chaining two deepest-layer resets back to back.
+// Apexes power Aether through the lifetime multiplier (fourteenth power) and
+// are spent in the Seal shop below.
+export const APEX_REQ_PARAGON_BASE = 1e24;
+export const APEX_REQ_MULT = 1e120;
+export const APEX_GAIN_EXP = 1 / 14;
+export const APEX_MULT_EXP = 14;
+
+// ---- Apex Seals (infinite Aether + Apex shop) -------------------------------
+// Every Seal consumes Aether and banked Apexes. Lifetime Apexes keep the
+// passive multiplier active, so spending cannot weaken production. Each track
+// feeds Aether directly or through a production or reset path, and both price
+// curves (1e60 Aether and 1e42 Apexes per level, each continuing the +6
+// exponent step of the previous deep shops) outgrow the at-most-2x effects,
+// so the shop stagnates. String prices stay above Number.MAX_VALUE.
+export const APEX_SEALS = [
+  { id: "aether",    name: "Seal of Abundance",  baseAether: "1e620", baseApexes: 1,  power: 2,   desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Seal of Current",    baseAether: "1e630", baseApexes: 2,  power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Seal of Harmony",    baseAether: "1e640", baseApexes: 4,  power: 1.7, desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Seal of Return",     baseAether: "1e650", baseApexes: 8,  power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "prestige",  name: "Seal of Recurrence", baseAether: "1e660", baseApexes: 16, power: 1.5, desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "paragon",   name: "Seal of Supremacy",  baseAether: "1e670", baseApexes: 32, power: 1.6, desc: "Paragon gain x1.6 per level; Paragons feed the Apex requirement." },
+];
+export const SEAL_AETHER_COST_MULT = 1e60;
+export const SEAL_APEX_COST_MULT = 1e42;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 export const AUTOSAVE_SECONDS = 10;

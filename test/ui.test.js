@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -165,6 +165,10 @@ test("every tab renders cleanly at googology scale", () => {
   s.paragonTotal = D("1e900");
   s.paragon = 2;
   s.sigils = new Array(C.PARAGON_SIGILS.length).fill(900);
+  s.apexes = D("1e800");
+  s.apexTotal = D("1e900");
+  s.apex = 2;
+  s.seals = new Array(C.APEX_SEALS.length).fill(900);
   s.relays = new Array(C.RELAYS.length).fill(1);
   s.runSeconds = 90;
   s.playSeconds = 259200;
@@ -253,6 +257,12 @@ test("the header hides currencies that do not exist yet", () => {
   s.infinitudeTotal = D(1);
   ui.renderHeader(1000);
   assert.equal(getEl("res-infinitudes").classList.contains("hidden"), false);
+  assert.equal(getEl("res-apexes").classList.contains("hidden"), true);
+  s.apex = 1;
+  s.apexes = D(1);
+  s.apexTotal = D(1);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-apexes").classList.contains("hidden"), false);
 });
 
 test("the Horizon tier is listed in the expansion strip, with no version number", () => {
@@ -313,6 +323,22 @@ test("the Zenith panels expose the final growth controls without iteration label
   assert.ok(resets.includes('data-action="zenith"'));
   assert.ok(resets.includes("lifetime Luminaries"));
   assert.equal(/expansion/i.test(decrees + resets), false);
+});
+
+test("the Apex panels expose the deepest growth controls without iteration labels", () => {
+  const s = E.createState(1000);
+  const seals = render(s, "seals");
+  assert.ok(seals.includes("Apex Seals"));
+  assert.ok(seals.includes("1e60x"));
+  assert.ok(seals.includes("1e42x"));
+  assert.ok(seals.includes('data-action="buy-seal"'));
+  const resets = render(s, "resets");
+  assert.ok(resets.includes("Apex"));
+  assert.ok(resets.includes('data-action="apex"'));
+  assert.ok(resets.includes("lifetime Paragons"));
+  assert.ok(render(s, "automation").includes("Apex Relay"));
+  assert.equal(/expansion/i.test(seals + resets), false);
+  assert.equal(/\[\s*14\s*\]/.test(seals + resets), false);
 });
 
 test("the Infinitude panels expose growth controls without iteration labels", () => {

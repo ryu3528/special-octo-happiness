@@ -154,15 +154,34 @@ export class Decimal {
     return new Decimal(n, 0);
   }
 
-  static fromString(s) {
+  static fromString(s, _depth = 0) {
     s = String(s).trim();
     if (s === "") return Decimal.ZERO;
-    const m = /^(-?)(\d*\.?\d+)(?:e([+-]?\d+(?:\.\d+)?))?$/i.exec(s);
-    if (!m) throw new Error(`Invalid Decimal string: ${s}`);
-    const sign = m[1] === "-" ? -1 : 1;
-    const mant = parseFloat(m[2]);
-    const exp = m[3] === undefined ? 0 : parseFloat(m[3]);
-    return new Decimal(sign * mant, exp);
+    // A nested-exponent value prints as e.g. "1.000e1.45e6", where everything
+    // after the first `e` is itself a Decimal exponent. Parsing must accept
+    // that shape (recursively) so `toString()` output round-trips instead of
+    // throwing and silently zeroing a googology-scale balance in `safeDec`.
+    // The depth cap mirrors `fromJSON`: a crafted string of `1e1e1e…` must
+    // fail cleanly rather than exhaust the call stack.
+    if (_depth > 128) throw new Error(`Invalid Decimal string: ${s}`);
+    const eAt = s.search(/e/i);
+    if (eAt === -1) {
+      if (!/^[+-]?\d*\.?\d+$/.test(s)) throw new Error(`Invalid Decimal string: ${s}`);
+      return new Decimal(parseFloat(s), 0);
+    }
+    const mantStr = s.slice(0, eAt);
+    const expStr = s.slice(eAt + 1);
+    if (!/^[+-]?\d*\.?\d+$/.test(mantStr)) {
+      throw new Error(`Invalid Decimal string: ${s}`);
+    }
+    const mant = parseFloat(mantStr);
+    if (/e/i.test(expStr)) {
+      return new Decimal(mant, Decimal.fromString(expStr, _depth + 1));
+    }
+    if (!/^[+-]?\d+(?:\.\d+)?$/.test(expStr)) {
+      throw new Error(`Invalid Decimal string: ${s}`);
+    }
+    return new Decimal(mant, parseFloat(expStr));
   }
 
   static fromJSON(o) {
@@ -448,11 +467,26 @@ export class Decimal {
   }
 
   floor() {
+    if (this.m === 0) return Decimal.ZERO;
     let e = this.e;
     if (e instanceof Decimal) {
       const n = e.toNumber();
-      if (!Number.isFinite(n)) return this; // astronomically large: already integer-scale
+      if (n === Infinity) return this; // astronomically large: already integer-scale
+      if (n === -Infinity) {
+        // Exponent below -308: the magnitude is far under 1, so the floor is
+        // decided by the sign alone. Returning `this` (the old behaviour,
+        // because a nested negative exponent's toNumber overflowed to
+        // +Infinity) turned a tiny value into the MAX sentinel.
+        return this.m < 0 ? Decimal.fromNumber(-1) : Decimal.ZERO;
+      }
       e = n;
+    }
+    if (e < 0) {
+      const n = this.toNumber();
+      if (n !== 0) return Decimal.fromNumber(Math.floor(n));
+      // toNumber underflowed to zero (magnitude < 1 but non-zero): a negative
+      // value floors to -1, not 0. `D("-1e-400").floor()` used to give 0.
+      return this.m < 0 ? Decimal.fromNumber(-1) : Decimal.ZERO;
     }
     if (e < 15) return Decimal.fromNumber(Math.floor(this.toNumber()));
     return this;
@@ -460,12 +494,15 @@ export class Decimal {
 
   toNumber() {
     let e = this.e;
+    const signedInf = this.m < 0 ? -Infinity : Infinity;
     if (e instanceof Decimal) {
       const n = e.toNumber();
-      if (!Number.isFinite(n) || Math.abs(n) > 308) return Infinity;
+      if (n === Infinity) return signedInf;
+      if (n === -Infinity) return 0; // 10^(-huge) underflows, whatever the sign
+      if (Math.abs(n) > 308) return n > 0 ? signedInf : 0;
       e = n;
     }
-    if (e > 308) return Infinity;
+    if (e > 308) return signedInf;
     if (e < -324) return 0;
     // Reconstruct through the decimal literal rather than a binary multiply:
     // `m * 10^e` rounds twice (once when the mantissa was stored, once in the
