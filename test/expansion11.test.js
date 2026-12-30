@@ -393,7 +393,7 @@ test("Infinitude fields round-trip and tampering is sanitized", () => {
 });
 
 test("the deepest generator tiers extend the ladder with strictly worse value", () => {
-  assert.equal(C.GEN_COUNT, 18);
+  assert.equal(C.GEN_COUNT, 20);
   assert.equal(C.GENERATORS[16].id, "ouroboros");
   assert.equal(C.GENERATORS[17].id, "boundless");
   for (let i = 1; i < C.GEN_COUNT; i++) {

@@ -131,6 +131,11 @@ const ui = new UI(state, {
     if (r.ok) ui.toast(`Paragon: +${fmt(r.gain)} Paragons`);
     else ui.toast("Requirement not met");
   },
+  apex: () => {
+    const r = E.apex(state);
+    if (r.ok) ui.toast(`Apex: +${fmt(r.gain)} Apexes`);
+    else ui.toast("Requirement not met");
+  },
   "buy-sigil": (d) => {
     const r = E.buySigil(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Paragons");
@@ -158,6 +163,10 @@ const ui = new UI(state, {
   "buy-tenet": (d) => {
     const r = E.buyTenet(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Infinitudes");
+  },
+  "buy-seal": (d) => {
+    const r = E.buySeal(state, Number(d.i));
+    if (!r.ok) ui.toast("Need both aether and Apexes");
   },
   surge: () => E.surge(state),
   "hard-reset": () => {

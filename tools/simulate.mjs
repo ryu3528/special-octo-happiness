@@ -23,6 +23,8 @@ const zenithTimes = [];
 const eternityTimes = [];
 const infinitudeTimes = [];
 const paragonTimes = [];
+const apexTimes = [];
+let lastApex = 0;
 let lastParagon = 0;
 let lastConv = 0;
 let lastUnbind = 0;
@@ -36,7 +38,7 @@ const maxGens = new Array(C.GEN_COUNT).fill(0);
 function note(label, t, s) {
   if (seen.has(label)) return;
   seen.add(label);
-    milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence, apotheosis: s.apotheosis, zenith: s.zenith, eternity: s.eternity, infinitude: s.infinitude, paragon: s.paragon });
+    milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence, apotheosis: s.apotheosis, zenith: s.zenith, eternity: s.eternity, infinitude: s.infinitude, paragon: s.paragon, apex: s.apex });
 }
 
 function trackGenerators(s, t) {
@@ -51,6 +53,8 @@ function trackGenerators(s, t) {
   if (s.gens[15] > 0) note("first absolute monolith", t, s);
   if (s.gens[16] > 0) note("first ouroboros reactor", t, s);
   if (s.gens[17] > 0) note("first boundless spire", t, s);
+  if (s.gens[18] > 0) note("first diagonal engine", t, s);
+  if (s.gens[19] > 0) note("first ackermann reactor", t, s);
 }
 
 function bestGenerator(s) {
@@ -306,6 +310,26 @@ function cheapestSigil(s) {
   return best;
 }
 
+function cheapestSeal(s) {
+  let best = -1;
+  let bestApexes = null;
+  let bestAether = null;
+  for (let i = 0; i < C.APEX_SEALS.length; i++) {
+    const cost = E.sealCost(s, i);
+    if (s.aether.lt(cost.aether) || s.apexes.lt(cost.apexes)) continue;
+    if (
+      bestApexes === null ||
+      cost.apexes.lt(bestApexes) ||
+      (cost.apexes.eq(bestApexes) && cost.aether.lt(bestAether))
+    ) {
+      bestApexes = cost.apexes;
+      bestAether = cost.aether;
+      best = i;
+    }
+  }
+  return best;
+}
+
 function cheapestTenet(s) {
   let best = -1;
   let bestInfinitudes = null;
@@ -329,6 +353,11 @@ function cheapestTenet(s) {
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    if (E.canApex(s)) {
+      const n = s.apex + 1;
+      const result = E.apex(s);
+      if (result.ok) note(`apex #${n}`, t, s);
+    }
     if (E.canParagon(s)) {
       const n = s.paragon + 1;
       const result = E.paragon(s);
@@ -486,6 +515,11 @@ while (t < MAX_SECONDS) {
     if (sigil < 0) break;
     E.buySigil(s, sigil);
   }
+  for (let guard = 0; guard < 50; guard++) {
+    const seal = cheapestSeal(s);
+    if (seal < 0) break;
+    E.buySeal(s, seal);
+  }
 
   if (s.unbind !== lastUnbind) {
     // A Realization wipes the Unbinding counter; only ever note forward progress.
@@ -522,6 +556,11 @@ while (t < MAX_SECONDS) {
     paragonTimes.push(t);
   }
   lastParagon = s.paragon;
+  if (s.apex > lastApex) {
+    note(`apex #${s.apex}`, t, s);
+    apexTimes.push(t);
+  }
+  lastApex = s.apex;
   if (s.conv > lastConv) {
     convTimes.push(t);
     if (process.env.TRACE && (s.conv <= 8 || s.conv % 10 === 0)) {
@@ -568,6 +607,8 @@ while (t < MAX_SECONDS) {
   if (s.tenets.some((x) => x > 0)) note("first Infinitude Tenet", t, s);
   if (s.paragonTotal.gt(0)) note("first Paragons", t, s);
   if (s.sigils.some((x) => x > 0)) note("first Paragon Sigil", t, s);
+  if (s.apexTotal.gt(0)) note("first Apexes", t, s);
+  if (s.seals.some((x) => x > 0)) note("first Apex Seal", t, s);
 }
 
 const fmt = (sec) => {
@@ -598,7 +639,8 @@ console.log("  zeniths        ", s.zeniths.toString(), "(lifetime", s.zenithTota
 console.log("  eternities     ", s.eternities.toString(), "(lifetime", s.eternityTotal.toString() + ")");
 console.log("  infinitudes    ", s.infinitudes.toString(), "(lifetime", s.infinitudeTotal.toString() + ")");
 console.log("  paragons      ", s.paragons.toString(), "(lifetime", s.paragonTotal.toString() + ")");
-console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon);
+console.log("  apexes        ", s.apexes.toString(), "(lifetime", s.apexTotal.toString() + ")");
+console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
 console.log("  generators    ", s.gens.join(","));
 console.log("  attunements   ", s.attunements.join(","));
@@ -609,6 +651,8 @@ console.log("  Luminary Accords", s.accords.join(","));
 console.log("  Zenith Decrees", s.decrees.join(","));
 console.log("  Eternity Doctrines", s.doctrines.join(","));
 console.log("  Infinitude Tenets ", s.tenets.join(","));
+console.log("  Paragon Sigils", s.sigils.join(","));
+console.log("  Apex Seals    ", s.seals.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -644,6 +688,11 @@ if (infinitudeTimes.length) {
 if (paragonTimes.length) {
   const shown = paragonTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   console.log(`  paragons (${paragonTimes.length}): ${shown}`);
+}
+
+if (apexTimes.length) {
+  const shown = apexTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log(`  apexes (${apexTimes.length}): ${shown}`);
 }
 
 // Stagnation checks: each cost curve must outrun its own payoff.
@@ -771,6 +820,19 @@ for (let pass = 0; pass < 10000; pass++) {
   sigilLevels++;
 }
 console.log("  Paragon Sigil levels from 1e1000 budgets:", sigilLevels, "(finite => Sigils stagnate)");
+
+const xc = E.createState(0);
+xc.aether = D("1e1000");
+xc.apexes = D("1e1000");
+xc.apexTotal = xc.apexes;
+let sealLevels = 0;
+for (let pass = 0; pass < 10000; pass++) {
+  const seal = cheapestSeal(xc);
+  if (seal < 0) break;
+  E.buySeal(xc, seal);
+  sealLevels++;
+}
+console.log("  Apex Seal levels from 1e1000 budgets:", sealLevels, "(finite => Seals stagnate)");
 
 const usedTiers = maxGens.filter((n) => n > 0).length;
 console.log("  generator tiers used:", usedTiers, "/", C.GEN_COUNT, "peak counts", maxGens.join(","));
