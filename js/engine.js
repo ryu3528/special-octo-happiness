@@ -10,6 +10,22 @@ import * as C from "./config.js";
 // ---- bulk-buy helper ------------------------------------------------------
 
 export const MAX_GEN_COUNT = 1e12; // keeps counts inside safe-integer range
+const MAX_SAFE_INT = Number.MAX_SAFE_INTEGER;
+
+/** Keep long-lived JS counters finite and safe even when a state is tampered. */
+function safeCounter(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+function safeDuration(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.min(MAX_SAFE_INT, n) : 0;
+}
+
+function addCounter(state, field, amount = 1) {
+  const current = safeCounter(state[field]);
+  state[field] = Math.min(MAX_SAFE_INT, current + amount);
+}
 
 /**
  * Largest integer k in [1, room] with bulkCost(k) <= money, or 0.
@@ -350,6 +366,48 @@ export function buyAccord(state, i) {
   return { ok: true, cost };
 }
 
+// ---- Zenith Decrees (Aether + Zenith shop) -------------------------------
+
+function assertDecree(i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.ZENITH_DECREES.length) {
+    throw new RangeError(`zenith decree index ${i}`);
+  }
+}
+
+/** Aether and banked-Zenith price of the next Decree level. */
+export function decreeCost(state, i) {
+  assertDecree(i);
+  const decree = C.ZENITH_DECREES[i];
+  const level = state.decrees[i];
+  return {
+    aether: D(decree.baseAether).mul(D(C.DECREE_AETHER_COST_MULT).pow(level)),
+    zeniths: D(decree.baseZeniths).mul(D(C.DECREE_ZENITH_COST_MULT).pow(level)),
+  };
+}
+
+/** Permanent Decree multipliers, keyed by Decree id. */
+export function decreeMods(state) {
+  const out = {};
+  for (let i = 0; i < C.ZENITH_DECREES.length; i++) {
+    const decree = C.ZENITH_DECREES[i];
+    out[decree.id] = D(decree.power).pow(state.decrees[i]);
+  }
+  return out;
+}
+
+/** Decrees are atomic dual-currency purchases. */
+export function buyDecree(state, i) {
+  assertDecree(i);
+  const cost = decreeCost(state, i);
+  if (state.aether.lt(cost.aether) || state.zeniths.lt(cost.zeniths)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "zeniths", cost.zeniths);
+  state.decrees[i] += 1;
+  return { ok: true, cost };
+}
+
 // ---- Relays (permanent automation) ---------------------------------------
 
 const RELAY_INDEX = Object.fromEntries(C.RELAYS.map((r, i) => [r.id, i]));
@@ -392,11 +450,13 @@ export function globalMult(state, now = Date.now()) {
   const novaTotal = Decimal.max(state.novae, state.novaTotal);
   const aeonTotal = Decimal.max(state.aeons, state.aeonTotal);
   const luminaryTotal = Decimal.max(state.luminaries, state.luminaryTotal);
+  const zenithTotal = Decimal.max(state.zeniths, state.zenithTotal);
   const axiomMult = D(1).add(axiomTotal).pow(C.CONVERGE_MULT_EXP);
   const essenceMult = D(1).add(essenceTotal).pow(C.UNBIND_MULT_EXP);
   const novaMult = D(1).add(novaTotal).pow(C.REALIZE_MULT_EXP);
   const aeonMult = D(1).add(aeonTotal).pow(C.CONFLUENCE_MULT_EXP);
   const luminaryMult = D(1).add(luminaryTotal).pow(C.APOTHEOSIS_MULT_EXP);
+  const zenithMult = D(1).add(zenithTotal).pow(C.ZENITH_MULT_EXP);
   const ampMult = D(C.AMP_POWER).pow(state.amp);
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
@@ -405,6 +465,7 @@ export function globalMult(state, now = Date.now()) {
   const vows = vowMods(state);
   const edicts = edictMods(state);
   const accords = accordMods(state);
+  const decrees = decreeMods(state);
   return stardustMult
     .mul(coresMult)
     .mul(echoMult)
@@ -413,6 +474,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(novaMult)
     .mul(aeonMult)
     .mul(luminaryMult)
+    .mul(zenithMult)
     .mul(ampMult)
     .mul(surge)
     .mul(res.aether)
@@ -420,7 +482,8 @@ export function globalMult(state, now = Date.now()) {
     .mul(laws.aether)
     .mul(vows.aether)
     .mul(edicts.aether)
-    .mul(accords.aether);
+    .mul(accords.aether)
+    .mul(decrees.aether);
 }
 
 /** Aether per second from generators (before global multipliers). */
@@ -454,7 +517,8 @@ export function fluxPS(state) {
     .mul(lawMods(state).flux)
     .mul(vowMods(state).flux)
     .mul(edictMods(state).flux)
-    .mul(accordMods(state).flux);
+    .mul(accordMods(state).flux)
+    .mul(decreeMods(state).flux);
 }
 
 export function clickGain(state, now = Date.now()) {
@@ -496,7 +560,8 @@ export function condenseGain(state, now = Date.now()) {
     .mul(lawMods(state).condense)
     .mul(vowMods(state).condense)
     .mul(edictMods(state).condense)
-    .mul(accordMods(state).condense);
+    .mul(accordMods(state).condense)
+    .mul(decreeMods(state).condense);
 }
 
 // ---- resonance ------------------------------------------------------------
@@ -551,7 +616,8 @@ export function resonancePS(state) {
     .mul(lawMods(state).resonance)
     .mul(vowMods(state).resonance)
     .mul(edictMods(state).resonance)
-    .mul(accordMods(state).resonance);
+    .mul(accordMods(state).resonance)
+    .mul(decreeMods(state).resonance);
 }
 
 export function resUpgCost(state, i) {
@@ -586,6 +652,7 @@ export function ascensionGain(state) {
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
     .mul(edictMods(state).stardust)
+    .mul(decreeMods(state).prestige)
     .floor();
 }
 
@@ -606,6 +673,7 @@ export function singularityGain(state) {
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
     .floor();
 }
 
@@ -638,6 +706,7 @@ export function transcendenceGain(state) {
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
     .mul(edictMods(state).echo)
+    .mul(decreeMods(state).prestige)
     .floor();
 }
 
@@ -668,6 +737,7 @@ export function convergenceGain(state) {
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
     .floor();
 }
 
@@ -688,6 +758,7 @@ export function unbindingGain(state) {
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
     .floor();
 }
 
@@ -713,6 +784,7 @@ export function realizationGain(state) {
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
     .mul(vowMods(state).nova)
     .floor();
 }
@@ -739,6 +811,7 @@ export function confluenceGain(state) {
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
     .mul(accordMods(state).aeon)
     .floor();
 }
@@ -766,11 +839,41 @@ export function apotheosisGain(state) {
     .mul(lawMods(state).prestige)
     .mul(vowMods(state).prestige)
     .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
+    .mul(decreeMods(state).luminary)
     .floor();
 }
 
 export function canApotheosis(state) {
   return state.aeonTotal.gte(apotheosisReq(state));
+}
+
+// ---- zenith (ninth reset layer) -------------------------------------------
+
+export function zenithReq(state) {
+  return D(C.ZENITH_REQ_LUMINARY_BASE).mul(D(C.ZENITH_REQ_MULT).pow(state.zenith));
+}
+
+/**
+ * Zeniths are based only on the current threshold. Overshoot is never fed back
+ * into the reward, and the 1/10 gain exponent matches the tenth-power lifetime
+ * multiplier. This keeps the deepest layer an infinite long-term goal instead
+ * of a runaway reset loop.
+ */
+export function zenithGain(state) {
+  const ratio = zenithReq(state).div(C.ZENITH_REQ_LUMINARY_BASE);
+  return ratio
+    .pow(C.ZENITH_GAIN_EXP)
+    .mul(lawMods(state).prestige)
+    .mul(vowMods(state).prestige)
+    .mul(accordMods(state).prestige)
+    .mul(decreeMods(state).prestige)
+    .mul(decreeMods(state).luminary)
+    .floor();
+}
+
+export function canZenith(state) {
+  return state.luminaryTotal.gte(zenithReq(state));
 }
 
 // ---- state lifecycle ------------------------------------------------------
@@ -801,6 +904,8 @@ export function createState(now = Date.now()) {
     aeonTotal: D(0),
     luminaries: D(0),
     luminaryTotal: D(0),
+    zeniths: D(0),
+    zenithTotal: D(0),
     asc: 0,
     sing: 0,
     trans: 0,
@@ -809,6 +914,7 @@ export function createState(now = Date.now()) {
     realize: 0,
     confluence: 0,
     apotheosis: 0,
+    zenith: 0,
     resGens: new Array(C.RES_COUNT).fill(0),
     resUpg: new Array(C.RES_UPGRADES.length).fill(0),
     conduits: new Array(C.GEN_COUNT).fill(0),
@@ -817,6 +923,7 @@ export function createState(now = Date.now()) {
     vows: new Array(C.VOWS.length).fill(0),
     edicts: new Array(C.AEON_EDICTS.length).fill(0),
     accords: new Array(C.LUMINARY_ACCORDS.length).fill(0),
+    decrees: new Array(C.ZENITH_DECREES.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     condenses: 0,
     surgeEnd: 0,
@@ -850,7 +957,7 @@ export function ascend(state) {
   const gain = ascensionGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
   state.stardust = state.stardust.add(gain);
-  state.asc += 1;
+  addCounter(state, "asc");
   resetRun(state);
   return { ok: true, gain };
 }
@@ -860,7 +967,7 @@ export function singularity(state) {
   const gain = singularityGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
   state.cores = state.cores.add(gain);
-  state.sing += 1;
+  addCounter(state, "sing");
   state.stardust = D(0);
   state.asc = 0;
   resetRun(state);
@@ -873,7 +980,7 @@ export function transcend(state) {
   if (gain.lte(0)) return { ok: false, reason: "gain" };
   state.echoes = state.echoes.add(gain);
   state.echoTotal = state.echoTotal.add(gain);
-  state.trans += 1;
+  addCounter(state, "trans");
   // This reset wipes the layers below it: the run, Stardust, Ascension, Cores
   // and Singularity. Echoes, Resonance and Harmony Upgrades are permanent.
   resetRun(state);
@@ -890,7 +997,7 @@ export function converge(state) {
   if (gain.lte(0)) return { ok: false, reason: "gain" };
   state.axioms = state.axioms.add(gain);
   state.axiomTotal = state.axiomTotal.add(gain);
-  state.conv += 1;
+  addCounter(state, "conv");
   // Convergence wipes the run, Stardust, Cores and the whole Echo balance, and
   // replaces them with permanent Axioms. The Transcendence counter is *kept*:
   // it is the record of how far up the ladder the player has climbed, and the
@@ -912,7 +1019,7 @@ export function unbind(state) {
   if (gain.lte(0)) return { ok: false, reason: "gain" };
   state.essence = state.essence.add(gain);
   state.essenceTotal = state.essenceTotal.add(gain);
-  state.unbind += 1;
+  addCounter(state, "unbind");
 
   // Unbinding restarts every reset ladder below Essence. Permanent investment
   // tracks survive: Resonance/Harmony, Conduits, Attunements, Aether Laws and
@@ -938,7 +1045,7 @@ export function realize(state) {
   if (gain.lte(0)) return { ok: false, reason: "gain" };
   state.novae = state.novae.add(gain);
   state.novaTotal = state.novaTotal.add(gain);
-  state.realize += 1;
+  addCounter(state, "realize");
 
   // Realization restarts every ladder below it, including the Essence cycle:
   // lifetime Essence is cycle-local so a new Realization must rebuild Unbinding
@@ -970,7 +1077,7 @@ export function confluence(state) {
   if (gain.lte(0)) return { ok: false, reason: "gain" };
   state.aeons = state.aeons.add(gain);
   state.aeonTotal = state.aeonTotal.add(gain);
-  state.confluence += 1;
+  addCounter(state, "confluence");
 
   // Confluence is above every existing ladder. It wipes the run, all reset
   // currencies and counters, and the entire Nova/Essence cycle. Permanent
@@ -1002,7 +1109,7 @@ export function apotheosis(state) {
   if (gain.lte(0)) return { ok: false, reason: "gain" };
   state.luminaries = state.luminaries.add(gain);
   state.luminaryTotal = state.luminaryTotal.add(gain);
-  state.apotheosis += 1;
+  addCounter(state, "apotheosis");
 
   // Apotheosis is above every existing ladder. It wipes the run, all reset
   // currencies and counters, and the entire Aeon cycle. Permanent investment
@@ -1028,6 +1135,43 @@ export function apotheosis(state) {
   state.unbind = 0;
   state.realize = 0;
   state.confluence = 0;
+  return { ok: true, gain };
+}
+
+export function zenith(state) {
+  if (!canZenith(state)) return { ok: false, reason: "requirement" };
+  const gain = zenithGain(state);
+  if (gain.lte(0)) return { ok: false, reason: "gain" };
+  state.zeniths = state.zeniths.add(gain);
+  state.zenithTotal = state.zenithTotal.add(gain);
+  addCounter(state, "zenith");
+
+  // Zenith restarts the complete Luminary-and-below cycle. The Zenith balance,
+  // its lifetime total, Decrees, and every older permanent investment survive;
+  // banked Zeniths can therefore buy the new shop immediately after the reset.
+  resetRun(state);
+  state.stardust = D(0);
+  state.cores = D(0);
+  state.echoes = D(0);
+  state.echoTotal = D(0);
+  state.axioms = D(0);
+  state.axiomTotal = D(0);
+  state.essence = D(0);
+  state.essenceTotal = D(0);
+  state.novae = D(0);
+  state.novaTotal = D(0);
+  state.aeons = D(0);
+  state.aeonTotal = D(0);
+  state.luminaries = D(0);
+  state.luminaryTotal = D(0);
+  state.asc = 0;
+  state.sing = 0;
+  state.trans = 0;
+  state.conv = 0;
+  state.unbind = 0;
+  state.realize = 0;
+  state.confluence = 0;
+  state.apotheosis = 0;
   return { ok: true, gain };
 }
 
@@ -1087,10 +1231,16 @@ export function buyAmp(state) {
 }
 
 export function condense(state, now = Date.now()) {
+  // Do not let a maxed/tampered run counter wrap past MAX_SAFE_INTEGER. A
+  // rounded exponent would make later condenses cheaper than the previous one.
+  state.condenses = safeCounter(state.condenses);
+  if (state.condenses >= MAX_SAFE_INT) {
+    return { ok: false, reason: "limit" };
+  }
   const cost = condenseCost(state);
   if (state.flux.lt(cost)) return { ok: false, reason: "flux" };
   charge(state, "flux", cost);
-  state.condenses += 1;
+  addCounter(state, "condenses");
   const gain = condenseGain(state, now);
   state.aether = state.aether.add(gain);
   state.runAether = state.runAether.add(gain);
@@ -1103,15 +1253,17 @@ export function click(state, now = Date.now()) {
   state.aether = state.aether.add(gain);
   state.runAether = state.runAether.add(gain);
   state.lifeAether = state.lifeAether.add(gain);
-  state.clicks += 1;
+  addCounter(state, "clicks");
   return gain;
 }
 
 export function surge(state, now = Date.now()) {
   if (!Number.isFinite(now) || now < 0) return { ok: false, reason: "time" };
+  state.surgeReadyAt = safeDuration(state.surgeReadyAt);
   if (now < state.surgeReadyAt) return { ok: false, reason: "cooldown" };
-  state.surgeEnd = now + C.SURGE_SECONDS * 1000;
-  state.surgeReadyAt = state.surgeEnd + C.SURGE_COOLDOWN * 1000;
+  const end = Math.min(MAX_SAFE_INT, now + C.SURGE_SECONDS * 1000);
+  state.surgeEnd = end;
+  state.surgeReadyAt = Math.min(MAX_SAFE_INT, end + C.SURGE_COOLDOWN * 1000);
   return { ok: true };
 }
 
@@ -1212,9 +1364,11 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canApotheosis(state)
-    ? "apotheosis"
-    : canConfluence(state)
+  const pending = canZenith(state)
+    ? "zenith"
+    : canApotheosis(state)
+      ? "apotheosis"
+      : canConfluence(state)
       ? "confluence"
       : canRealize(state)
         ? "realize"
@@ -1234,7 +1388,8 @@ export function runAutomation(state, now = Date.now()) {
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
   if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
-    if (pending === "apotheosis") apotheosis(state);
+    if (pending === "zenith") zenith(state);
+    else if (pending === "apotheosis") apotheosis(state);
     else if (pending === "confluence") confluence(state);
     else if (pending === "realize") realize(state);
     else if (pending === "unbind") unbind(state);
@@ -1369,8 +1524,10 @@ export function tick(state, dt, now = Date.now()) {
   state.resonance = state.resonance.add(res);
   state.runAether = state.runAether.add(a);
   state.lifeAether = state.lifeAether.add(a);
-  state.playSeconds += capped;
-  state.runSeconds += capped;
+  const play = safeDuration(state.playSeconds);
+  const run = safeDuration(state.runSeconds);
+  state.playSeconds = Math.min(MAX_SAFE_INT, play + capped);
+  state.runSeconds = Math.min(MAX_SAFE_INT, run + capped);
   return { aether: a, flux: f, resonance: res };
 }
 

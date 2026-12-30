@@ -704,3 +704,110 @@ key is unchanged so existing saves are discovered.
 - Finite-budget stagnation probes: a paired 1e1000 Aether/Luminary budget buys
   179 Luminary Accord levels (finite, so the shop stagnates), joining the existing
   Law, Vow, and Edict probes.
+
+# Expansion 9 — Code Audit
+
+This iteration added **Zenith**, the ninth reset layer, the permanent Zenith
+currency, the infinite Zenith Decree shop, and its deepest-first relay. Before
+adding the content, the audit reread the Decimal implementation, every economy
+path, state migrations, reset wipe semantics, offline replay, bootstrap timers,
+all rendered sections, the simulator, and the complete existing test suite. The
+baseline was 201/201 passing tests.
+
+## Pre-implementation findings and fixes
+
+66. **Public nested-exponent construction could preserve a NaN mantissa.** The
+    plain Decimal constructor sanitized non-finite mantissas, but the nested
+    exponent path did not. A malformed intermediate could therefore poison later
+    comparisons: `NaN` is false for both affordability directions and could make
+    a buy loop behave as if money were free. `_normalizeBig` now applies the same
+    finite/sentinel policy as `_normalize`, with explicit zero and sign handling.
+
+67. **Save exponent towers recursed on untrusted depth.** `Decimal.fromJSON`
+    walked nested exponent objects recursively. A hand-edited save could exhaust
+    the loader call stack before field-level sanitization ran. Loading now walks
+    the tower iteratively and rejects towers deeper than 128 nodes, while keeping
+    normal googology-scale nested values intact.
+
+68. **Long-lived counters could cross the safe-integer boundary.** Condense,
+    click, reset counters, play-time, and run-time used ordinary `+= 1` or `+= dt`.
+    At `Number.MAX_SAFE_INTEGER`, the next increment can repeat or round backward,
+    which would make escalating costs stop escalating. Safe integer counters now
+    clamp at the hard maximum, while fractional durations use a separate finite
+    duration path so 100 ms live ticks still accumulate correctly. Condense
+    refuses a purchase at the hard maximum, and Surge timestamps are clamped to
+    the same finite range.
+
+69. **Loaded spendable Aether was not bounded by lifetime Aether.** The loader
+    already repaired an impossible run total, but a crafted payload could still
+    keep a larger current Aether balance. Deserialization now clamps both current
+    Aether and run Aether to the lifetime record, closing the reset-gate bypass.
+
+## New number-growth content
+
+70. **Zenith and Zeniths.** Zenith requires `1e24` lifetime Luminaries and raises
+    that threshold by `1e48` each level. Its reward is computed from the threshold
+    only, with exponent `1/10`; lifetime Zeniths multiply Aether by the tenth
+    power, preserving `(1/10) × 10 = 1`. Zenith wipes every lower currency and
+    counter, including the full Luminary cycle, while Resonance/Harmony, Conduits,
+    Attunements, Aether Laws, Vows, Edicts, Accords, Relays, and Zenith investment
+    survive.
+
+71. **Zenith Decrees.** Six infinite Aether-and-Zenith upgrades cover Aether,
+    Flux, Resonance, Condense, reset rewards, and Luminary gain. Their prices grow
+    `1e36` in Aether and `1e18` in Zeniths per level while effects are at most `2x`.
+    Dual-currency purchases are atomic, lifetime Zeniths keep the passive bonus
+    active after spending, and Radiance feeds the Luminary path that reaches the
+    next Zenith threshold. Every repeatable new purchase therefore spends Aether
+    and returns to Aether directly or through an existing feeder/reset path.
+
+72. **Version-10 persistence.** v9 payloads have fifteen historical relay slots.
+    The v9→v10 migration inserts exactly one Zenith slot before Apotheosis, then
+    pads and sanitizes every new Zenith/Decree field. The source relay count is
+    explicit, so the migration cannot misassign legacy Apotheosis, Confluence,
+    or Realization ownership if later relay types are added.
+
+## Post-implementation audit
+
+- **Reset ordering:** automation checks Zenith before Apotheosis, Confluence,
+  Realization, Unbinding, Convergence, Transcendence, Singularity, and Ascension.
+  A missing Zenith Relay blocks every shallower automatic reset while Zenith is
+  ready, and the 60-second run-age floor still applies.
+- **Number safety:** all Zenith formulas and Decree prices use Decimal; the
+  lifetime/banked `max()` guard prevents spending from lowering the passive
+  multiplier. The iterative save parser, safe counters, and lifetime-balance
+  clamp are covered by regression tests. The full UI renders Zeniths and Decrees
+  at normal and nested-exponent scales without NaN, Infinity, or undefined text.
+- **Atomicity and wipes:** Zenith computes its gain before any wipe, charges no
+  currency itself, preserves all permanent investment tracks, and only resets
+  the layers it owns. Decrees check both balances before either is charged.
+- **Progression balance:** Zenith’s `1e48` threshold growth is sharper than the
+  existing deep layers. Decree cost curves (`1e36` and `1e18`) outpace every
+  effect, and the finite-budget probe buys 135 levels from paired `1e1000`
+  budgets. No new loop or multiplier creates a standalone secondary-currency
+  victory path.
+- **UI and race behavior:** Zenith is integrated into the existing scrollable
+  Permanent and Resets sections, the resource header is progressively disclosed,
+  and the relay list remains grouped by currency. No internal iteration number or
+  expansion codename is rendered in the game UI. Pointer-down render deferral,
+  monotonic frame deltas, bounded bulk searches, and chunked offline automation
+  remain active.
+- **Dead state check:** `zeniths`, `zenithTotal`, `zenith`, `decrees`, and the new
+  relay each have distinct threshold, multiplier, purchase, or automation roles.
+  No duplicate currency or unused shop track was introduced.
+
+## Verification
+
+- `npm test` — **219 tests, 0 failures**. The new Zenith suite covers the
+  threshold invariant, lifetime gating, overshoot immunity, full reset wipe and
+  permanence semantics, every Decree route, atomic purchases, finite-budget
+  stagnation, relay ordering and run-age gating, v9 migration, tamper repair,
+  counter overflow, nested-save hardening, and the lifetime-Aether invariant.
+- `git diff --check` — clean after the post-implementation documentation pass.
+- A 24-hour `npm run simulate` completed successfully with the real 100 ms-style
+  interleaving, all fourteen generator tiers, 825 Convergences, one Confluence,
+  one Apotheosis, fifteen of sixteen relays active, and no Zenith yet. That is
+  intentional: the first Zenith gate is a lifetime `1e24` Luminaries target, so
+  the new deepest reset is a patient long-term objective rather than a sweep of
+  the existing day-scale loop. The simulator also reports 135 bounded Zenith
+  Decree levels from the fixed-budget stagnation probe.

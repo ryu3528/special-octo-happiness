@@ -13,17 +13,17 @@
  *  - Vows cost 100x banked Essence per level and give at most 2x -> stagnate.
  *  - Luminary Accords cost 1e30x Aether / 1e12x Luminaries and give at most 2x
  *    -> stagnate.
+ *  - Zenith Decrees cost 1e36x Aether / 1e18x Zeniths and give at most 2x
+ *    -> stagnate.
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
- *    1e36x / 1e36x / 1e36x), and gains derive from the threshold rather than
- *    overshoot. The first three, fifth, sixth, seventh and eighth reset layers
- *    have gain exponent * multiplier exponent = 1; Convergence uses 2.5 to
- *    traverse its long ladder, bounded by its threshold jumps and the Relay's
- *    minimum run age.
- *  - Aeon Edicts spend both Aether and banked Aeons. Aether prices grow 1e30x
- *    and Aeon prices grow 1e12x per level while effects grow at most 2x, so the
- *    deepest shop remains infinite without becoming a runaway production loop.
+ *    1e36x / 1e36x / 1e48x), and gains derive from the threshold rather
+ *    than overshoot. Every reset layer except Convergence has gain exponent *
+ *    multiplier exponent = 1; Convergence uses 2.5 to traverse its long ladder,
+ *    bounded by its threshold jumps and the Relay's minimum run age.
+ *  - Deep reset shops spend both Aether and their banked currency. The deepest
+ *    Decrees remain infinite without becoming a runaway production loop.
  */
 
 export const GEN_COST_MULT = 1.15;
@@ -210,10 +210,9 @@ export const RELAYS = [
   { id: "transcend", name: "Transcendence Relay", currency: "echoes",  cost: 2000,  desc: "Transcends automatically when the requirement is met." },
   { id: "converge", name: "Convergence Relay",  currency: "echoes",    cost: 1e6,   desc: "Converges automatically when the requirement is met." },
   { id: "unbind",   name: "Unbinding Relay",    currency: "essence",   cost: 1,     desc: "Unbinds automatically when the Axiom requirement is met." },
-  // Keep Realization last in the configured list: older saves use that slot as
-  // their final relay, and the v8 migration inserts the new Apotheosis slot
-  // before Confluence explicitly. Automation itself is ordered by reset depth,
-  // not by this array's position.
+  // Deep relays stay in deepest-first order. Realization remains the final
+  // legacy slot; the v9 -> v10 migration inserts Zenith before this block.
+  { id: "zenith",   name: "Zenith Relay",       currency: "zeniths",   cost: 1,     desc: "Reaches Zenith automatically when the Luminary requirement is met, restarting every lower ladder." },
   { id: "apotheosis", name: "Apotheosis Relay", currency: "luminaries", cost: 1,   desc: "Apotheoses automatically when the Aeon requirement is met, restarting every lower ladder." },
   { id: "confluence", name: "Confluence Relay", currency: "aeons",   cost: 1,     desc: "Confluences automatically when the Nova requirement is met, restarting every lower ladder." },
   { id: "realize",  name: "Realization Relay",  currency: "novae",     cost: 1,     desc: "Realizes automatically when the Essence requirement is met, restarting every ladder below." },
@@ -386,8 +385,37 @@ export const AEON_EDICTS = [
 export const EDICT_AETHER_COST_MULT = 1e30;
 export const EDICT_AEON_COST_MULT = 1e12;
 
+// ---- Zenith (ninth reset layer) -------------------------------------------
+// Zenith is the first layer above Luminaries. It requires the lifetime
+// Luminary record, grants a permanent Zenith balance, and restarts every lower
+// ladder including the Luminary cycle. The requirement jump is deliberately
+// sharper than the preceding layers; threshold-derived gains and the matching
+// 1/10 x 10 invariant keep the new layer infinite without making it a reset
+// printer. Zeniths power Aether directly through the lifetime multiplier and
+// are also spent in the Decree shop below.
+export const ZENITH_REQ_LUMINARY_BASE = 1e24;
+export const ZENITH_REQ_MULT = 1e48;
+export const ZENITH_GAIN_EXP = 1 / 10;
+export const ZENITH_MULT_EXP = 10;
+
+// ---- Zenith Decrees (infinite Aether + Zenith shop) ------------------------
+// Every Decree consumes Aether as well as banked Zeniths. The final track feeds
+// the Luminary cycle, so the deepest shop still returns to the primary currency
+// even when its direct effect is not Aether production. Both price curves
+// eventually dominate their effect, preserving a soft stagnation point.
+export const ZENITH_DECREES = [
+  { id: "aether",    name: "Decree of Origin",     baseAether: 1e180, baseZeniths: 1,  power: 2,   desc: "All aether production x2 per level." },
+  { id: "flux",      name: "Decree of Current",   baseAether: 1e190, baseZeniths: 2,  power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Decree of Harmony",   baseAether: 1e200, baseZeniths: 4,  power: 1.7, desc: "All resonance production x1.7 per level, feeding permanent Aether bonuses." },
+  { id: "condense",  name: "Decree of Return",    baseAether: 1e210, baseZeniths: 8,  power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "prestige",  name: "Decree of Recurrence", baseAether: 1e230, baseZeniths: 16, power: 1.5, desc: "Every reset reward x1.5 per level, and every reward multiplies Aether." },
+  { id: "luminary",  name: "Decree of Radiance",  baseAether: 1e240, baseZeniths: 32, power: 1.6, desc: "Luminary gain x1.6 per level; Luminaries feed the Zenith requirement." },
+];
+export const DECREE_AETHER_COST_MULT = 1e36;
+export const DECREE_ZENITH_COST_MULT = 1e18;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 export const AUTOSAVE_SECONDS = 10;

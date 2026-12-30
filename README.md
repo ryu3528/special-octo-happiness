@@ -1,6 +1,6 @@
 # Aetherbound
 
-A small, self-contained incremental game about growing one primary number — **Aether** — as far as mathematics will let it. There is no build step, dependency, puzzle, or mini-game: only production, purchases, permanent multipliers, automation, and eight reset layers.
+A small, self-contained incremental game about growing one primary number — **Aether** — as far as mathematics will let it. There is no build step, dependency, puzzle, or mini-game: only production, purchases, permanent multipliers, automation, and nine reset layers.
 
 ## Play
 
@@ -15,7 +15,7 @@ The game saves to `localStorage` every ten seconds and on `beforeunload`. Return
 The main navigation is deliberately limited to five workspaces:
 
 - **Produce** — Generators, Upgrades, Amplifier, and Flux sections.
-- **Permanent** — Resonance, Conduits, Attunements, Aether Laws, Vows, Aeon Edicts, and Luminary Accords.
+- **Permanent** — Resonance, Conduits, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, and Zenith Decrees.
 - **Automation** — every Relay in one place.
 - **Resets** — the complete reset ladder, shallowest to deepest.
 - **Records** — statistics, save, and hard reset.
@@ -28,16 +28,17 @@ Produce and Permanent use a second scrollable section bar instead of adding more
 
 **Aether remains central.**
 
-- Twelve **Generators** produce Aether and Flux. Their unit costs grow ×1.15 against linear unit output.
+- Fourteen **Generators** produce Aether and Flux. Their unit costs grow ×1.15 against linear unit output.
 - **Upgrades** triple a tier for a price that grows ×10.
 - **Amplifiers** spend both Aether and Flux to double all Aether.
 - **Condense** converts Flux directly into 30 seconds of Aether production. Its Flux price grows ×1.5 after every use in a run, so stockpiles buy only logarithmically many conversions.
 - **Resonators** are bought with Aether and produce permanent Resonance.
 - **Conduits** are permanent, per-generator multipliers bought with Aether.
-- **Aether Laws** spend both Aether and Axioms, explicitly keeping the primary currency in the deepest infinite upgrade system.
-- **Aeon Edicts** spend both Aether and banked Aeons, so the primary currency remains part of the deepest shop as well.
+- **Aether Laws** spend both Aether and Axioms, explicitly keeping the primary currency in an infinite upgrade system.
+- **Aeon Edicts** and **Luminary Accords** spend both Aether and their banked reset currencies, so the primary currency remains part of the deep shops.
+- **Zenith Decrees** spend both Aether and banked Zeniths, keeping Aether central even at the deepest shop.
 
-Upgrades and Conduits may amplify a generator tier freely through a large early-game allowance. Past that threshold, the excess stack also raises the price of that tier's future units. The surcharge asymptotically cancels the stack advantage for marginal units, so one cheap tier cannot dominate forever; all twelve tiers, including Event Horizon, Paradox Engine, the Recursion Spire and the Omega Bloom, enter normal simulated play.
+Upgrades and Conduits may amplify a generator tier freely through a large early-game allowance. Past that threshold, the excess stack also raises the price of that tier's future units. The surcharge asymptotically cancels the stack advantage for marginal units, so one cheap tier cannot dominate forever; all fourteen tiers, including Event Horizon, Paradox Engine, the Recursion Spire, the Omega Bloom, Ascendant Forge and Infinite Loom, enter normal simulated play.
 
 ## Secondary currencies feed Aether
 
@@ -49,7 +50,8 @@ Upgrades and Conduits may amplify a generator tier freely through a large early-
 - **Vows** spend banked Essence on permanent multipliers. Lifetime Essence powers its multiplier even after banked Essence is spent.
 - **Novae** power permanent Aether multipliers. Lifetime Novae keep that multiplier active after banked Novae buy the Realization Relay.
 - **Aeons** power permanent Aether multipliers. Lifetime Aeons keep that multiplier active after banked Aeons buy Edicts and the Confluence Relay.
-- **Luminaries** are the deepest currency. Lifetime Luminaries power their multiplier forever; banked Luminaries buy Accords and the Apotheosis Relay.
+- **Luminaries** power the Apotheosis cycle. Lifetime Luminaries power their multiplier forever; banked Luminaries buy Accords and the Apotheosis Relay.
+- **Zeniths** are the deepest currency. Lifetime Zeniths power a tenth-power Aether multiplier forever; banked Zeniths buy Decrees and the Zenith Relay.
 
 Every secondary-currency sink either multiplies Aether directly or strengthens a production/reset path that returns to Aether.
 
@@ -104,6 +106,19 @@ Edicts are the Aether-and-Aeon shop unlocked by the first Confluence. Every leve
 
 Accords are the Aether-and-Luminary shop unlocked by the first Apotheosis. Every level costs Aether and banked Luminaries; lifetime Luminaries keep driving the passive multiplier, so spending cannot weaken the player. Aether cost grows ×1e30 and Luminary cost grows ×1e12 per level while no effect grows faster than ×2. Both price curves outpace every payoff, and every effect returns to Aether directly or through an existing feeder/reset path — the Accord of Ascent strengthens the Aeon cycle that feeds the Aether multiplier.
 
+## Infinite Zenith Decrees
+
+| Decree | Effect per level |
+| --- | --- |
+| Decree of Origin | ×2 Aether production |
+| Decree of Current | ×1.8 Flux production |
+| Decree of Harmony | ×1.7 Resonance production |
+| Decree of Return | ×1.7 condensed Aether |
+| Decree of Recurrence | ×1.5 all reset rewards |
+| Decree of Radiance | ×1.6 Luminary gain |
+
+Decrees are the deepest Aether-and-Zenith shop unlocked by the first Zenith. Every level costs Aether and banked Zeniths; lifetime Zeniths keep driving the tenth-power Aether multiplier, so spending cannot weaken the player. Aether cost grows ×1e36 and Zenith cost grows ×1e18 per level while no effect grows faster than ×2. Both price curves outpace every payoff; Radiance strengthens the Luminary cycle that feeds the Zenith requirement.
+
 ## Reset ladder
 
 | Layer | Requires | Grants | Main wipe |
@@ -116,16 +131,17 @@ Accords are the Aether-and-Luminary shop unlocked by the first Apotheosis. Every
 | **Realization** | 1e30 lifetime Essence; requirement ×1e36/level | Novae `(req/1e30)^(1/6)` | every lower ladder, including the Essence cycle |
 | **Confluence** | 1e28 lifetime Novae; requirement ×1e36/level | Aeons `(req/1e28)^(1/8)` | every lower ladder, including the Nova cycle |
 | **Apotheosis** | 1e6 lifetime Aeons; requirement ×1e36/level | Luminaries `(req/1e6)^(1/9)` | every lower ladder, including the Aeon cycle |
+| **Zenith** | 1e24 lifetime Luminaries; requirement ×1e48/level | Zeniths `(req/1e24)^(1/10)` | every lower ladder, including the Luminary cycle |
 
-All gains derive from the current requirement threshold, never from overshoot. Huge overshoots therefore cannot feed a larger reward back into the same reset. Unbinding's reward exponent and Essence multiplier exponent satisfy `(1/5) × 5 = 1`, Realization's satisfy `(1/6) × 6 = 1`, Confluence's satisfy `(1/8) × 8 = 1`, and Apotheosis's satisfy `(1/9) × 9 = 1`, matching reward growth to each sharply scaling requirement.
+All gains derive from the current requirement threshold, never from overshoot. Huge overshoots therefore cannot feed a larger reward back into the same reset. Unbinding's reward exponent and Essence multiplier exponent satisfy `(1/5) × 5 = 1`, Realization's satisfy `(1/6) × 6 = 1`, Confluence's satisfy `(1/8) × 8 = 1`, Apotheosis's satisfy `(1/9) × 9 = 1`, and Zenith's satisfy `(1/10) × 10 = 1`, matching reward growth to each sharply scaling requirement.
 
-Resonance/Harmony, Conduits, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, and Relays survive every layer. Convergence keeps the Transcendence count so repeated Convergences add ladder levels rather than replaying the entire early climb. Unbinding deliberately restarts both Transcendence and Convergence counts, making each new Essence cycle rebuild its Axiom record. Realization restarts every ladder below it, including Essence, so each new Nova cycle must re-earn its way up the full reset stack. Confluence restarts every ladder below it, including Novae, while banked and lifetime Aeons and the Edict shop remain permanent. Apotheosis restarts every ladder below it, including the Aeon cycle, while banked and lifetime Luminaries and the Accord shop remain permanent.
+Resonance/Harmony, Conduits, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, and Relays survive every layer. Convergence keeps the Transcendence count so repeated Convergences add ladder levels rather than replaying the entire early climb. Unbinding deliberately restarts both Transcendence and Convergence counts, making each new Essence cycle rebuild its Axiom record. Realization restarts every ladder below it, including Essence, so each new Nova cycle must re-earn its way up the full reset stack. Confluence restarts every ladder below it, including Novae, while banked and lifetime Aeons and the Edict shop remain permanent. Apotheosis restarts every ladder below it, including the Aeon cycle, while banked and lifetime Luminaries and the Accord shop remain permanent. Zenith restarts every ladder below it, including the Luminary cycle, while banked and lifetime Zeniths and the Decree shop remain permanent.
 
 ## Relays and idle play
 
 Relays automate exactly the purchases and resets available manually; they never invent a separate production source. Reset Relays resolve deepest-first and wait for a 60-second minimum run age, preserving time for Flux, Resonance, and purchase tracks to grow. Offline catch-up invokes the same Relay pass between simulation chunks.
 
-The Conduit Relay buys bounded batches rather than draining all Aether. The Condense Relay preserves a large Flux reserve. The Priming Relay cannot remain trapped at zero production after a reset. The Unbinding Relay becomes available after the first manual Unbinding, the Realization Relay after the first manual Realization, the Confluence Relay after the first manual Confluence, and the Apotheosis Relay after the first manual Apotheosis. Reset Relays still resolve deepest-first, with Apotheosis above Confluence.
+The Conduit Relay buys bounded batches rather than draining all Aether. The Condense Relay preserves a large Flux reserve. The Priming Relay cannot remain trapped at zero production after a reset. The Unbinding Relay becomes available after the first manual Unbinding, the Realization Relay after the first manual Realization, the Confluence Relay after the first manual Confluence, the Apotheosis Relay after the first manual Apotheosis, and the Zenith Relay after the first manual Zenith. Reset Relays still resolve deepest-first, with Zenith above Apotheosis.
 
 ## Scaling guarantees
 
@@ -141,8 +157,9 @@ These invariants live in `js/config.js` and are exercised by tests:
 - Vows: ×100 Essence cost against effects no larger than ×2.
 - Aeon Edicts: ×1e30 Aether and ×1e12 Aeon costs against effects no larger than ×2.
 - Luminary Accords: ×1e30 Aether and ×1e12 Luminary costs against effects no larger than ×2.
+- Zenith Decrees: ×1e36 Aether and ×1e18 Zenith costs against effects no larger than ×2.
 - Condense: ×1.5 Flux cost after every conversion in a run.
-- Reset requirements: ×8, ×1000, ×1e8, ×1e6, ×1e60, ×1e36, ×1e36, and ×1e36 across the eight ladders.
+- Reset requirements: ×8, ×1000, ×1e8, ×1e6, ×1e60, ×1e36, ×1e36, ×1e36, and ×1e48 across the nine ladders.
 
 A mantissa-plus-nested-exponent `Decimal` carries the economy beyond ordinary scientific notation. Non-finite input is rejected, bulk purchases use bounded binary searches, timestamps are validated, and saves are migrated and sanitized field by field.
 
@@ -179,17 +196,18 @@ A 24-hour `tools/simulate.mjs` run uses the real economy and automation loops wi
 | First Aeon Edict | 17 h 29 m |
 | First Apotheosis / Luminaries | 17 h 30 m |
 | First Luminary Accord | 17 h 30 m |
+| First Zenith / Zeniths | beyond the 24-hour pacing window |
 
-The first Convergence gap is 17 minutes; later gaps settle to a two-minute median under full automation. By 24 simulated hours the player has completed 825 Convergences, three Unbindings before the first Confluence, one Realization, and the first Confluence and Apotheosis, with 90 levels of every Aether Law, two levels of every Aeon Edict, and two levels of every Luminary Accord at the end of the run. All fourteen generator tiers are used. The deep tiers arrive before the first Convergence rather than remaining dead content, and each Realization genuinely rebuilds the ladder beneath it (the first post-Realization Essence cycle took ~7 hours); the first post-Confluence Nova cycle is also rebuilding by the end of the day, and the first Apotheosis follows the first Confluence as the deepest reset.
+The first Convergence gap is 17 minutes; later gaps settle to a two-minute median under full automation. By 24 simulated hours the player has completed 825 Convergences, three Unbindings before the first Confluence, one Realization, and the first Confluence and Apotheosis, with 90 levels of every Aether Law, two levels of every Aeon Edict, and two levels of every Luminary Accord at the end of the run. All fourteen generator tiers are used. The deep tiers arrive before the first Convergence rather than remaining dead content, and each Realization genuinely rebuilds the ladder beneath it (the first post-Realization Essence cycle took ~7 hours); the first post-Confluence Nova cycle is also rebuilding by the end of the day, and the first Apotheosis follows the first Confluence as the deepest reset. Zenith intentionally sits beyond this day-scale loop: its first gate is a lifetime `1e24` Luminaries and its next gate rises by `1e48`, creating a patient long-term target rather than another rapid reset.
 
-A 48-hour run (`SIM_SECONDS=172800 npm run simulate`) confirmed the same first Confluence and first Apotheosis in the same window. Only one Confluence occurred in that window: the next requirement is deliberately `1e36×` higher, so the second Confluence (and the second Apotheosis, which needs `1e36×` more lifetime Aeons) is a long-term deep-reset goal rather than a rapid repeated reset.
+A 48-hour run (`SIM_SECONDS=172800 npm run simulate`) confirmed the same first Confluence and first Apotheosis in the same window. Only one Confluence occurred in that window: the next requirement is deliberately `1e36×` higher, so the second Confluence (and the second Apotheosis, which needs `1e36×` more lifetime Aeons) remains a long-term deep-reset goal. Zenith and its Decrees are likewise intentionally not swept by a short automation session.
 
-Finite-budget stagnation probes remain bounded: 1e14 Aether buys 56 Upgrade levels for a ×1.0000002 production ratio in the configured probe, 1e30 Aether buys 217 Conduit levels, paired 1e1000 Aether/Axiom budgets buy 143 Aether Law levels, a 1e1000 Essence budget buys 2,996 Vow levels across the six tracks, paired 1e1000 Aether/Aeon budgets buy 181 Aeon Edict levels, and paired 1e1000 Aether/Luminary budgets buy 179 Luminary Accord levels.
+Finite-budget stagnation probes remain bounded: 1e14 Aether buys 56 Upgrade levels for a ×1.0000002 production ratio in the configured probe, 1e30 Aether buys 217 Conduit levels, paired 1e1000 Aether/Axiom budgets buy 143 Aether Law levels, a 1e1000 Essence budget buys 2,996 Vow levels across the six tracks, paired 1e1000 Aether/Aeon budgets buy 181 Aeon Edict levels, paired 1e1000 Aether/Luminary budgets buy 179 Luminary Accord levels, and paired 1e1000 Aether/Zenith budgets buy 135 Zenith Decree levels.
 
 ## Development
 
 ```bash
-npm test                         # 201 unit, migration, UI, and wiring tests
+npm test                         # 219 unit, migration, UI, and wiring tests
 npm run simulate                 # one simulated day (intentionally intensive)
 SIM_SECONDS=21600 npm run simulate   # six simulated hours
 TRACE=1 SIM_SECONDS=21600 npm run simulate

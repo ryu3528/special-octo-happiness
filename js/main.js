@@ -111,6 +111,11 @@ const ui = new UI(state, {
     if (r.ok) ui.toast(`Apotheosis: +${fmt(r.gain)} Luminaries`);
     else ui.toast("Requirement not met");
   },
+  zenith: () => {
+    const r = E.zenith(state);
+    if (r.ok) ui.toast(`Zenith: +${fmt(r.gain)} Zeniths`);
+    else ui.toast("Requirement not met");
+  },
   "buy-vow": (d) => {
     const r = E.buyVow(state, Number(d.i));
     if (!r.ok) ui.toast("Not enough Essence");
@@ -122,6 +127,10 @@ const ui = new UI(state, {
   "buy-accord": (d) => {
     const r = E.buyAccord(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Luminaries");
+  },
+  "buy-decree": (d) => {
+    const r = E.buyDecree(state, Number(d.i));
+    if (!r.ok) ui.toast("Need both aether and Zeniths");
   },
   surge: () => E.surge(state),
   "hard-reset": () => {

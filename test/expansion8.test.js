@@ -11,7 +11,7 @@ const EPS = 1e-9;
 // ---- configuration invariants --------------------------------------------
 
 test("Apotheosis keeps the threshold and multiplier invariants", () => {
-  assert.equal(C.SAVE_VERSION, 9);
+  assert.ok(C.SAVE_VERSION >= 9);
   assert.ok(C.APOTHEOSIS_REQ_MULT >= 1e20);
   assert.ok(Math.abs(C.APOTHEOSIS_GAIN_EXP * C.APOTHEOSIS_MULT_EXP - 1) < EPS);
   // The Apotheosis Relay sits above Confluence and below Realization in the

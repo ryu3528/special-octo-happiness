@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -149,6 +149,10 @@ test("every tab renders cleanly at googology scale", () => {
   s.luminaries = D("1e700");
   s.luminaryTotal = D("1e900");
   s.apotheosis = 3;
+  s.decrees = new Array(C.ZENITH_DECREES.length).fill(900);
+  s.zeniths = D("1e500");
+  s.zenithTotal = D("1e700");
+  s.zenith = 4;
   s.relays = new Array(C.RELAYS.length).fill(1);
   s.runSeconds = 90;
   s.playSeconds = 259200;
@@ -198,6 +202,7 @@ test("the header hides currencies that do not exist yet", () => {
   assert.equal(getEl("res-axioms").classList.contains("hidden"), true);
   assert.equal(getEl("res-essence").classList.contains("hidden"), true);
   assert.equal(getEl("res-aeons").classList.contains("hidden"), true);
+  assert.equal(getEl("res-zeniths").classList.contains("hidden"), true);
   s.conv = 1;
   s.axioms = D(1);
   s.axiomTotal = D(1);
@@ -219,6 +224,11 @@ test("the header hides currencies that do not exist yet", () => {
   s.aeonTotal = D(1);
   ui.renderHeader(1000);
   assert.equal(getEl("res-aeons").classList.contains("hidden"), false);
+  s.zenith = 1;
+  s.zeniths = D(1);
+  s.zenithTotal = D(1);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-zeniths").classList.contains("hidden"), false);
 });
 
 test("the Horizon tier is listed in the expansion strip, with no version number", () => {
@@ -250,4 +260,18 @@ test("the Aeon Edict and Confluence panels expose their growth controls", () => 
   assert.ok(resets.includes("Confluence"));
   assert.ok(resets.includes('data-action="confluence"'));
   assert.ok(resets.includes("lifetime Novae"));
+});
+
+test("the Zenith panels expose the final growth controls without iteration labels", () => {
+  const s = E.createState(1000);
+  const decrees = render(s, "decrees");
+  assert.ok(decrees.includes("Zenith Decrees"));
+  assert.ok(decrees.includes("1e36x"));
+  assert.ok(decrees.includes("1e18x"));
+  assert.ok(decrees.includes('data-action="buy-decree"'));
+  const resets = render(s, "resets");
+  assert.ok(resets.includes("Zenith"));
+  assert.ok(resets.includes('data-action="zenith"'));
+  assert.ok(resets.includes("lifetime Luminaries"));
+  assert.equal(/expansion/i.test(decrees + resets), false);
 });
