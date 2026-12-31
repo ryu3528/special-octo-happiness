@@ -94,6 +94,11 @@
  *    `anchorCycle` purchase marker. Older saves start at zero anchor levels
  *    and marker; claimed levels are only accepted once the first Cadence
  *    level is set. Dead unlock keys are pruned by `safeUnlocks` on every load.
+ *  - v25 adds Aetheric Tethers (`tethers`, a per-tier cross-coupling of
+ *    predecessor count milestones into the tier above). Older saves start with
+ *    zero tether levels; claimed levels are only accepted once two Anchors are
+ *    set. Tether automation is shared with the Lattice Relay, so no relay slot
+ *    or migration index changes.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -103,7 +108,7 @@
 
 import { Decimal, D } from "./decimal.js";
 import * as C from "./config.js";
-import { anchorsUnlocked, cadencesUnlocked, createState, keystonesUnlocked, syncUnlocks, UNLOCK_IDS } from "./engine.js";
+import { anchorsUnlocked, cadencesUnlocked, createState, keystonesUnlocked, syncUnlocks, tethersUnlocked, UNLOCK_IDS } from "./engine.js";
 
 function safeDec(v, fallback = D(0)) {
   try {
@@ -528,6 +533,11 @@ function migrateV23(o) {
   return { ...o, v: 24, anchors: 0, anchorCycle: 0 };
 }
 
+/** v24 -> v25: add Aetheric Tethers. Existing saves start with none. */
+function migrateV24(o) {
+  return { ...o, v: 25, tethers: new Array(C.GEN_COUNT).fill(0) };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
@@ -539,7 +549,7 @@ const MIGRATIONS = Object.freeze({
   6: migrateV6, 7: migrateV7, 8: migrateV8, 9: migrateV9, 10: migrateV10,
   11: migrateV11, 12: migrateV12, 13: migrateV13, 14: migrateV14, 15: migrateV15,
   16: migrateV16, 17: migrateV17, 18: migrateV18, 19: migrateV19, 20: migrateV20,
-  21: migrateV21, 22: migrateV22, 23: migrateV23,
+  21: migrateV21, 22: migrateV22, 23: migrateV23, 24: migrateV24,
 });
 
 /**
@@ -651,6 +661,9 @@ export function serialize(state) {
     cadenceCycle: state.cadenceCycle,
     anchors: state.anchors,
     anchorCycle: state.anchorCycle,
+    tethers: Array.isArray(state.tethers)
+      ? state.tethers.slice()
+      : new Array(C.GEN_COUNT).fill(0),
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -797,6 +810,16 @@ export function deserialize(raw) {
   s.anchorCycle = anchorsUnlocked(s)
     ? Math.min(safeInt(o.anchorCycle, Number.MAX_SAFE_INTEGER), s.conv)
     : 0;
+  // Tether levels are earned by setting two Anchors. As with Anchor itself,
+  // Anchor levels are permanent through resets, so the current prerequisite is
+  // sufficient evidence after a normal reset. A persisted disclosure flag must
+  // not be treated as proof of ownership in a hand-edited save: claims without
+  // the Anchor prerequisite are dropped. Index 0 links nothing and is always
+  // zero, and every level is clamped to the bounded ladder.
+  s.tethers = tethersUnlocked(s)
+    ? safeArr(o.tethers, C.GEN_COUNT, C.TETHER_MAX_LEVELS)
+    : new Array(C.GEN_COUNT).fill(0);
+  s.tethers[0] = 0;
   // Unknown unlock keys from an older or hand-edited payload are dropped here:
   // the map is rebuilt from the registry so it can never accumulate rot.
   s.unlocks = safeUnlocks(o.unlocks, UNLOCK_IDS);

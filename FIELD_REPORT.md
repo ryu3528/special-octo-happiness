@@ -1,5 +1,95 @@
 # Aetherbound expansion field report
 
+## Expansion 25 — Aetheric Tethers (current)
+
+Tethers add 29 adjacent-tier links with three levels each. A link reads its
+predecessor's bounded count milestones and multiplies the target tier's Aether
+output, without feeding back into the predecessor. Two Anchors unlock the
+mechanic; purchases are atomic in Aether and Resonance, levels survive resets,
+and v24 saves migrate with an empty track. The Lattice Relay can buy one
+eligible link per pass without adding a relay slot or changing historical relay
+indices.
+
+The shipped price curves use `4^weaves` Aether and `2^weaves` Resonance,
+predecessor depth, tier/level scaling, and ×100 level prices. The simulator's
+optional `SIM_TETHER_POLICY=1` models deliberate adjacent-link development with
+a 25× generator-value boost. It changes ranking only; both arms use the same
+policy, prices, engine rules, and reset behavior.
+
+### Exact verification outcomes
+
+| Check | Result |
+| --- | --- |
+| `npm test` | **570/570 passed** |
+| `node --test test/expansion25.test.js test/ui.test.js` | **41/41 passed** |
+| Real jsdom render/patch smoke check | `initialSlots=3`, `initialRows=3`, `afterRows=3`, `sameSlots=true`, `clean=true`, Tether tile visible |
+| Syntax checks and `git diff --check` | Passed |
+| HTML/JS ID scan | 76 references, 0 missing IDs |
+| Tether stagnation probe | `tether value per level falls: true` in both matched runs |
+
+### Six-hour matched A/B
+
+```bash
+SIM_TETHER_POLICY=1 SIM_SECONDS=21600 npm run simulate
+SIM_TETHER_POLICY=1 SIM_TETHER=0 SIM_SECONDS=21600 npm run simulate
+```
+
+| Metric | Tethers enabled | Tethers disabled |
+| --- | ---: | ---: |
+| Lifetime Aether | `7.721e3692` | `1.206e3691` |
+| Tethers | **18/87 levels across 6/29 links** | 0/87 across 0/29 |
+| First Tether | 4h 23m | — |
+| Convergences | 107 | 107 |
+| Weaves / milestone power | 193 / ×30.2 | 193 / ×30.2 |
+| Keystones | 3/3 | 3/3 |
+| Cadences / step | 3/3 / ×1.325 | 3/3 / ×1.325 |
+| Anchors / first milestone | 2/3 / 12 units | 2/3 / 12 units |
+| Unbinding times | 3h 58m, 5h 35m | 3h 58m, 5h 35m |
+| Unlock flags | 15/42 | 15/42 |
+| Generator tiers used | 30/30 | 30/30 |
+
+The enabled run's lifetime is approximately **64×** the disabled control
+(`7.721e3692 / 1.206e3691 ≈ 64.02`), while pacing and reset milestones remain
+matched. The default greedy simulator remains available without
+`SIM_TETHER_POLICY`; it is not the policy used for this comparison.
+
+### 24-hour accounting diagnostic — not a passing lifetime A/B
+
+The matched 24-hour runs completed with exit status 0:
+
+```bash
+SIM_TETHER_POLICY=1 SIM_SECONDS=86400 npm run simulate
+SIM_TETHER_POLICY=1 SIM_TETHER=0 SIM_SECONDS=86400 npm run simulate
+```
+
+| Metric | Tethers enabled | Tethers disabled |
+| --- | ---: | ---: |
+| Displayed lifetime Aether | `7.607e7417` | `1.521e7418` |
+| Tethers | 18/87 levels across 6/29 links | 0/87 across 0/29 |
+| Convergences | 835 | 835 |
+| Weaves / milestone power | 353 / ×54.2 | 353 / ×54.2 |
+| Deep resets: Unbinding / Realization / Confluence / Apotheosis | 5 / 2 / 1 / 1 | 5 / 2 / 1 / 1 |
+| Final displayed Aether/second | 0 | 0 |
+
+The printed disabled-control lifetime is approximately **2×** the enabled run,
+so this diagnostic does **not** reproduce the six-hour lifetime advantage. The
+zero final rates are a post-manual-reset reporting frame, not a zero-production
+run: late post-automation traces had nonzero Aether/second and generators in
+both arms (20/20 sampled frames in each), before the manual reset pass cleared
+the run.
+
+There is also an accounting limitation. `lifeAether` uses the game's `Decimal`
+with `MAX_SIG=15`; once a lifetime total is vastly larger than a later gain,
+addition can round that gain away. In the late traces, production was around
+`1e3086` (enabled) and `1e3083` (disabled), while the displayed lifetime was
+around `1e7417`/`1e7418`. Thus the 24-hour lifetime figures are displayed
+dominant totals, not an exact cumulative ledger, and should not be presented as
+an exact A/B score. They are retained as an explicit shipment caveat: boost 25
+ships with the six-hour result and this day-scale limitation documented, not as
+a claim of day-scale lifetime superiority.
+
+## Expansion 24 — Lattice Anchor (historical)
+
 ## Scope and preserved architecture
 
 The expansion adds a bounded **Lattice Anchor** progression layer without replacing the existing cathedral architecture: the five workspaces, grouped Produce/Permanent sections, nineteen reset rungs, thirty generator tiers, sixteen permanent shops, and relay automation remain in place. The internal iteration label is not rendered in the game UI.

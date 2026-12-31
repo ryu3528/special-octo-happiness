@@ -15,7 +15,7 @@ The game saves to `localStorage` every ten seconds and on `beforeunload`. Return
 The main navigation is deliberately limited to five workspaces:
 
 - **Produce** — Generators, Upgrades, Amplifier, and Flux sections.
-- **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice with Keystones, Cadence and Anchor, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, and Firmament Edicts.
+- **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice with Keystones, Cadence, Anchor and Aetheric Tethers, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, and Firmament Edicts.
 - **Automation** — every Relay in one place.
 - **Resets** — the complete reset ladder, shallowest to deepest.
 - **Records** — statistics, save, and hard reset.
@@ -31,7 +31,7 @@ Produce and Permanent use a second scrollable section bar instead of adding more
 **Aether remains central.**
 
 - Thirty **Generators** produce Aether and Flux. Their unit costs grow ×1.15 against linear unit output.
-- Every 25 units of a tier doubles that tier's **count milestone** threshold (25, 50, 100, …), and each milestone reached multiplies that tier's output ×1.25. The exponential unit price still outruns the milestone power law, so the marginal value of a unit keeps falling. The **Aetheric Lattice** (below) rewrites this rule instead of adding another multiplier; Cadence also tightens its threshold spacing, and Anchor lowers where the ladder starts.
+- Every 25 units of a tier doubles that tier's **count milestone** threshold (25, 50, 100, …), and each milestone reached multiplies that tier's output ×1.25. The exponential unit price still outruns the milestone power law, so the marginal value of a unit keeps falling. The **Aetheric Lattice** (below) rewrites this rule instead of adding another multiplier; Cadence also tightens its threshold spacing, Anchor lowers where the ladder starts, and Tethers carry a predecessor tier's milestones into the tier above.
 - **Upgrades** triple a tier for a price that grows ×10.
 - **Amplifiers** spend both Aether and Flux to double all Aether.
 - **Condense** converts Flux directly into 30 seconds of Aether production. Its Flux price grows ×1.5 after every use in a run, so stockpiles buy only logarithmically many conversions.
@@ -68,7 +68,8 @@ The cap is not decoration: the Upgrade step can never reach the ×10 Upgrade **p
 - Milestone values are memoised on `first|step|power|steps`, so a woven, tightened or anchored Lattice costs the render loop nothing extra.
 - Keystones (below) add a second rule layer that rewrites the deep-stack surcharge threshold, bought with the same weave curve.
 - Cadence (below) adds a third rule layer that tightens the count-milestone spacing without changing unit-price growth.
-- Anchor (below) adds a fourth rule layer that lowers the first count-milestone threshold without changing milestone power, spacing or unit prices.
+- Anchor (below) adds a fourth scalar rule layer that lowers the first count-milestone threshold without changing milestone power, spacing or unit prices.
+- Tethers (below) add a relational layer: an installed link reads the predecessor's bounded milestone count and multiplies the next tier's Aether output, without feeding back into the predecessor.
 
 ## Lattice Keystones
 
@@ -100,6 +101,15 @@ Anchor is the Lattice's fourth rule rewrite. Where weaves raise the power each m
 - **Price and gate.** For level `k` (1–3), the cost is the next weave's price times `1000^k` Aether and `10^k` Resonance, paid atomically in both currencies. A persisted Convergence purchase marker (separate from Cadence's) permits one Anchor per new Convergence after the last purchase; it cannot be swept in one cycle.
 - **Persistence.** Anchor levels survive ordinary run resets. Unbinding and every deeper reset rebuild the Convergence cycle and its purchase marker. Saves migrate from v23 with zero Anchor, and claims without a Cadence level are sanitized away.
 - **Not automated.** The player lowers Anchor; the Lattice Relay continues to weave.
+
+## Aetheric Tethers
+
+Tethers are the Lattice's relational progression layer, linking adjacent generator tiers rather than adding another isolated multiplier. Link `i` (for `i = 1…29`) connects tier `i-1` to tier `i` and has three levels:
+
+- **Effect.** At level `L`, if the predecessor has reached `n` count milestones, the target tier's Aether output is multiplied by `1 + 0.1 × L × n`. The milestone count is bounded at 96 and the coupling is strictly feed-forward, so the largest possible link multiplier is `29.8`; there is no feedback loop into the predecessor.
+- **Unlock and disclosure.** Two Lattice Anchors reveal the Tethers section. Reached and eligible links remain visible, while only the first locked link is teased with its minimal requirement and progress. The discovery flag persists through resets; the earned Anchor prerequisite continues to gate production and purchases in hand-edited saves.
+- **Price.** With current level `L`, Aether costs the target tier's unit price × the predecessor's `1.15^count` depth × `4^weaves` × `1e4` × `100^L`. Resonance costs `2^weaves` × the same predecessor depth × `2^(i-1)` × `100^L`. Both currencies are charged atomically, and every level adds the same bounded milestone-scaled bonus for 100× the price.
+- **Persistence and automation.** Levels survive every reset, and saves migrate from v24 with an empty per-tier track. The Lattice Relay can link one eligible Tether per pass, spending at most 1% of the Aether bank and 5% of the Resonance bank; it does not add a relay slot or shift historical relay indices.
 
 See [FIELD_REPORT.md](FIELD_REPORT.md) for the current audit and simulation results.
 
@@ -317,7 +327,7 @@ the relay order and waits for the usual 60-second run-age floor.
 
 All gains derive from the current requirement threshold, never from overshoot. Huge overshoots therefore cannot feed a larger reward back into the same reset. Unbinding's reward exponent and Essence multiplier exponent satisfy `(1/5) × 5 = 1`, Realization's satisfy `(1/6) × 6 = 1`, Confluence's satisfy `(1/8) × 8 = 1`, Apotheosis's satisfy `(1/9) × 9 = 1`, Zenith's satisfy `(1/10) × 10 = 1`, Eternity's satisfy `(1/11) × 11 = 1`, and Infinitude's satisfy `(1/12) × 12 = 1`, Paragon's satisfy `(1/13) × 13 = 1`, Apex's satisfy `(1/14) × 14 = 1`, Ultima's satisfy `(1/15) × 15 = 1`, Pinnacle's satisfy `(1/16) × 16 = 1`, Summit's satisfy `(1/17) × 17 = 1`, Horizon's satisfy `(1/18) × 18 = 1`, Eschaton's satisfy `(1/19) × 19 = 1`, and Firmament's satisfy `(1/20) × 20 = 1`, matching reward growth to each sharply scaling requirement.
 
-Resonance/Harmony, Conduits, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, Firmament Edicts, the Aetheric Lattice, and Relays survive every layer. Convergence keeps the Transcendence count so repeated Convergences add ladder levels rather than replaying the entire early climb. Unbinding deliberately restarts both Transcendence and Convergence counts, making each new Essence cycle rebuild its Axiom record. Realization restarts every ladder below it, including Essence, so each new Nova cycle must re-earn its way up the full reset stack. Confluence restarts every ladder below it, including Novae, while banked and lifetime Aeons and the Edict shop remain permanent. Apotheosis restarts every ladder below it, including the Aeon cycle, while banked and lifetime Luminaries and the Accord shop remain permanent. Zenith restarts every ladder below it, including the Luminary cycle, while banked and lifetime Zeniths and the Decree shop remain permanent. Eternity restarts every ladder below it, including the Zenith cycle, while banked and lifetime Eternities and the Doctrine shop remain permanent. Infinitude restarts every ladder below it, including the Eternity cycle, while banked and lifetime Infinitudes and the Tenet shop remain permanent. Paragon restarts every ladder below it, including the Infinitude cycle, while banked and lifetime Paragons and the Sigil shop remain permanent. Apex restarts every ladder below it, including the Paragon cycle, while banked and lifetime Apexes and the Seal shop remain permanent. Ultima restarts every ladder below it, including the Apex cycle, while banked and lifetime Ultimates and the Mandate shop remain permanent. Pinnacle restarts every ladder below it, including the Ultima cycle, while banked and lifetime Pinnacles and the Crest shop remain permanent. Summit restarts every ladder below it, including the Pinnacle cycle, while banked and lifetime Summits and the Crown shop remain permanent. Horizon restarts every ladder below it, including the Summit cycle, while banked and lifetime Horizons and the Mirror shop remain permanent. Eschaton restarts every ladder below it, including the Horizon cycle, while banked and lifetime Eschatons and the Verdict shop remain permanent. Firmament restarts every ladder below it, including the Eschaton cycle, while banked and lifetime Firmaments, the Firmament Edict shop and the Lattice remain permanent.
+Resonance/Harmony, Conduits, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, Firmament Edicts, the Aetheric Lattice, Aetheric Tethers, and Relays survive every layer. Convergence keeps the Transcendence count so repeated Convergences add ladder levels rather than replaying the entire early climb. Unbinding deliberately restarts both Transcendence and Convergence counts, making each new Essence cycle rebuild its Axiom record. Realization restarts every ladder below it, including Essence, so each new Nova cycle must re-earn its way up the full reset stack. Confluence restarts every ladder below it, including Novae, while banked and lifetime Aeons and the Edict shop remain permanent. Apotheosis restarts every ladder below it, including the Aeon cycle, while banked and lifetime Luminaries and the Accord shop remain permanent. Zenith restarts every ladder below it, including the Luminary cycle, while banked and lifetime Zeniths and the Decree shop remain permanent. Eternity restarts every ladder below it, including the Zenith cycle, while banked and lifetime Eternities and the Doctrine shop remain permanent. Infinitude restarts every ladder below it, including the Eternity cycle, while banked and lifetime Infinitudes and the Tenet shop remain permanent. Paragon restarts every ladder below it, including the Infinitude cycle, while banked and lifetime Paragons and the Sigil shop remain permanent. Apex restarts every ladder below it, including the Paragon cycle, while banked and lifetime Apexes and the Seal shop remain permanent. Ultima restarts every ladder below it, including the Apex cycle, while banked and lifetime Ultimates and the Mandate shop remain permanent. Pinnacle restarts every ladder below it, including the Ultima cycle, while banked and lifetime Pinnacles and the Crest shop remain permanent. Summit restarts every ladder below it, including the Pinnacle cycle, while banked and lifetime Summits and the Crown shop remain permanent. Horizon restarts every ladder below it, including the Summit cycle, while banked and lifetime Horizons and the Mirror shop remain permanent. Eschaton restarts every ladder below it, including the Horizon cycle, while banked and lifetime Eschatons and the Verdict shop remain permanent. Firmament restarts every ladder below it, including the Eschaton cycle, while banked and lifetime Firmaments, the Firmament Edict shop and the Lattice remain permanent.
 
 ## Relays and idle play
 
@@ -355,6 +365,7 @@ These invariants live in `js/config.js` and are exercised by tests:
 - Lattice Keystones: ×10 per level over the next weave's price, against a ×1e12 surcharge-threshold step capped at three levels. Keystones never touch output, so they cannot outrun the economy they serve.
 - Lattice Cadence: level `k` costs the next weave's price ×`100^k` Aether and ×`4^k` Resonance, against a bounded three-step threshold contraction. Its value-per-cost probe falls as weave depth increases, and the exponential unit-price curve still outruns milestone output.
 - Lattice Anchor: level `k` costs the next weave's price ×`1000^k` Aether and ×`10^k` Resonance, against a bounded three-step lowering of the first milestone threshold (25 → 18 → 12 → 8 units). It shifts the ladder by a constant factor only, its value-per-cost probe falls as weave depth increases, and the exponential unit-price curve still outruns milestone output.
+- Aetheric Tethers: each level adds a bounded linear predecessor-milestone bonus, while Aether and Resonance prices include exponential predecessor depth, `4^weaves` / `2^weaves` throttles, and ×100 level growth. The simulator checks value per price in both currencies across level, weave, and predecessor-count sweeps.
 - Condense: ×1.5 Flux cost after every conversion in a run.
 - Reset requirements: ×8, ×1000, ×1e8, ×1e6, ×1e60, ×1e36, ×1e36, ×1e36, ×1e48, ×1e60, ×1e72, ×1e96, ×1e120, ×1e144, ×1e168, ×1e192, ×1e216, ×1e240, and ×1e264 across the nineteen ladders.
 
@@ -362,7 +373,7 @@ A mantissa-plus-nested-exponent `Decimal` carries the economy beyond ordinary sc
 
 ## Measured pacing
 
-The figures in this section are historical pre-Anchor baselines. Current Anchor outcomes and the final default 24-hour run are recorded in [FIELD_REPORT.md](FIELD_REPORT.md).
+The figures in this section are historical pre-Anchor baselines. Current Expansion 25 outcomes, including the matched six-hour Tether policy control and the explicitly caveated 24-hour accounting diagnostic, are recorded in [FIELD_REPORT.md](FIELD_REPORT.md).
 
 A 24-hour `tools/simulate.mjs` run uses the real economy and automation loops with an active greedy purchasing policy:
 
@@ -430,7 +441,7 @@ Finite-budget stagnation probes remain bounded: 1e14 Aether buys 56 Upgrade leve
 ## Development
 
 ```bash
-npm test                         # 548 unit, migration, UI, and wiring tests
+npm test                         # 570 unit, migration, UI, and wiring tests
 npm run simulate                 # one simulated day (intentionally intensive)
 SIM_SECONDS=21600 npm run simulate   # six simulated hours
 TRACE=1 SIM_SECONDS=21600 npm run simulate
@@ -438,6 +449,15 @@ SIM_WEAVE=0 SIM_SECONDS=21600 npm run simulate   # same run, Lattice weaving off
 SIM_KEYSTONE=0 SIM_SECONDS=21600 npm run simulate # same run, Keystones off
 SIM_CADENCE=0 SIM_SECONDS=21600 npm run simulate # same run, Cadence off
 SIM_ANCHOR=0 SIM_SECONDS=21600 npm run simulate  # same run, Anchor off
+SIM_TETHER=0 SIM_SECONDS=21600 npm run simulate  # same run, Tethers off
+SIM_TETHER_POLICY=1 SIM_SECONDS=21600 npm run simulate  # deliberate link development
+SIM_TETHER_POLICY=1 SIM_TETHER=0 SIM_SECONDS=21600 npm run simulate  # matched control
 ```
+
+`SIM_TETHER_POLICY=1` gives the first incomplete reached adjacent link a 25×
+generator-value boost in both arms. It changes simulator ranking only; engine
+rules, prices, and reset behavior are identical. Use the paired commands above
+for Tether balance measurements rather than comparing it with the default greedy
+policy.
 
 The engine (`js/engine.js`) is DOM-free; `js/ui.js` renders; `js/main.js` wires actions and timers. All balance constants are in `js/config.js`. See [AUDIT.md](AUDIT.md) for the complete pre/post implementation audit history.

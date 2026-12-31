@@ -252,6 +252,14 @@ const ui = new UI(state, {
     else if (r.reason === "cycle") ui.toast("Earn the next Convergence before lowering again");
     else ui.toast("Need both aether and Resonance");
   },
+  "buy-tether": (d) => {
+    const r = E.buyTether(state, Number(d.i));
+    if (r.ok) ui.toast(`Tether linked: ${C.GENERATORS[Number(d.i)].name} ×${fmt(E.tetherMult(state, Number(d.i)))} from ${C.GENERATORS[Number(d.i) - 1].name}`);
+    else if (r.reason === "locked") ui.toast("Tethers open after two Lattice Anchors");
+    else if (r.reason === "eligible") ui.toast("Reach both tiers and a predecessor milestone before linking it");
+    else if (r.reason === "cap") ui.toast("This tether is fully linked");
+    else ui.toast("Need both aether and Resonance");
+  },
   surge: () => E.surge(state),
   "hard-reset": () => {
     if (!confirm("Hard reset? All progress will be lost.")) return;

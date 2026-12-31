@@ -268,17 +268,24 @@ test("the header hides currencies that do not exist yet", () => {
   assert.equal(getEl("res-apexes").classList.contains("hidden"), false);
 });
 
-test("the Horizon tier is listed in the expansion strip, with no version number", () => {
+test("the progression strip discloses earned eras and only the next locked one", () => {
   const s = E.createState(1000);
   const ui = new UI(s, anyAction);
-  const html = ui.el.expansions.innerHTML;
-  assert.ok(html.includes("Horizon"));
-  assert.ok(html.includes("Equilibrium"));
-  assert.ok(html.includes("Confluence"));
-  assert.ok(html.includes("Eternity"));
+  let html = ui.el.expansions.innerHTML;
+  assert.ok(html.includes("Event Horizon"));
+  assert.ok(html.includes("Next · Resonance"), "exactly the next era is teased");
+  assert.equal(html.includes("Equilibrium"), false, "deep eras stay hidden from new players");
+  assert.equal(html.includes("Eternity"), false);
   assert.equal(/expansion/i.test(html), false);
   assert.equal(/\b4\b/.test(html), false, "no version numbers in the strip");
   assert.equal(/\b6\b/.test(html), false, "no version numbers in the strip");
+  s.resonance = D(1);
+  E.syncUnlocks(s);
+  ui.renderView();
+  html = ui.el.expansions.innerHTML;
+  assert.ok(html.includes("Resonance"), "earned eras persist on screen");
+  assert.ok(html.includes("Next · Convergence"));
+  assert.equal(html.includes("Equilibrium"), false);
 });
 
 test("the Convergence requirement multiplier reads as a power of ten", () => {
@@ -442,4 +449,90 @@ test("the reset-readiness chip appears only when a reset is actually ready", () 
   ui.renderView();
   assert.equal(getEl("readiness").classList.contains("hidden"), false);
   assert.equal(getEl("readiness").textContent, "Ascension ready");
+});
+
+const tetherFixture = () => {
+  const s = E.createState(1000);
+  s.conv = 1;
+  s.weaves = 25;
+  s.keystones = 1;
+  s.cadences = 1;
+  s.anchors = 2;
+  s.gens[0] = 100;
+  s.gens[1] = 10;
+  s.aether = D("1e1000");
+  s.runAether = s.aether;
+  s.lifeAether = s.aether;
+  s.resonance = D("1e1000");
+  return s;
+};
+
+test("the Tether panel is a locked teaser until earned and hides deeper links", () => {
+  const locked = E.createState(1000);
+  const lockedUI = new UI(locked, anyAction);
+  lockedUI.tab = "tethers";
+  lockedUI.renderView();
+  assert.match(lockedUI.el.view.innerHTML, /Aetheric Tethers/);
+  assert.match(lockedUI.el.view.innerHTML, /0\/2 anchors/);
+  assert.doesNotMatch(lockedUI.el.view.innerHTML, /buy-tether/);
+
+  const s = tetherFixture();
+  const ui = new UI(s, anyAction);
+  ui.tab = "tethers";
+  ui.renderView();
+  const html = ui.el.view.innerHTML;
+  assert.match(html, /Installed links/);
+  assert.match(html, /data-action="buy-tether" data-i="1"/);
+  assert.equal((html.match(/Next link/g) || []).length, 1, "only the next locked link is teased");
+  assert.doesNotMatch(html, /data-action="buy-tether" data-i="2"/);
+  assert.doesNotMatch(html, /Expansion\s*\[?25\]?/i);
+  assertClean(html, "tethers");
+});
+
+test("the Tether panel shows reached links but only teases the first locked link", () => {
+  const s = tetherFixture();
+  s.gens[0] = 1; // link 1 has no predecessor milestone
+  s.gens[1] = 100;
+  s.gens[2] = 100; // link 2 is independently eligible and therefore reached
+  assert.equal(E.tetherEligible(s, 1), false);
+  assert.equal(E.tetherEligible(s, 2), true);
+  const ui = new UI(s, anyAction);
+  ui.tab = "tethers";
+  ui.renderView();
+  const html = ui.el.view.innerHTML;
+  assert.equal((html.match(/Next link/g) || []).length, 1);
+  assert.match(html, /data-action="buy-tether" data-i="2"/);
+  assert.doesNotMatch(html, /data-action="buy-tether" data-i="3"/);
+});
+
+test("the Tether header tile and progression chip persist after discovery", () => {
+  const s = E.createState(1000);
+  const ui = new UI(s, anyAction);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-tethers").classList.contains("hidden"), true);
+  const earned = tetherFixture();
+  earned.tethers[1] = 1;
+  ui.state = earned;
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-tethers").classList.contains("hidden"), false);
+  assert.equal(getEl("tethers").textContent, "1 link");
+  assert.equal(getEl("tetherSub").textContent, "1/87 levels");
+  ui.renderView();
+  assert.match(ui.el.expansions.innerHTML, /Aetheric Tethers/);
+  assert.doesNotMatch(ui.el.expansions.innerHTML, /Expansion\s*\[?25\]?/i);
+});
+
+test("panel refreshes patch changed rows instead of replacing the whole view", () => {
+  const s = E.createState(1000);
+  const ui = new UI(s, anyAction);
+  const html = ui._gens(0);
+  const chunks = html.split(/(?=<div class="row(?:\s|>))/g).filter(Boolean);
+  const kids = chunks.map(() => ({ innerHTML: "" }));
+  ui.el.view = { innerHTML: "sentinel", children: kids };
+  ui._chunks = chunks;
+  ui._lastPanel = html;
+  const changed = html.replace("x0", "x1");
+  ui._patchView(changed);
+  assert.equal(ui.el.view.innerHTML, "sentinel", "the full panel was not reassigned");
+  assert.equal(kids.filter((kid) => kid.innerHTML).length, 1, "only the changed row was patched");
 });
