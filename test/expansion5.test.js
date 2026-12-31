@@ -18,7 +18,7 @@ test("deep upgrade and Conduit stacks surcharge future unit prices", () => {
 
   s.upg[0] = 30;
   const stack = D(C.UPG_POWER).pow(30).mul(D(C.CONDUITS[0].power).pow(4));
-  assert.equal(E.genStackMult(s, 0).toString(), stack.toString());
+  assert.equal(E.upgradePower(s).pow(30).toString(), D(C.UPG_POWER).pow(30).toString());
   const surcharge = stack.div(C.GEN_STACK_FREE_MULT);
   assert.ok(E.genUnitCost(s, 0).div(baseCost).div(surcharge).sub(1).abs().lt(1e-9));
 

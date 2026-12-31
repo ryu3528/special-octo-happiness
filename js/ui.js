@@ -836,7 +836,7 @@ export class UI {
   _sectionBadge(group, id) {
     const s = this.state;
     if (group !== "permanent") return "";
-    if (id === "lattice") return E.canWeave(s) ? "1" : "";
+    if (id === "lattice") return E.canWeave(s) || E.canKeystone(s) ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1101,7 +1101,49 @@ export class UI {
         ],
         afford,
         actions: `<button data-action="buy-weave" ${afford ? "" : "disabled"}>Weave</button>`,
-      })}`;
+      })}
+      ${this._keystoneRow(weaves)}`;
+  }
+
+  /**
+   * The second Lattice rule. Locked, it shows only its own progress toward the
+   * unlock (the single next milestone); unlocked, it shows the threshold it
+   * moves and the price of the next level.
+   */
+  _keystoneRow(weaves) {
+    const s = this.state;
+    if (!this._unlocked("keystones")) {
+      return row({
+        title: "Lattice Keystone",
+        count: "Locked",
+        desc: `Opens once the Lattice has been woven ${C.KEYSTONE_UNLOCK_WEAVES} times.`,
+        subs: [`Progress · ${fmtInt(Math.min(weaves, C.KEYSTONE_UNLOCK_WEAVES))}/${C.KEYSTONE_UNLOCK_WEAVES} weaves`],
+        locked: true,
+        parts: { layer: "keystone" },
+      });
+    }
+    const level = E.keystonesOf(s);
+    const max = level >= C.KEYSTONE_MAX_LEVELS;
+    const threshold = E.keystoneThreshold(s);
+    const cost = E.keystoneCost(s);
+    const afford = E.canKeystone(s);
+    const nextThreshold = D(threshold).mul(C.KEYSTONE_THRESHOLD_MULT);
+    return row({
+      title: "Lattice Keystone",
+      count: `Lv ${fmtInt(level)}/${C.KEYSTONE_MAX_LEVELS}`,
+      desc: max
+        ? `The surcharge threshold is at its ceiling of ${fmt(threshold)} stack.`
+        : `Moves the deep-stack price surcharge from stack ${fmt(threshold)} to ${fmt(nextThreshold)}, so unit prices stay flat for ${multLabel(C.KEYSTONE_THRESHOLD_MULT)} more upgrade stack.`,
+      subs: max
+        ? ["Every keystone is set."]
+        : [
+            `Cost: ${fmt(cost.aether)} aether + ${fmt(cost.resonance)} Resonance`,
+            `Output and milestone power are unchanged; only the price curve moves.`,
+          ],
+      afford,
+      actions: max ? "" : `<button data-action="buy-keystone" ${afford ? "" : "disabled"}>Set keystone</button>`,
+      parts: { layer: "keystone" },
+    });
   }
 
   // ---- generic permanent shop ---------------------------------------------

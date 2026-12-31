@@ -68,14 +68,6 @@ export function upgradePower(state) {
   return D(C.UPG_POWER).add(D(C.LATTICE_UPGRADE_STEP).mul(woven));
 }
 
-/** The multiplier a tier has earned from its own Upgrades and Conduits. */
-export function genStackMult(state, i) {
-  assertGenerator(i);
-  return upgradePower(state)
-    .pow(state.upg[i])
-    .mul(D(C.CONDUITS[i].power).pow(state.conduits[i]));
-}
-
 /**
  * Deep-stack surcharge on future units. The first GEN_STACK_FREE_MULT of a
  * tier's stack keeps the quick early-game acceleration. Above that threshold,
@@ -90,7 +82,7 @@ export function genStackCostMult(state, i) {
   const stack = D(C.UPG_POWER)
     .pow(state.upg[i])
     .mul(D(C.CONDUITS[i].power).pow(state.conduits[i]));
-  return Decimal.max(D(1), stack.div(C.GEN_STACK_FREE_MULT));
+  return Decimal.max(D(1), stack.div(keystoneThreshold(state)));
 }
 
 export function genUnitCost(state, i) {
@@ -436,7 +428,7 @@ export function shopCost(id, state, i) {
 }
 
 /** Permanent multipliers of one shop, keyed by track id. */
-export function shopMods(id, state) {
+function shopMods(id, state) {
   const def = shopDef(id);
   const out = {};
   for (let i = 0; i < def.tracks.length; i++) {
@@ -446,7 +438,7 @@ export function shopMods(id, state) {
 }
 
 /** One atomic shop purchase: check both balances, then charge both. */
-export function buyShopLevel(id, state, i) {
+function buyShopLevel(id, state, i) {
   const def = shopDef(id);
   const cost = shopCost(id, state, i);
   const banked = state[def.currency];
@@ -465,51 +457,51 @@ export const attunementMods = (state) => shopMods("attunement", state);
 export const buyAttunement = (state, i) => buyShopLevel("attunement", state, i);
 
 export const lawCost = (state, i) => shopCost("law", state, i);
-export const lawMods = (state) => shopMods("law", state);
+const lawMods = (state) => shopMods("law", state);
 export const buyLaw = (state, i) => buyShopLevel("law", state, i);
 
 export const vowCost = (state, i) => shopCost("vow", state, i).essence;
-export const vowMods = (state) => shopMods("vow", state);
+const vowMods = (state) => shopMods("vow", state);
 export const buyVow = (state, i) => buyShopLevel("vow", state, i);
 
 export const edictCost = (state, i) => shopCost("edict", state, i);
-export const edictMods = (state) => shopMods("edict", state);
+const edictMods = (state) => shopMods("edict", state);
 export const buyEdict = (state, i) => buyShopLevel("edict", state, i);
 
 export const accordCost = (state, i) => shopCost("accord", state, i);
-export const accordMods = (state) => shopMods("accord", state);
+const accordMods = (state) => shopMods("accord", state);
 export const buyAccord = (state, i) => buyShopLevel("accord", state, i);
 
 export const decreeCost = (state, i) => shopCost("decree", state, i);
-export const decreeMods = (state) => shopMods("decree", state);
+const decreeMods = (state) => shopMods("decree", state);
 export const buyDecree = (state, i) => buyShopLevel("decree", state, i);
 
 export const doctrineCost = (state, i) => shopCost("doctrine", state, i);
-export const doctrineMods = (state) => shopMods("doctrine", state);
+const doctrineMods = (state) => shopMods("doctrine", state);
 export const buyDoctrine = (state, i) => buyShopLevel("doctrine", state, i);
 
 export const tenetCost = (state, i) => shopCost("tenet", state, i);
-export const tenetMods = (state) => shopMods("tenet", state);
+const tenetMods = (state) => shopMods("tenet", state);
 export const buyTenet = (state, i) => buyShopLevel("tenet", state, i);
 
 export const sigilCost = (state, i) => shopCost("sigil", state, i);
-export const sigilMods = (state) => shopMods("sigil", state);
+const sigilMods = (state) => shopMods("sigil", state);
 export const buySigil = (state, i) => buyShopLevel("sigil", state, i);
 
 export const sealCost = (state, i) => shopCost("seal", state, i);
-export const sealMods = (state) => shopMods("seal", state);
+const sealMods = (state) => shopMods("seal", state);
 export const buySeal = (state, i) => buyShopLevel("seal", state, i);
 
 export const mandateCost = (state, i) => shopCost("mandate", state, i);
-export const mandateMods = (state) => shopMods("mandate", state);
+const mandateMods = (state) => shopMods("mandate", state);
 export const buyMandate = (state, i) => buyShopLevel("mandate", state, i);
 
 export const crestCost = (state, i) => shopCost("crest", state, i);
-export const crestMods = (state) => shopMods("crest", state);
+const crestMods = (state) => shopMods("crest", state);
 export const buyCrest = (state, i) => buyShopLevel("crest", state, i);
 
 export const crownCost = (state, i) => shopCost("crown", state, i);
-export const crownMods = (state) => shopMods("crown", state);
+const crownMods = (state) => shopMods("crown", state);
 export const buyCrown = (state, i) => buyShopLevel("crown", state, i);
 
 export const mirrorCost = (state, i) => shopCost("mirror", state, i);
@@ -517,11 +509,11 @@ export const mirrorMods = (state) => shopMods("mirror", state);
 export const buyMirror = (state, i) => buyShopLevel("mirror", state, i);
 
 export const verdictCost = (state, i) => shopCost("verdict", state, i);
-export const verdictMods = (state) => shopMods("verdict", state);
+const verdictMods = (state) => shopMods("verdict", state);
 export const buyVerdict = (state, i) => buyShopLevel("verdict", state, i);
 
 export const firmamentEdictCost = (state, i) => shopCost("firmamentEdict", state, i);
-export const firmamentEdictMods = (state) => shopMods("firmamentEdict", state);
+const firmamentEdictMods = (state) => shopMods("firmamentEdict", state);
 export const buyFirmamentEdict = (state, i) => buyShopLevel("firmamentEdict", state, i);
 
 // ---- Aetheric Lattice (permanent, rule-changing) --------------------------
@@ -547,13 +539,17 @@ export function milestonePower(state) {
   return D(C.GEN_MILESTONE_POWER).add(D(C.LATTICE_POWER_STEP).mul(weavesOf(state)));
 }
 
-/** Aether and Resonance price of the next weave. */
-export function weaveCost(state) {
-  const level = weavesOf(state);
+/** Aether and Resonance price of weave number `level + 1` (the curve, not the save). */
+function weaveCostAt(level) {
   return {
     aether: D(C.LATTICE_AETHER_BASE).mul(D(C.LATTICE_AETHER_MULT).pow(level)),
     resonance: D(C.LATTICE_RESONANCE_BASE).mul(D(C.LATTICE_RESONANCE_MULT).pow(level)),
   };
+}
+
+/** Aether and Resonance price of the next weave. */
+export function weaveCost(state) {
+  return weaveCostAt(weavesOf(state));
 }
 
 export function canWeave(state) {
@@ -580,6 +576,66 @@ export function buyWeave(state) {
   charge(state, "aether", cost.aether);
   charge(state, "resonance", cost.resonance);
   state.weaves = weavesOf(state) + 1;
+  return { ok: true, cost };
+}
+
+// ---- Lattice Keystones ----------------------------------------------------
+//
+// A Keystone is the Lattice's second rule rewrite: it moves the deep-stack
+// surcharge threshold (see genStackCostMult) up by KEYSTONE_THRESHOLD_MULT per
+// level. It is earned by weaving the Lattice KEYSTONE_UNLOCK_WEAVES times and
+// is paid in Aether and Resonance, like a weave. Levels survive every reset.
+
+/** Keystone levels, tolerant of a short or tampered save. */
+export function keystonesOf(state) {
+  return Math.min(C.KEYSTONE_MAX_LEVELS, safeCounter(state.keystones));
+}
+
+/** Keystones are earned: they open once the Lattice has been woven far enough. */
+export function keystonesUnlocked(state) {
+  return weavesOf(state) >= C.KEYSTONE_UNLOCK_WEAVES;
+}
+
+// Thresholds are fixed by the level, so they are computed once: the unit-cost
+// path reads them for every tier on every frame.
+const KEYSTONE_THRESHOLDS = Array.from({ length: C.KEYSTONE_MAX_LEVELS + 1 }, (_, k) =>
+  D(C.GEN_STACK_FREE_MULT).mul(D(C.KEYSTONE_THRESHOLD_MULT).pow(k)),
+);
+
+/** Stack size at which the deep-stack surcharge begins, at the current level. */
+export function keystoneThreshold(state) {
+  return KEYSTONE_THRESHOLDS[keystonesOf(state)];
+}
+
+/**
+ * Aether and Resonance price of the next Keystone level: the next weave's price
+ * scaled by KEYSTONE_PRICE_MULT^(level + 1), so every level sits a fixed step
+ * above the Lattice's own curve and never drifts away from it.
+ */
+export function keystoneCost(state) {
+  const level = keystonesOf(state);
+  const weave = weaveCost(state);
+  const scale = D(C.KEYSTONE_PRICE_MULT).pow(level + 1);
+  return { aether: weave.aether.mul(scale), resonance: weave.resonance.mul(scale) };
+}
+
+export function canKeystone(state) {
+  if (!keystonesUnlocked(state) || keystonesOf(state) >= C.KEYSTONE_MAX_LEVELS) return false;
+  const cost = keystoneCost(state);
+  return state.aether.gte(cost.aether) && state.resonance.gte(cost.resonance);
+}
+
+/** Buy one Keystone level. Atomic: both balances are checked before either is charged. */
+export function buyKeystone(state) {
+  if (!keystonesUnlocked(state)) return { ok: false, reason: "locked" };
+  if (keystonesOf(state) >= C.KEYSTONE_MAX_LEVELS) return { ok: false, reason: "cap" };
+  const cost = keystoneCost(state);
+  if (state.aether.lt(cost.aether) || state.resonance.lt(cost.resonance)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "resonance", cost.resonance);
+  state.keystones = keystonesOf(state) + 1;
   return { ok: true, cost };
 }
 
@@ -610,6 +666,8 @@ const UNLOCK_RULES = [
   { id: "laws", label: "Aether Laws", need: "earn Axioms", sameAs: "axioms" },
   { id: "lattice", label: "Aetheric Lattice", need: "Converge once",
     when: (s) => s.conv >= C.LATTICE_UNLOCK_CONVERGENCE || s.axiomTotal.gt(0) || s.axioms.gt(0) },
+  { id: "keystones", label: "Lattice Keystones", need: `weave the Lattice ${C.KEYSTONE_UNLOCK_WEAVES} times`,
+    when: (s) => keystonesUnlocked(s) || safeCounter(s.keystones) > 0 },
   { id: "essence", label: "Essence", need: "Unbind once",
     when: (s) => s.unbind > 0 || s.essenceTotal.gt(0) || s.essence.gt(0) },
   { id: "vows", label: "Vows", need: "earn Essence", sameAs: "essence" },
@@ -723,7 +781,7 @@ export function relayOwned(state, id) {
   return state.relays[relayIndex(id)] > 0;
 }
 
-export function relayCost(id) {
+function relayCost(id) {
   const r = C.RELAYS[relayIndex(id)];
   return { currency: r.currency, amount: D(r.cost) };
 }
@@ -731,7 +789,7 @@ export function relayCost(id) {
 // ---- global multipliers ---------------------------------------------------
 
 /** Permanent Resonance Harmony multipliers, keyed by upgrade id. */
-export function resonanceMods(state) {
+function resonanceMods(state) {
   const out = {};
   for (let i = 0; i < C.RES_UPGRADES.length; i++) {
     const u = C.RES_UPGRADES[i];
@@ -1514,6 +1572,7 @@ export function createState(now = Date.now()) {
     firmamentEdicts: new Array(C.FIRMAMENT_EDICTS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     weaves: 0,
+    keystones: 0,
     unlocks: {},
     condenses: 0,
     surgeEnd: 0,

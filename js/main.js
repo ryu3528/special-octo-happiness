@@ -229,6 +229,13 @@ const ui = new UI(state, {
     else if (r.reason === "cap") ui.toast("The Lattice is fully woven");
     else ui.toast("Need both aether and Resonance");
   },
+  "buy-keystone": () => {
+    const r = E.buyKeystone(state);
+    if (r.ok) ui.toast(`Keystone set: surcharge threshold now ${fmt(E.keystoneThreshold(state))}`);
+    else if (r.reason === "locked") ui.toast("Keystones open after 25 weaves");
+    else if (r.reason === "cap") ui.toast("Every keystone is set");
+    else ui.toast("Need both aether and Resonance");
+  },
   surge: () => E.surge(state),
   "hard-reset": () => {
     if (!confirm("Hard reset? All progress will be lost.")) return;
