@@ -1,4 +1,41 @@
-# Expansion 1 — Code Audit
+# Aetherbound code audit
+
+## Expansion 25 — Aetheric Tethers (current)
+
+- **Coupling and marginal accounting.** Tether output is feed-forward from tier
+  `i-1` to tier `i`; `genAetherOutput`, `genMarginalAether`, conduits, relays, and
+  the simulator share the same multiplier path. Cross-tier marginal value is
+  included only when a predecessor purchase crosses an actual milestone.
+- **Atomicity and hostile saves.** Both currencies are checked and charged
+  atomically. Save v25 adds a bounded per-tier track, migrates v24 with zero
+  levels, clamps hostile counters, and drops unearned claims when the Anchor
+  prerequisite is absent. Discovery flags cannot activate output by themselves.
+- **Automation and UI.** The existing Lattice Relay buys one eligible link per
+  pass with reserve checks; no relay slot or historical index moved. Progressive
+  disclosure shows reached links and teases only the first locked link. Header,
+  Records, navigation, and `_patchView()` preserve stable slots.
+- **Simulator separation.** The default greedy policy and the optional deliberate
+  link-development policy are distinct. `SIM_TETHER_POLICY=1` applies the same
+  25× ranking boost to both Tether-on and Tether-off runs; it does not alter
+  engine rules or resets. Temporary `TETHER_DEBUG` instrumentation was removed.
+- **Balance.** The selected curves are `4^weaves` Aether and `2^weaves`
+  Resonance with ×100 level prices. The cleaned six-hour matched run records
+  18/87 levels across 6/29 links, first Tether at 4h 23m, and displayed lifetime
+  Aether `7.721e3692` versus `1.206e3691` disabled (about 64× higher with
+  Tethers). Both arms complete 107 Convergences and pass the value-per-price
+  probe. The 24-hour diagnostic instead prints `7.607e7417` versus
+  `1.521e7418` disabled (about 2× higher disabled); `Decimal`'s 15-digit
+  lifetime alignment makes that a dominant-total diagnostic, not an exact
+  cumulative score. Boost 25 ships with this caveat explicitly documented; no
+  day-scale lifetime superiority is claimed. See [FIELD_REPORT.md](FIELD_REPORT.md)
+  for the reset-frame and accounting details.
+- **Verification.** Full suite: **570/570**. Targeted Expansion 25/UI suite:
+  **41/41**. Real jsdom render/patch smoke check passed with stable slots and no
+  invalid rendered values. The current HTML/JS scan found 76 ID references and
+  no missing IDs; syntax checks and `git diff --check` passed. Exact commands
+  and the matched table are in [FIELD_REPORT.md](FIELD_REPORT.md).
+
+# Expansion 1 — Code Audit (historical)
 
 This expansion built the game from an empty repository and then audited the whole
 codebase (number engine, economy, persistence, formatting, UI wiring). Below are the

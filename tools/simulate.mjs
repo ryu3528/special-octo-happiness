@@ -13,6 +13,9 @@
  *                                             Lattice Keystones)
  *      SIM_CADENCE=0 npm run simulate        (measures the run without Cadence)
  *      SIM_ANCHOR=0 npm run simulate         (measures the run without Anchor)
+ *      SIM_TETHER=0 npm run simulate         (measures the run without Tethers)
+ *      SIM_TETHER_POLICY=1 npm run simulate  (deliberate adjacent-link development)
+ *      SIM_TETHER_POLICY=1 SIM_TETHER=0 npm run simulate  (matched control)
  */
 
 import * as C from "../js/config.js";
@@ -29,9 +32,15 @@ const WEAVE = process.env.SIM_WEAVE !== "0"; // SIM_WEAVE=0 measures the run wit
 const KEYSTONE = process.env.SIM_KEYSTONE !== "0"; // SIM_KEYSTONE=0 measures the run without Keystones
 const CADENCE = process.env.SIM_CADENCE !== "0"; // SIM_CADENCE=0 measures the run without Cadence
 const ANCHOR = process.env.SIM_ANCHOR !== "0"; // SIM_ANCHOR=0 measures the run without Anchor
+const TETHER = process.env.SIM_TETHER !== "0"; // SIM_TETHER=0 measures the run without Tethers
+// Optional purchase policy for Tether balance runs. It changes only generator
+// ranking; resets and all other engine rules remain identical in both arms.
+const TETHER_POLICY = process.env.SIM_TETHER_POLICY === "1";
+const TETHER_POLICY_BOOST = 25;
 const keystoneTimes = [];
 const cadenceTimes = [];
 const anchorTimes = [];
+let firstTetherTime = null;
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -97,6 +106,26 @@ function trackGenerators(s, t) {
   if (s.gens[29] > 0) note("first xi function reactor", t, s);
 }
 
+/** First reached adjacent link that still needs a tier or a milestone. */
+function tetherPolicyTarget(s) {
+  if (!TETHER_POLICY || !E.tethersUnlocked(s)) return -1;
+  for (let i = 1; i < C.GEN_COUNT; i++) {
+    if (s.gens[i - 1] <= 0) continue;
+    if (s.gens[i] === 0) return i;
+    if (E.tetherSteps(s, i) === 0) return i - 1;
+  }
+  return -1;
+}
+
+/** Generator value, with a bounded boost for the current link's development. */
+function generatorRatio(s, i) {
+  const base = E.genMarginalAether(s, i).div(E.genUnitCost(s, i));
+  if (!TETHER_POLICY) return base;
+  const target = tetherPolicyTarget(s);
+  if (target < 0) return base;
+  return i === target ? base.mul(D(TETHER_POLICY_BOOST)) : base;
+}
+
 function bestGenerator(s) {
   let best = -1;
   let bestRatio = D(0);
@@ -105,7 +134,7 @@ function bestGenerator(s) {
     if (s.aether.lt(cost)) continue;
     // Marginal value from the engine's single output helper, so the simulator
     // ranks tiers exactly the way the relays do (count milestones included).
-    const ratio = E.genMarginalAether(s, i).div(cost);
+    const ratio = generatorRatio(s, i);
     if (ratio.gt(bestRatio)) {
       bestRatio = ratio;
       best = i;
@@ -131,7 +160,7 @@ function bestResonator(s) {
 
 /** Aether per second added by one more unit of generator i, per aether spent. */
 function genValue(s, i) {
-  return E.genMarginalAether(s, i).div(E.genUnitCost(s, i));
+  return generatorRatio(s, i);
 }
 
 /** Aether per second added by the next upgrade of tier i, per aether spent. */
@@ -269,6 +298,26 @@ function manualPurchases(s, t) {
       if (E.canAnchor(s) && E.buyAnchor(s).ok) {
         anchorTimes.push(t);
         if (levels === 0) note("first anchor", t, s);
+      }
+    }
+    // Tethers are not gated by a Convergence cycle. A manual player may buy an
+    // affordable link immediately; only the Relay uses the stricter surplus
+    // reserve, so automation cannot drain the bank that generators need.
+    if (TETHER && ANCHOR && CADENCE && E.tethersUnlocked(s)) {
+      const links = E.tetherTotal(s);
+      let best = -1;
+      let bestCost = null;
+      for (let i = 1; i < C.GEN_COUNT; i++) {
+        if (!E.canTether(s, i)) continue;
+        const cost = E.tetherCost(s, i);
+        if (bestCost === null || cost.aether.lt(bestCost)) {
+          bestCost = cost.aether;
+          best = i;
+        }
+      }
+      if (best >= 0 && E.buyTether(s, best).ok) {
+        if (firstTetherTime === null) firstTetherTime = t;
+        if (links === 0) note("first tether", t, s);
       }
     }
     if (E.canFirmament(s)) {
@@ -424,7 +473,17 @@ while (t < MAX_SECONDS) {
   for (let k = 0; k < TICKS_PER_STEP; k++) {
     E.tick(s, sub, t * 1000);
     const wovenBefore = s.weaves;
-    E.runAutomation(s, t * 1000);
+    const tethersBefore = E.tetherTotal(s);
+    // The control disables only Tether automation. It deliberately leaves
+    // Anchor and every milestone formula untouched, making this a true A/B.
+    E.runAutomation(s, t * 1000, {
+      tethers: TETHER,
+      generatorValue: TETHER_POLICY ? generatorRatio : undefined,
+    });
+    if (E.tetherTotal(s) > tethersBefore) {
+      if (firstTetherTime === null) firstTetherTime = t;
+      if (tethersBefore === 0) note("first tether", t, s);
+    }
     if (wovenBefore === 0 && s.weaves > 0) note("first weave", t, s);
     trackGenerators(s, t);
     t += sub;
@@ -653,6 +712,8 @@ console.log("  lattice weaves", E.weavesOf(s), "milestone power x" + E.milestone
 console.log("  keystones     ", E.keystonesOf(s) + "/" + C.KEYSTONE_MAX_LEVELS, "surcharge threshold " + E.keystoneThreshold(s).toString());
 console.log("  cadences      ", E.cadencesOf(s) + "/" + C.CADENCE_MAX_LEVELS, "milestone step x" + E.milestoneStep(s).toFixed(3));
 console.log("  anchors       ", E.anchorsOf(s) + "/" + C.ANCHOR_MAX_LEVELS, "first milestone at " + E.milestoneFirst(s) + " units");
+console.log("  tethers       ", E.tetherTotal(s) + "/" + ((C.GEN_COUNT - 1) * C.TETHER_MAX_LEVELS), "levels across", E.tetherCount(s) + "/" + (C.GEN_COUNT - 1), "links");
+if (firstTetherTime !== null) console.log("  first tether  ", fmt(firstTetherTime));
 console.log("  unlock flags  ", E.UNLOCK_IDS.filter((id) => E.isUnlocked(s, id)).length, "/", E.UNLOCK_IDS.length);
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -905,6 +966,56 @@ for (const check of STAGNATION_SHOPS) {
     }
   }
   console.log("  anchor value per level falls:", anchorFalling);
+}
+
+// Tether value per level is checked in both currencies. The deepest normal
+// milestone ladder is used so the probe covers the cap-boundary case, not just
+// an easy early link. Weave depth, level, and predecessor count must all make
+// value per price fall; the last check is the asymptotic predecessor-depth
+// test that prevents a huge lower tier from buying a cheap runaway coupling.
+{
+  const valueAt = (weaves, level, count = E.MAX_GEN_COUNT) => {
+    const state = E.createState(0);
+    state.conv = C.LATTICE_UNLOCK_CONVERGENCE;
+    state.weaves = weaves;
+    state.keystones = C.CADENCE_UNLOCK_KEYSTONES;
+    state.cadences = C.CADENCE_MAX_LEVELS;
+    state.anchors = C.ANCHOR_MAX_LEVELS;
+    state.gens[0] = count;
+    state.gens[1] = 100;
+    state.tethers[1] = level;
+    const cost = E.tetherCost(state, 1);
+    const before = E.genAetherOutput(state, 1);
+    state.tethers[1] = level + 1;
+    const after = E.genAetherOutput(state, 1);
+    const gain = after.sub(before);
+    return { aether: gain.div(cost.aether), resonance: gain.div(cost.resonance) };
+  };
+  const falls = (previous, next) => previous === null ||
+    (next.aether.lt(previous.aether) && next.resonance.lt(previous.resonance));
+  let tetherFalling = true;
+  for (let level = 0; level < C.TETHER_MAX_LEVELS; level++) {
+    let previous = null;
+    for (const weaves of [25, 50, 100, 200, 400, 800]) {
+      const value = valueAt(weaves, level);
+      if (!falls(previous, value)) tetherFalling = false;
+      previous = value;
+    }
+  }
+  for (const weaves of [25, 100, 400]) {
+    let previous = null;
+    for (let level = 0; level < C.TETHER_MAX_LEVELS; level++) {
+      const value = valueAt(weaves, level);
+      if (!falls(previous, value)) tetherFalling = false;
+      previous = value;
+    }
+  }
+  for (let level = 0; level < C.TETHER_MAX_LEVELS; level++) {
+    const shallow = valueAt(100, level, 1e6);
+    const deep = valueAt(100, level, E.MAX_GEN_COUNT);
+    if (!falls(shallow, deep)) tetherFalling = false;
+  }
+  console.log("  tether value per level falls:", tetherFalling);
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;

@@ -373,7 +373,7 @@ export const RELAYS = [
   { id: "amplifier", name: "Amplifier Relay",   currency: "resonance", cost: 1.5e5, desc: "Buys amplifiers whenever both currencies allow." },
   { id: "conduit",  name: "Conduit Relay",      currency: "resonance", cost: 3e5,  desc: "Buys Conduit levels in measured batches while reserving room for generator growth." },
   { id: "condense", name: "Condense Relay",     currency: "resonance", cost: 8e5,  desc: "Condenses surplus flux into aether." },
-  { id: "lattice",  name: "Lattice Relay",      currency: "resonance", cost: 4e5,   desc: "Weaves the Aetheric Lattice automatically while both Aether and Resonance allow, two weaves per pass." },
+  { id: "lattice",  name: "Lattice Relay",      currency: "resonance", cost: 4e5,   desc: "Weaves the Aetheric Lattice and links one Tether per pass, out of reserve, while both Aether and Resonance allow." },
   { id: "ascend",   name: "Ascension Relay",    currency: "echoes",    cost: 5,     desc: "Ascends automatically when the requirement is met." },
   { id: "singularity", name: "Singularity Relay", currency: "echoes",  cost: 50,    desc: "Collapses automatically when the requirement is met." },
   { id: "transcend", name: "Transcendence Relay", currency: "echoes",  cost: 2000,  desc: "Transcends automatically when the requirement is met." },
@@ -1086,8 +1086,51 @@ export const ANCHOR_AETHER_PRICE_MULT = 1e3;
 /** Resonance price of level k is (next weave) * ANCHOR_RESONANCE_PRICE_MULT^k. */
 export const ANCHOR_RESONANCE_PRICE_MULT = 10;
 
+// ---- Aetheric Tethers (cross-tier milestone coupling) ---------------------
+// Tethers are the Lattice's first *relational* rule. Where weaves, Keystones,
+// Cadence and Anchor each rewrite one scalar rule of the count-milestone
+// ladder, a Tether links one generator tier to the tier above it: at level L,
+// n predecessor milestones give the target Aether output a multiplier of
+// (1 + TETHER_POWER x L x n). Link i connects tier i-1 to tier i, so
+// buying breadth across the generator ladder compounds across all thirty tiers
+// instead of deepening one tier in isolation. Both adjacent tiers and one
+// predecessor milestone must be reached; otherwise there is no stream to couple.
+//
+// Why this is load-bearing and still obeys the increment law:
+//  - Effect is linear in the predecessor's bounded milestone steps, which are
+//    themselves bounded by GEN_MILESTONE_MAX_STEPS (96) and a count cap of
+//    1e12. At level 3 a link is at most 1 + 0.1 * 3 * 96 = 29.8, finite at every
+//    scale and never an unbounded feedback loop (the coupling is strictly
+//    feed-forward, lower tier -> higher tier).
+//  - Aether price grows exponentially in the predecessor's count, target tier's
+//    unit price, and the `4^weaves` Lattice throttle, while the tether's
+//    benefit grows only linearly in its logarithmically many milestone steps.
+//    The live prices eventually outrun the coupling at every scale.
+//  - Each tether level costs Aether anchored to the target unit price,
+//    predecessor depth and `4^weaves`, and Resonance anchored to `2^weaves`
+//    (also scaled by predecessor and link depth), so both currencies are live
+//    inputs. Level prices grow by 100 in both currencies:
+//    each level adds the same milestone-scaled bonus for 100x the price, so
+//    every link stagnates honestly and the 29 links cannot be swept in one sitting.
+//  - Earned in sequence: setting two Lattice Anchors reveals Tethers.
+export const TETHER_UNLOCK_ANCHORS = 2;
+export const TETHER_POWER = 0.1;
+export const TETHER_MAX_LEVELS = 3;
+/** Aether cost also carries predecessor depth and the `4^weaves` throttle. */
+export const TETHER_AETHER_BASE = 1e4;
+export const TETHER_AETHER_MULT = 100;
+/** Exponential Weave-depth throttles for the two Tether price curves. */
+export const TETHER_WEAVE_AETHER_MULT = 4;
+export const TETHER_WEAVE_RESONANCE_MULT = 2;
+/** Resonance cost = `2^weaves` x predecessor depth x TIER_MULT^(i-1) x LEVEL_MULT^l. */
+export const TETHER_RESONANCE_TIER_MULT = 2;
+export const TETHER_RESONANCE_LEVEL_MULT = 100;
+/** Maximum Aether price fraction the Tether Relay may spend per pass. */
+export const TETHER_RELAY_AETHER_RESERVE = 100;
+export const TETHER_RELAY_RESONANCE_RESERVE = 20;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 24;
+export const SAVE_VERSION = 25;
 export const AUTOSAVE_SECONDS = 10;

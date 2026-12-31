@@ -25,27 +25,34 @@ const TABS = [
   { id: "records", label: "Records" },
 ];
 
+/**
+ * Progression map, shallowest to deepest. Each era is tied to the same
+ * persisted discovery flag as its mechanics, so the strip grows one chip at a
+ * time and softly teases only the very next locked milestone — it never dumps
+ * the entire late-game roadmap onto a new player.
+ */
 const EXPANSIONS = [
-  { name: "Core", tag: "Aether cycle", desc: "Generators, upgrades, flux, amplifiers and Ascension." },
-  { name: "Event Horizon", tag: "Deep production", desc: "Event Horizon and Paradox Engine extend every run." },
-  { name: "Resonance", tag: "Permanent growth", desc: "Harmony, Conduits and Attunements turn every secondary currency back into aether." },
-  { name: "Convergence", tag: "Axiom cycle", desc: "Convergence grants Axioms; Aether Laws spend Axioms and aether together." },
-  { name: "Aetheric Lattice", tag: "Milestone power", desc: "Weaves raise milestone power; Keystones, Cadence and Anchor reshape the generator curve." },
-  { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence." },
-  { name: "Equilibrium", tag: "Nova cycle", desc: "Vows spend banked Essence; Realization restarts every ladder for Novae." },
-  { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth." },
-  { name: "Apotheosis", tag: "Luminary cycle", desc: "This reset grants Luminaries; Accords spend Aether and Luminaries for permanent growth." },
-  { name: "Zenith", tag: "Zenith cycle", desc: "The reset above Apotheosis grants Zeniths; Decrees spend Aether and Zeniths." },
-  { name: "Eternity", tag: "Eternity cycle", desc: "The reset above Zenith grants Eternities; Doctrines spend them with Aether." },
-  { name: "Infinitude", tag: "Infinite cycle", desc: "The reset beyond Eternity grants Infinitudes; Tenets spend them with Aether." },
-  { name: "Paragon", tag: "Sigil cycle", desc: "The reset beyond Infinitude grants Paragons; Sigils spend Aether and Paragons." },
-  { name: "Apex", tag: "Seal cycle", desc: "The reset beyond Paragon grants Apexes; Seals spend Aether and Apexes." },
-  { name: "Ultima", tag: "Mandate cycle", desc: "The reset above Apex grants Ultimates; Mandates spend Aether and Ultimates." },
-  { name: "Pinnacle", tag: "Crest cycle", desc: "The reset above Ultima grants Pinnacles; Crests spend Aether and Pinnacles." },
-  { name: "Summit", tag: "Crown cycle", desc: "The reset above Pinnacle grants Summits; Crowns spend Aether and Summits." },
-  { name: "Horizon", tag: "Mirror cycle", desc: "The reset above Summit grants Horizons; Mirrors spend Aether and Horizons." },
-  { name: "Eschaton", tag: "Verdict cycle", desc: "The reset above Horizon grants Eschatons; Verdicts spend Aether and Eschatons." },
-  { name: "Firmament", tag: "Edict cycle", desc: "The deepest reset grants Firmaments; Edicts spend Aether and Firmaments, and Fish and Xi extend each run." },
+  { name: "Core", tag: "Aether cycle", desc: "Generators, upgrades, flux, amplifiers and Ascension.", unlock: null },
+  { name: "Event Horizon", tag: "Deep production", desc: "Event Horizon and Paradox Engine extend every run.", unlock: null },
+  { name: "Resonance", tag: "Permanent growth", desc: "Harmony, Conduits and Attunements turn every secondary currency back into aether.", unlock: "resonance" },
+  { name: "Convergence", tag: "Axiom cycle", desc: "Convergence grants Axioms; Aether Laws spend Axioms and aether together.", unlock: "axioms" },
+  { name: "Aetheric Lattice", tag: "Milestone power", desc: "Weaves, Keystones, Cadence and Anchor reshape the generator curve.", unlock: "lattice" },
+  { name: "Aetheric Tethers", tag: "Cross-tier coupling", desc: "Predecessor milestones multiply the tier above, linking the whole generator ladder.", unlock: "tethers" },
+  { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence.", unlock: "essence" },
+  { name: "Equilibrium", tag: "Nova cycle", desc: "Vows spend banked Essence; Realization restarts every ladder for Novae.", unlock: "novae" },
+  { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth.", unlock: "aeons" },
+  { name: "Apotheosis", tag: "Luminary cycle", desc: "This reset grants Luminaries; Accords spend Aether and Luminaries for permanent growth.", unlock: "luminaries" },
+  { name: "Zenith", tag: "Zenith cycle", desc: "The reset above Apotheosis grants Zeniths; Decrees spend Aether and Zeniths.", unlock: "zeniths" },
+  { name: "Eternity", tag: "Eternity cycle", desc: "The reset above Zenith grants Eternities; Doctrines spend them with Aether.", unlock: "eternities" },
+  { name: "Infinitude", tag: "Infinite cycle", desc: "The reset beyond Eternity grants Infinitudes; Tenets spend them with Aether.", unlock: "infinitudes" },
+  { name: "Paragon", tag: "Sigil cycle", desc: "The reset beyond Infinitude grants Paragons; Sigils spend Aether and Paragons.", unlock: "paragons" },
+  { name: "Apex", tag: "Seal cycle", desc: "The reset beyond Paragon grants Apexes; Seals spend Aether and Apexes.", unlock: "apexes" },
+  { name: "Ultima", tag: "Mandate cycle", desc: "The reset above Apex grants Ultimates; Mandates spend Aether and Ultimates.", unlock: "ultimates" },
+  { name: "Pinnacle", tag: "Crest cycle", desc: "The reset above Ultima grants Pinnacles; Crests spend Aether and Pinnacles.", unlock: "pinnacles" },
+  { name: "Summit", tag: "Crown cycle", desc: "The reset above Pinnacle grants Summits; Crowns spend Aether and Summits.", unlock: "summits" },
+  { name: "Horizon", tag: "Mirror cycle", desc: "The reset above Summit grants Horizons; Mirrors spend Aether and Horizons.", unlock: "horizons" },
+  { name: "Eschaton", tag: "Verdict cycle", desc: "The reset above Horizon grants Eschatons; Verdicts spend Aether and Eschatons.", unlock: "eschatons" },
+  { name: "Firmament", tag: "Edict cycle", desc: "The deepest reset grants Firmaments; Edicts spend Aether and Firmaments, and Fish and Xi extend each run.", unlock: "firmamentEdicts" },
 ];
 
 // ---- header rail -----------------------------------------------------------
@@ -102,6 +109,10 @@ const HEADER_FIELDS = [
   { key: "lattice", node: "lattice", group: "res-lattice", unlock: "lattice", value: (s) => `×${fmt(E.milestonePower(s))}` },
   { key: "latticeSub", node: "latticeSub", group: "res-lattice", unlock: "lattice", value: (s) =>
     `${fmtInt(E.weavesOf(s))} weaves${E.cadencesOf(s) > 0 ? ` · ${fmtInt(E.cadencesOf(s))} cadence` : ""}${E.anchorsOf(s) > 0 ? ` · ${fmtInt(E.anchorsOf(s))} anchor` : ""}` },
+  { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
+    `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
+  { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
+    `${fmtInt(E.tetherTotal(s))}/${fmtInt((C.GEN_COUNT - 1) * C.TETHER_MAX_LEVELS)} levels` },
 ];
 
 // ---- permanent shops -------------------------------------------------------
@@ -489,7 +500,7 @@ function readinessPct(current, required) {
   }
 }
 
-/** Gauge markup used by the reset rows and the relay panel. */
+/** Gauge markup used by the reset rows. */
 function gauge(pct) {
   const width = Math.max(0, Math.min(100, pct)).toFixed(1);
   const cls = pct >= 100 ? "gauge full" : "gauge";
@@ -531,6 +542,8 @@ export class UI {
     this._headerText = {};
     this._headerVisible = {};
     this._lastPanel = null;
+    this._chunks = null;
+    this._lastExpansions = null;
     this._bind();
   }
 
@@ -554,9 +567,6 @@ export class UI {
     }));
     this.el.tabs.innerHTML = TABS.map(
       (t) => `<button class="tab" data-tab="${t.id}">${t.label}<span class="tab-badge" hidden></span></button>`
-    ).join("");
-    this.el.expansions.innerHTML = EXPANSIONS.map(
-      (e) => `<div class="chip"><strong>${e.name}</strong><span>${e.tag}</span><em>${e.desc}</em></div>`
     ).join("");
     this.el.tabs.addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-tab]");
@@ -613,6 +623,21 @@ export class UI {
   _syncTabs() {
     for (const b of this.el.tabs.querySelectorAll(".tab")) {
       b.classList.toggle("active", b.dataset.tab === this.tab);
+    }
+  }
+
+  /** Progression strip: earned eras plus at most one teased next milestone. */
+  _syncExpansions() {
+    const earned = EXPANSIONS.filter((e) => this._unlocked(e.unlock));
+    const next = EXPANSIONS.find((e) => !this._unlocked(e.unlock));
+    const html = earned.map(
+      (e) => `<div class="chip"><strong>${e.name}</strong><span>${e.tag}</span><em>${e.desc}</em></div>`
+    ).join("") + (next
+      ? `<div class="chip locked"><strong>Next · ${next.name}</strong><span>${next.tag}</span><em>${E.unlockNeed(next.unlock)}.</em></div>`
+      : "");
+    if (html !== this._lastExpansions) {
+      this.el.expansions.innerHTML = html;
+      this._lastExpansions = html;
     }
   }
 
@@ -674,6 +699,8 @@ export class UI {
     this._lastPanel = null;
     this._headerText = {};
     this._headerVisible = {};
+    this._chunks = null;
+    this._lastExpansions = null;
   }
 
   renderView() {
@@ -696,6 +723,7 @@ export class UI {
       flux: () => this._flux(now),
       res: () => this._res(now),
       lattice: () => this._lattice(now),
+      tethers: () => this._tethers(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -718,15 +746,34 @@ export class UI {
     };
     const render = views[this.tab] || views.produce;
     const html = render();
-    // A full innerHTML assignment re-parses the panel and destroys focus.
-    // Only pay for it when something actually changed (the panel refreshes
-    // every 400 ms; the numbers usually have not moved in a visible way).
-    if (html !== this._lastPanel) {
-      this.el.view.innerHTML = html;
-      this._lastPanel = html;
-    }
+    this._patchView(html);
     this._syncTabs();
     this._syncChrome();
+    this._syncExpansions();
+  }
+
+  /**
+   * Frame-budget patching. Panels are built from stable top-level blocks
+   * (headings, section bars and `.row` cards); wrapping each block in a
+   * `.slot` lets a 400 ms refresh replace only the blocks whose HTML changed
+   * instead of re-parsing all thirty generator rows every tick. When the slot
+   * layout changes (a tab switch or unlock), the panel is rebuilt once.
+   * Test DOM stubs without `children` take the original full-assignment path.
+   */
+  _patchView(html) {
+    if (html === this._lastPanel) return;
+    const chunks = html.split(/(?=<div class="row(?:\s|>))/g).filter(Boolean);
+    const kids = this.el.view.children;
+    if (this._chunks && this._chunks.length === chunks.length &&
+        kids && kids.length === chunks.length) {
+      for (let i = 0; i < chunks.length; i++) {
+        if (chunks[i] !== this._chunks[i]) kids[i].innerHTML = chunks[i];
+      }
+    } else {
+      this.el.view.innerHTML = chunks.map((c) => `<div class="slot">${c}</div>`).join("");
+    }
+    this._chunks = chunks;
+    this._lastPanel = html;
   }
 
   /** Tab badges and the reset-readiness chip, refreshed with the panel. */
@@ -753,7 +800,6 @@ export class UI {
     if (node) {
       const label = ready ? `${this._resetLabel(ready)} ready` : "";
       if (node.textContent !== label) node.textContent = label;
-      node.hidden = !ready;
       node.classList.toggle("hidden", !ready);
     }
   }
@@ -772,7 +818,7 @@ export class UI {
 
   _shopsAffordable() {
     const s = this.state;
-    let n = 0;
+    let n = this._tethersAffordable();
     for (const def of SHOPS) {
       if (!this._unlocked(def.unlock)) continue;
       for (let i = 0; i < def.tracks.length; i++) {
@@ -786,6 +832,15 @@ export class UI {
       }
     }
     return n;
+  }
+
+  _tethersAffordable() {
+    const s = this.state;
+    if (!this._unlocked("tethers")) return 0;
+    for (let i = 1; i < C.GEN_COUNT; i++) {
+      if (E.canTether(s, i)) return 1;
+    }
+    return 0;
   }
 
   _relaysAffordable() {
@@ -808,6 +863,7 @@ export class UI {
       { id: "conduits", label: "Conduits", unlock: "conduits" },
       ...SHOPS.map((def) => ({ id: def.section, label: def.nav, unlock: def.unlock })),
       { id: "lattice", label: "Lattice", unlock: "lattice" },
+      { id: "tethers", label: "Tethers", unlock: "tethers" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -838,6 +894,7 @@ export class UI {
     const s = this.state;
     if (group !== "permanent") return "";
     if (id === "lattice") return E.canWeave(s) || E.canKeystone(s) || E.canCadence(s) || E.canAnchor(s) ? "1" : "";
+    if (id === "tethers") return this._tethersAffordable() ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -872,6 +929,7 @@ export class UI {
     this.sections.permanent = section;
     if (section === "conduits") return nav + this._conduits(now);
     if (section === "lattice") return nav + this._lattice(now);
+    if (section === "tethers") return nav + this._tethers();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -1255,6 +1313,93 @@ export class UI {
     });
   }
 
+  // ---- Aetheric Tethers ----------------------------------------------------
+
+  /**
+   * One row per reached link: predecessor milestones multiply the tier above.
+   * Unreached tiers are never dumped into the panel — at most one teased row
+   * shows where the next link will appear.
+   */
+  _tethers() {
+    const s = this.state;
+    if (!this._unlocked("tethers")) {
+      return `<h2>Aetheric Tethers</h2>${row({
+        title: "Aetheric Tethers",
+        count: "Locked",
+        desc: `Opens once ${C.TETHER_UNLOCK_ANCHORS} Lattice Anchors are set.`,
+        subs: [`Progress · ${fmtInt(Math.min(E.anchorsOf(s), C.TETHER_UNLOCK_ANCHORS))}/${C.TETHER_UNLOCK_ANCHORS} anchors`],
+        locked: true,
+        parts: { layer: "tether" },
+      })}`;
+    }
+    const step = E.milestoneStep(s);
+    const first = E.milestoneFirst(s);
+    const power = E.milestonePower(s);
+    let strongest = D(1);
+    let teased = false;
+    let rows = "";
+    for (let i = 1; i < C.GEN_COUNT; i++) {
+      const prev = C.GENERATORS[i - 1];
+      const target = C.GENERATORS[i];
+      if (!E.tetherEligible(s, i)) {
+        if (!teased) {
+          teased = true;
+          const tiers = Number(s.gens[i - 1] > 0) + Number(s.gens[i] > 0);
+          rows += row({
+            title: `Next link · ${prev.name} → ${target.name}`,
+            count: "Locked",
+            desc: tiers < 2
+              ? `Reach both ${prev.name} and ${target.name} to open this link.`
+              : `Reach a ${prev.name} count milestone to feed this link.`,
+            subs: tiers < 2
+              ? [`Progress · ${fmtInt(tiers)}/2 tiers reached`]
+              : [`Progress · ${fmtInt(Math.min(E.tetherSteps(s, i), 1))}/1 predecessor milestone`],
+            locked: true,
+            parts: { layer: "tether" },
+          });
+        }
+        // Later links are considered independently: an eligible link is
+        // reached content and remains visible, while every locked link after
+        // the first tease stays hidden.
+        continue;
+      }
+      const level = E.tetherLevel(s, i);
+      const max = level >= C.TETHER_MAX_LEVELS;
+      const steps = E.tetherSteps(s, i);
+      const mult = E.tetherMult(s, i);
+      if (mult.gt(strongest)) strongest = mult;
+      const cost = E.tetherCost(s, i);
+      const afford = E.canTether(s, i);
+      const nextMult = max
+        ? mult
+        : D(1).add(D(steps).mul(D(C.TETHER_POWER).mul(level + 1)));
+      rows += row({
+        title: `${prev.name} → ${target.name}`,
+        count: `Lv ${fmtInt(level)}/${C.TETHER_MAX_LEVELS}`,
+        desc: max
+          ? `Fully linked: ${fmtInt(steps)} predecessor milestones give ${target.name} a total ×${fmt(mult)} multiplier.`
+          : `Each level adds ${C.TETHER_POWER} × ${fmtInt(steps)} predecessor milestones to ${target.name}'s multiplier.`,
+        subs: max
+          ? [`${fmtInt(steps)} predecessor milestones · total ×${fmt(mult)}`, "This link is at its ceiling."]
+          : [
+              `Cost: ${fmt(cost.aether)} aether + ${fmt(cost.resonance)} Resonance`,
+              `${fmtInt(steps)} predecessor milestones · ×${fmt(mult)} now → ×${fmt(nextMult)} next`,
+            ],
+        afford,
+        actions: max ? "" : `<button data-action="buy-tether" data-i="${i}" ${afford ? "" : "disabled"}>Link tier</button>`,
+        parts: { layer: "tether" },
+      });
+    }
+    return `<h2>Aetheric Tethers</h2>
+      <p class="hint">Tethers link adjacent generator tiers: at level L, n milestones reached by a <strong>predecessor</strong> give the tier above a ×(1 + ${C.TETHER_POWER} × L × n) Aether multiplier, up to ${C.TETHER_MAX_LEVELS} levels per link. They inherit the Lattice's milestone power (×${fmt(power)}), spacing (×${fmt(step)}) and first threshold (${fmtInt(first)} units), so breadth across the whole ladder compounds. Aether price tracks target units, predecessor depth and 4^weaves; Resonance tracks 2^weaves, tier depth and the same predecessor depth. Both prices outrun the coupling.</p>
+      ${row({
+        title: "Installed links",
+        count: `${fmtInt(E.tetherCount(s))}/${fmtInt(C.GEN_COUNT - 1)}`,
+        subs: [`${fmtInt(E.tetherTotal(s))}/${fmtInt((C.GEN_COUNT - 1) * C.TETHER_MAX_LEVELS)} levels set · strongest link ×${fmt(strongest)}`],
+        parts: { layer: "tether" },
+      })}${rows}`;
+  }
+
   // ---- generic permanent shop ---------------------------------------------
 
   _shop(section) {
@@ -1439,8 +1584,16 @@ export class UI {
       h += row({
         title: "Aetheric Lattice",
         subs: [
-          `${fmtInt(E.weavesOf(s))} weaves · milestone power x${fmt(E.milestonePower(s))} · step x${fmt(E.milestoneStep(s))}`,
+          `${fmtInt(E.weavesOf(s))} weaves · milestone power x${fmt(E.milestonePower(s))} · step x${fmt(E.milestoneStep(s))} · first ${fmtInt(E.milestoneFirst(s))} units`,
           `${fmtInt(E.keystonesOf(s))}/${C.KEYSTONE_MAX_LEVELS} keystones · ${fmtInt(E.cadencesOf(s))}/${C.CADENCE_MAX_LEVELS} cadence · ${fmtInt(E.anchorsOf(s))}/${C.ANCHOR_MAX_LEVELS} anchor`,
+        ],
+      });
+    }
+    if (this._unlocked("tethers")) {
+      h += row({
+        title: "Aetheric Tethers",
+        subs: [
+          `${fmtInt(E.tetherCount(s))}/${fmtInt(C.GEN_COUNT - 1)} links · ${fmtInt(E.tetherTotal(s))}/${fmtInt((C.GEN_COUNT - 1) * C.TETHER_MAX_LEVELS)} levels`,
         ],
       });
     }
@@ -1470,7 +1623,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "vows", "edicts", "accords",
+  "res", "conduits", "attune", "laws", "lattice", "tethers", "vows", "edicts", "accords",
   "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests",
   "crowns", "mirrors", "verdicts", "firmamentEdicts",
 ];

@@ -198,7 +198,8 @@ export function genAetherOutput(state, i) {
     .mul(state.gens[i])
     .mul(upgradePower(state).pow(state.upg[i]))
     .mul(conduitAetherMult(state, i))
-    .mul(genMilestoneMult(state, i));
+    .mul(genMilestoneMult(state, i))
+    .mul(tetherMult(state, i));
 }
 
 /** Flux per second produced by tier `i` on its own (upgrades do not lift flux). */
@@ -210,16 +211,20 @@ export function genFluxOutput(state, i) {
 /**
  * Aether per second that one more unit of tier `i` would add right now. Uses
  * the milestone multiplier the *next* count would reach, so a purchase that
- * crosses a threshold is valued at its true marginal worth.
+ * crosses a threshold is valued at its true marginal worth. It also includes
+ * the induced next-tier Tether gain when that unit crosses a predecessor
+ * milestone; purchases within one milestone interval add no phantom coupling.
  */
 export function genMarginalAether(state, i) {
   assertGenerator(i);
-  return D(C.GENERATORS[i].aether)
+  const own = D(C.GENERATORS[i].aether)
     .mul(upgradePower(state).pow(state.upg[i]))
     .mul(conduitAetherMult(state, i))
     .mul(genMilestoneMultFor(
       state.gens[i] + 1, milestonePower(state), milestoneStep(state), milestoneFirst(state)
-    ));
+    ))
+    .mul(tetherMult(state, i));
+  return own.add(tetherCrossMarginalAether(state, i));
 }
 
 export function genBulkCost(state, i, k) {
@@ -852,6 +857,227 @@ export function buyAnchor(state) {
   return { ok: true, cost };
 }
 
+// ---- Aetheric Tethers (relational, cross-tier milestone coupling) ---------
+//
+// A Tether is the Lattice's first rule that connects *two* generator tiers:
+// link i feeds tier i-1's count milestones into tier i's Aether output. At
+// level L, a predecessor with n milestones gives the target a multiplier of
+// 1 + TETHER_POWER x L x n. Tethers therefore inherit Weave power, Cadence
+// spacing and Anchor origin while rewarding breadth across the ladder. Coupling
+// is strictly feed-forward (lower tier -> higher tier), bounded by the milestone
+// step cap, and exponential predecessor/target price curves outrun its linear
+// milestone benefit. Both adjacent tiers must be reached before a link can be bought.
+
+/** Tether level on link `i` (linking tier i-1 to tier i), tolerant of tampering. */
+export function tetherLevel(state, i) {
+  assertGenerator(i);
+  const track = state.tethers;
+  return Math.min(C.TETHER_MAX_LEVELS, safeCounter(track && track[i]));
+}
+
+/**
+ * Tethers open once two Lattice Anchors have been set. Anchor levels are
+ * permanent through every reset, so this earned prerequisite also keeps the
+ * mechanic available after a reset. The persisted unlock flag is used only for
+ * disclosure by `isUnlocked`; it must never activate output or purchases on its
+ * own in a hand-edited save.
+ */
+export function tethersUnlocked(state) {
+  return anchorsOf(state) >= C.TETHER_UNLOCK_ANCHORS;
+}
+
+/** Count milestones of the predecessor feeding link `i` (0 for the first tier). */
+export function tetherSteps(state, i) {
+  assertGenerator(i);
+  if (i === 0) return 0;
+  return genMilestoneSteps(state.gens[i - 1], milestoneStep(state), milestoneFirst(state));
+}
+
+// Memoised on `level|steps`: the bounded level/step domain gives at most
+// (MAX_LEVELS + 1) x (GEN_MILESTONE_MAX_STEPS + 1) distinct Decimal values, so
+// the 30-tier production hot path reuses immutable multipliers on steady frames.
+const TETHER_MULT = new Map();
+const TETHER_CACHE_LIMIT = 512;
+const TETHER_DEPTH = new Map();
+const TETHER_DEPTH_CACHE_LIMIT = 1024;
+const TETHER_AETHER_LEVEL_MULT = Array.from(
+  { length: C.TETHER_MAX_LEVELS + 1 },
+  (_, level) => D(C.TETHER_AETHER_MULT).pow(level)
+);
+const TETHER_RESONANCE_LEVEL_MULT = Array.from(
+  { length: C.TETHER_MAX_LEVELS + 1 },
+  (_, level) => D(C.TETHER_RESONANCE_LEVEL_MULT).pow(level)
+);
+const TETHER_TIER_MULT = Array.from(
+  { length: C.GEN_COUNT },
+  (_, i) => D(C.TETHER_RESONANCE_TIER_MULT).pow(Math.max(0, i - 1))
+);
+
+/** Memoise the shared predecessor price depth used by both currency prices. */
+function tetherPredecessorDepth(count) {
+  const key = String(count);
+  let depth = TETHER_DEPTH.get(key);
+  if (!depth) {
+    if (TETHER_DEPTH.size >= TETHER_DEPTH_CACHE_LIMIT) TETHER_DEPTH.clear();
+    depth = D(C.GEN_COST_MULT).pow(count);
+    TETHER_DEPTH.set(key, depth);
+  }
+  return depth;
+}
+
+/** Output multiplier link `i` contributes to tier `i` right now. */
+export function tetherMult(state, i) {
+  assertGenerator(i);
+  // A hand-edited state must not be able to activate a link before its Anchor
+  // prerequisite is earned. Normal saves are sanitized on load as well.
+  if (!tethersUnlocked(state)) return Decimal.ONE;
+  const level = tetherLevel(state, i);
+  const steps = tetherSteps(state, i);
+  if (level === 0 || steps === 0) return Decimal.ONE;
+  const key = `${level}|${steps}`;
+  let mult = TETHER_MULT.get(key);
+  if (!mult) {
+    if (TETHER_MULT.size >= TETHER_CACHE_LIMIT) TETHER_MULT.clear();
+    mult = D(1).add(D(steps).mul(D(C.TETHER_POWER).mul(level)));
+    TETHER_MULT.set(key, mult);
+  }
+  return mult;
+}
+
+/**
+ * Aether and Resonance price of the next level of link `i`.
+ *
+ * Aether has three independent throttles: the target tier's unit price, the
+ * predecessor's exponential unit-price depth, and the exponential Lattice price
+ * depth. The predecessor term matters because a link's benefit grows only with
+ * the predecessor's logarithmically many milestones; without it, a huge
+ * predecessor could buy a cheap link and make the coupling grow faster than its
+ * price. Lattice depth uses exponential Weave throttles (`4^weaves` for
+ * Aether and `2^weaves` for Resonance), preventing milestone output from
+ * outrunning the price.
+ * Both are Decimal values, so even the count cap and deepest weave curve stay
+ * outside Number.MAX_VALUE.
+ *
+ * Resonance tracks the next weave, predecessor depth, link depth, and level.
+ * The level multiplier is 100 on both currencies: each level adds the same
+ * milestone-scaled bonus for 100x the price, so value per price falls at every
+ * step count, including the defensive 96-milestone cap.
+ */
+export function tetherCost(state, i) {
+  assertGenerator(i);
+  const level = tetherLevel(state, i);
+  const predecessorCount = i > 0
+    ? Math.min(MAX_GEN_COUNT, safeCounter(state.gens[i - 1]))
+    : 0;
+  const predecessorDepth = i > 0
+    ? tetherPredecessorDepth(predecessorCount)
+    : D(1); // link zero is inert; purchases reject it through tetherEligible
+  return {
+    aether: genUnitCost(state, i)
+      .mul(predecessorDepth)
+      .mul(D(C.TETHER_WEAVE_AETHER_MULT).pow(weavesOf(state)))
+      .mul(D(C.TETHER_AETHER_BASE))
+      .mul(TETHER_AETHER_LEVEL_MULT[level]),
+    resonance: D(C.TETHER_WEAVE_RESONANCE_MULT).pow(weavesOf(state))
+      .mul(predecessorDepth)
+      .mul(TETHER_TIER_MULT[i])
+      .mul(TETHER_RESONANCE_LEVEL_MULT[level]),
+  };
+}
+
+/**
+ * A link needs both adjacent tiers and at least one predecessor milestone.
+ * Otherwise a purchase would spend both currencies for a permanent ×1 link.
+ */
+export function tetherEligible(state, i) {
+  assertGenerator(i);
+  return i >= 1 && safeCounter(state.gens[i - 1]) > 0 &&
+    safeCounter(state.gens[i]) > 0 && tetherSteps(state, i) > 0;
+}
+
+export function canTether(state, i) {
+  if (!tethersUnlocked(state) || !tetherEligible(state, i)) return false;
+  if (tetherLevel(state, i) >= C.TETHER_MAX_LEVELS) return false;
+  const cost = tetherCost(state, i);
+  return state.aether.gte(cost.aether) && state.resonance.gte(cost.resonance);
+}
+
+/**
+ * Return the price only when an automation purchase would leave the same
+ * reserve as the Lattice Relay. Keeping this beside the purchase rules gives
+ * the simulator and the relay one shared definition of a safe surplus buy.
+ */
+function tetherReserveCost(state, i) {
+  if (!tethersUnlocked(state) || !tetherEligible(state, i)) return null;
+  if (tetherLevel(state, i) >= C.TETHER_MAX_LEVELS) return null;
+  const cost = tetherCost(state, i);
+  if (!state.aether.gte(cost.aether) || !state.resonance.gte(cost.resonance)) return null;
+  if (cost.aether.mul(C.TETHER_RELAY_AETHER_RESERVE).gt(state.aether)) return null;
+  if (cost.resonance.mul(C.TETHER_RELAY_RESONANCE_RESERVE).gt(state.resonance)) return null;
+  return cost;
+}
+
+/** Buy one level of link `i`. Atomic: both balances are checked first. */
+export function buyTether(state, i) {
+  if (!tethersUnlocked(state)) return { ok: false, reason: "locked" };
+  if (!tetherEligible(state, i)) return { ok: false, reason: "eligible" };
+  if (tetherLevel(state, i) >= C.TETHER_MAX_LEVELS) return { ok: false, reason: "cap" };
+  const cost = tetherCost(state, i);
+  if (state.aether.lt(cost.aether) || state.resonance.lt(cost.resonance)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "resonance", cost.resonance);
+  if (!Array.isArray(state.tethers)) state.tethers = new Array(C.GEN_COUNT).fill(0);
+  state.tethers[i] = tetherLevel(state, i) + 1;
+  // Persist discovery with the purchase itself, not only on the next frame;
+  // an immediate save must not lose the earned mechanic.
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.tethers = 1;
+  return { ok: true, cost };
+}
+
+/** Active links and total levels, for the header, Records and the relay panel. */
+export function tetherCount(state) {
+  const track = state.tethers;
+  if (!Array.isArray(track)) return 0;
+  let n = 0;
+  for (let i = 1; i < C.GEN_COUNT; i++) if (safeCounter(track[i]) > 0) n++;
+  return n;
+}
+
+export function tetherTotal(state) {
+  const track = state.tethers;
+  if (!Array.isArray(track)) return 0;
+  let n = 0;
+  for (let i = 1; i < C.GEN_COUNT; i++) n += tetherLevel(state, i);
+  return n;
+}
+
+/**
+ * The induced output of link `i+1` when tier `i` gains one unit. This is kept
+ * separate from the tier's own marginal output: a predecessor purchase can
+ * cross a milestone and strengthen the next tier even when that next tier's
+ * own count did not change. No cache is needed because most purchases do not
+ * cross a milestone and return before constructing any Decimal products.
+ */
+function tetherCrossMarginalAether(state, i) {
+  const link = i + 1;
+  if (link >= C.GEN_COUNT || !tethersUnlocked(state)) return D(0);
+  const level = tetherLevel(state, link);
+  if (level === 0) return D(0);
+  const steps = tetherSteps(state, link);
+  const nextSteps = genMilestoneSteps(
+    Math.min(MAX_GEN_COUNT, safeCounter(state.gens[i]) + 1),
+    milestoneStep(state),
+    milestoneFirst(state)
+  );
+  if (nextSteps === steps) return D(0);
+  const current = D(1).add(D(steps).mul(D(C.TETHER_POWER).mul(level)));
+  const next = D(1).add(D(nextSteps).mul(D(C.TETHER_POWER).mul(level)));
+  return genAetherOutput(state, link).mul(next.div(current).sub(1));
+}
+
 // ---- progressive disclosure ----------------------------------------------
 //
 // Advanced mechanics are hidden until they are earned, so a new player is not
@@ -885,6 +1111,8 @@ const UNLOCK_RULES = [
     when: (s) => cadencesUnlocked(s) || safeCounter(s.cadences) > 0 },
   { id: "anchor", label: "Lattice Anchor", need: `set ${C.ANCHOR_UNLOCK_CADENCES} Lattice Cadence`,
     when: (s) => anchorsUnlocked(s) || safeCounter(s.anchors) > 0 },
+  { id: "tethers", label: "Aetheric Tethers", need: `set ${C.TETHER_UNLOCK_ANCHORS} Lattice Anchors`,
+    when: (s) => tethersUnlocked(s) },
   { id: "essence", label: "Essence", need: "Unbind once",
     when: (s) => s.unbind > 0 || s.essenceTotal.gt(0) || s.essence.gt(0) },
   { id: "vows", label: "Vows", need: "earn Essence", sameAs: "essence" },
@@ -1794,6 +2022,7 @@ export function createState(now = Date.now()) {
     cadenceCycle: 0,
     anchors: 0,
     anchorCycle: 0,
+    tethers: new Array(C.GEN_COUNT).fill(0),
     unlocks: {},
     condenses: 0,
     surgeEnd: 0,
@@ -3060,11 +3289,17 @@ export function deepestReadyReset(state) {
  * can never wipe progress a deeper one is waiting on. Purchases are capped per
  * call because `runAutomation` is invoked from the frame loop, not from a user
  * gesture: without the caps a single catch-up tick could buy thousands of
- * levels and stall the frame.
+ * levels and stall the frame. The optional `{ tethers: false }` control is used
+ * only by the balance simulator; it disables Tether purchases without changing
+ * Anchor, milestone production, or any other relay. The optional
+ * `generatorValue(state, i)` hook lets that simulator rank generator purchases
+ * without changing their prices or atomic charging.
  */
-export function runAutomation(state, now = Date.now()) {
+export function runAutomation(state, now = Date.now(), options = {}) {
   const relays = state.relays;
   if (!relays || relays.length === 0) return 0;
+  const tethersEnabled = !options || options.tethers !== false;
+  const generatorValue = options && options.generatorValue;
   let actions = 0;
   const owned = (id) => relays[relayIndex(id)] > 0;
 
@@ -3149,6 +3384,24 @@ export function runAutomation(state, now = Date.now()) {
     }
   }
 
+  // The same Lattice Relay also links one eligible Tether per pass, out of the
+  // same reserve, so linking cannot drain the Aether bank or Resonance reserve
+  // that weaves and generators need. Cheapest eligible link first keeps the
+  // ladder shallow-to-deep instead of jumping to an unaffordable high tier.
+  if (owned("lattice") && tethersEnabled && tethersUnlocked(state)) {
+    let best = -1;
+    let bestCost = null;
+    for (let i = 1; i < C.GEN_COUNT; i++) {
+      const cost = tetherReserveCost(state, i);
+      if (!cost) continue;
+      if (bestCost === null || cost.aether.lt(bestCost)) {
+        bestCost = cost.aether;
+        best = i;
+      }
+    }
+    if (best >= 0 && buyTether(state, best).ok) actions++;
+  }
+
   if (owned("amplifier")) {
     let guard = 0;
     while (guard++ < 10 && buyAmp(state).ok) actions++;
@@ -3180,7 +3433,9 @@ export function runAutomation(state, now = Date.now()) {
       if (state.aether.lt(cost)) continue;
       // Marginal value, so a purchase that crosses a count milestone is
       // ranked at what it is actually worth.
-      const ratio = genMarginalAether(state, i).div(cost);
+      const ratio = generatorValue
+        ? generatorValue(state, i)
+        : genMarginalAether(state, i).div(cost);
       if (ratio.gt(bestRatio)) {
         bestRatio = ratio;
         best = i;
