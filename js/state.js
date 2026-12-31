@@ -67,6 +67,9 @@
  *    generator tiers and two new Resonator tiers need no explicit padding:
  *    `safeArr` pads `gens`/`upg`/`conduits`/`resGens` to the configured
  *    lengths.
+ *  - v20 adds Firmaments (the nineteenth reset layer), permanent Firmament
+ *    Edicts, two generator/resonator tiers and a Firmament Relay. The new relay
+ *    precedes Eschaton and is inserted before the last thirteen legacy flags.
  *  - v19 adds Eschatons (the eighteenth reset layer) and the permanent
  *    Eschaton Verdict shop. The Eschaton Relay is inserted immediately before
  *    Horizon, using the historical twenty-four-entry layout. The two new
@@ -453,6 +456,22 @@ function migrateV2(o) {
   };
 }
 
+/** v19 -> v20: insert Firmament before the deep Eschaton Relay, not by current length. */
+const V19_RELAY_COUNT = 25;
+function migrateV19(o) {
+  const relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  if (relays.length === V19_RELAY_COUNT) relays.splice(relays.length - 13, 0, 0);
+  return {
+    ...o,
+    v: 20,
+    firmaments: "0",
+    firmamentTotal: "0",
+    firmament: 0,
+    firmamentEdicts: [],
+    relays,
+  };
+}
+
 export function serialize(state) {
   return JSON.stringify({
     v: C.SAVE_VERSION,
@@ -498,6 +517,9 @@ export function serialize(state) {
     horizonTotal: state.horizonTotal.toJSON(),
     eschatons: state.eschatons.toJSON(),
     eschatonTotal: state.eschatonTotal.toJSON(),
+    firmaments: state.firmaments.toJSON(),
+    firmamentTotal: state.firmamentTotal.toJSON(),
+    firmament: state.firmament,
     paragon: state.paragon,
     apex: state.apex,
     ultima: state.ultima,
@@ -534,6 +556,7 @@ export function serialize(state) {
     crowns: state.crowns.slice(),
     mirrors: state.mirrors.slice(),
     verdicts: state.verdicts.slice(),
+    firmamentEdicts: state.firmamentEdicts.slice(),
     relays: state.relays.slice(),
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -544,6 +567,31 @@ export function serialize(state) {
     clicks: state.clicks,
     playSeconds: state.playSeconds,
   });
+}
+
+/** Migrate a payload without validation, for focused save-format tests. */
+export function migrateForTest(o) {
+  const next = { ...o };
+  if (next.v === 1) return migrateV1(next);
+  if (next.v === 2) return migrateV2(next);
+  if (next.v === 3) return migrateV3(next);
+  if (next.v === 4) return migrateV4(next);
+  if (next.v === 5) return migrateV5(next);
+  if (next.v === 6) return migrateV6(next);
+  if (next.v === 7) return migrateV7(next);
+  if (next.v === 8) return migrateV8(next);
+  if (next.v === 9) return migrateV9(next);
+  if (next.v === 10) return migrateV10(next);
+  if (next.v === 11) return migrateV11(next);
+  if (next.v === 12) return migrateV12(next);
+  if (next.v === 13) return migrateV13(next);
+  if (next.v === 14) return migrateV14(next);
+  if (next.v === 15) return migrateV15(next);
+  if (next.v === 16) return migrateV16(next);
+  if (next.v === 17) return migrateV17(next);
+  if (next.v === 18) return migrateV18(next);
+  if (next.v === 19) return migrateV19(next);
+  return null;
 }
 
 /** Returns a validated state, or null when the payload is unusable. */
@@ -575,6 +623,7 @@ export function deserialize(raw) {
   if (o.v === 16) o = migrateV16(o);
   if (o.v === 17) o = migrateV17(o);
   if (o.v === 18) o = migrateV18(o);
+  if (o.v === 19) o = migrateV19(o);
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());
@@ -660,6 +709,10 @@ export function deserialize(raw) {
   s.summit = safeInt(o.summit);
   s.horizon = safeInt(o.horizon);
   s.eschaton = safeInt(o.eschaton);
+  s.firmaments = safeDec(o.firmaments);
+  s.firmamentTotal = Decimal.max(s.firmaments, safeDec(o.firmamentTotal));
+  s.firmament = safeInt(o.firmament);
+  s.firmamentEdicts = safeArr(o.firmamentEdicts, C.FIRMAMENT_EDICTS.length);
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);

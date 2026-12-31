@@ -3,8 +3,9 @@
  * manual purchases and manual resets until Relays take over, then the real
  * `runAutomation` at the real 10 Hz tick rate — and reports pacing.
  *
- * Run: npm run simulate              (one simulated day, ~5 minutes)
- *      SIM_SECONDS=259200 npm run simulate   (a simulated week, ~15 minutes)
+ * Run: npm run simulate              (one simulated day)
+ *      SIM_SECONDS=259200 npm run simulate   (a simulated week; runtime grows
+ *        roughly with the number of automation steps and thirty generator tiers)
  *      TRACE=1 npm run simulate              (per-Convergence trace)
  */
 
@@ -12,9 +13,12 @@ import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
 
-const STEP = 10; // simulated seconds per decision
+// Ten-second decision batches retain the established pacing methodology.
+// The ten sub-ticks still use one-second production and automation intervals,
+// matching the live game loop rather than applying a whole batch at once.
+const STEP = Number(process.env.SIM_STEP || 10);
 const MAX_SECONDS = Number(process.env.SIM_SECONDS || 60 * 60 * 24);
-const TICKS_PER_STEP = 10; // sub-ticks per step (1 s each)
+const TICKS_PER_STEP = 10; // preserve the ten-Hz automation cadence of live play
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -29,7 +33,9 @@ const pinnacleTimes = [];
 const summitTimes = [];
 const horizonTimes = [];
 const eschatonTimes = [];
+const firmamentTimes = [];
 let lastEschaton = 0;
+let lastFirmament = 0;
 let lastSummit = 0;
 let lastHorizon = 0;
 let lastApex = 0;
@@ -48,7 +54,7 @@ const maxGens = new Array(C.GEN_COUNT).fill(0);
 function note(label, t, s) {
   if (seen.has(label)) return;
   seen.add(label);
-    milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence, apotheosis: s.apotheosis, zenith: s.zenith, eternity: s.eternity, infinitude: s.infinitude, paragon: s.paragon, apex: s.apex, ultima: s.ultima, pinnacle: s.pinnacle, summit: s.summit, horizon: s.horizon, eschaton: s.eschaton });
+    milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence, apotheosis: s.apotheosis, zenith: s.zenith, eternity: s.eternity, infinitude: s.infinitude, paragon: s.paragon, apex: s.apex, ultima: s.ultima, pinnacle: s.pinnacle, summit: s.summit, horizon: s.horizon, eschaton: s.eschaton, firmament: s.firmament });
 }
 
 function trackGenerators(s, t) {
@@ -72,6 +78,9 @@ function trackGenerators(s, t) {
   if (s.gens[24] > 0) note("first TREE function engine", t, s);
   if (s.gens[25] > 0) note("first rayo generator", t, s);
   if (s.gens[26] > 0) note("first strong critical graph", t, s);
+  if (s.gens[27] > 0) note("first loader number engine", t, s);
+  if (s.gens[28] > 0) note("first fish number engine", t, s);
+  if (s.gens[29] > 0) note("first xi function reactor", t, s);
   if (s.gens[27] > 0) note("first loader number engine", t, s);
 }
 
@@ -424,6 +433,20 @@ function cheapestMirror(s) {
   return best;
 }
 
+function cheapestFirmamentEdict(s) {
+  let best = -1;
+  let bestCost = null;
+  for (let i = 0; i < C.FIRMAMENT_EDICTS.length; i++) {
+    const cost = E.firmamentEdictCost(s, i);
+    if (s.aether.lt(cost.aether) || s.firmaments.lt(cost.firmaments)) continue;
+    if (bestCost === null || cost.firmaments.lt(bestCost)) {
+      bestCost = cost.firmaments;
+      best = i;
+    }
+  }
+  return best;
+}
+
 function cheapestVerdict(s) {
   let best = -1;
   let bestEschatons = null;
@@ -467,6 +490,10 @@ function cheapestTenet(s) {
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    if (E.canFirmament(s)) {
+      firmamentTimes.push(t);
+      E.firmament(s);
+    }
     if (E.canEschaton(s)) {
       const n = s.eschaton + 1;
       const result = E.eschaton(s);
@@ -692,6 +719,11 @@ while (t < MAX_SECONDS) {
     E.buyMirror(s, mirror);
   }
   for (let guard = 0; guard < 50; guard++) {
+    const edict = cheapestFirmamentEdict(s);
+    if (edict < 0) break;
+    E.buyFirmamentEdict(s, edict);
+  }
+  for (let guard = 0; guard < 50; guard++) {
     const verdict = cheapestVerdict(s);
     if (verdict < 0) break;
     E.buyVerdict(s, verdict);
@@ -762,6 +794,11 @@ while (t < MAX_SECONDS) {
     eschatonTimes.push(t);
   }
   lastEschaton = s.eschaton;
+  if (s.firmament > lastFirmament) {
+    note(`firmament #${s.firmament}`, t, s);
+    firmamentTimes.push(t);
+  }
+  lastFirmament = s.firmament;
   if (s.conv > lastConv) {
     convTimes.push(t);
     if (process.env.TRACE && (s.conv <= 8 || s.conv % 10 === 0)) {
@@ -935,6 +972,11 @@ if (summitTimes.length) {
 if (horizonTimes.length) {
   const shown = horizonTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   console.log(`  horizons (${horizonTimes.length}): ${shown}`);
+}
+
+if (firmamentTimes.length) {
+  const shown = firmamentTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log(`  firmaments (${firmamentTimes.length}): ${shown}`);
 }
 
 if (eschatonTimes.length) {
@@ -1150,6 +1192,19 @@ for (let pass = 0; pass < 10000; pass++) {
   verdictLevels++;
 }
 console.log("  Eschaton Verdict levels from 1e1200 budgets:", verdictLevels, "(finite => Verdicts stagnate)");
+
+const fc = E.createState(0);
+fc.aether = D("1e1400");
+fc.firmaments = D("1e1400");
+fc.firmamentTotal = fc.firmaments;
+let firmamentLevels = 0;
+for (let pass = 0; pass < 10000; pass++) {
+  const edict = cheapestFirmamentEdict(fc);
+  if (edict < 0) break;
+  E.buyFirmamentEdict(fc, edict);
+  firmamentLevels++;
+}
+console.log("  Firmament Edict levels from 1e1400 budgets:", firmamentLevels, "(finite => Edicts stagnate)");
 
 // Milestone curve: a power law that the exponential unit price outruns, so the
 // marginal value of a unit must still fall as the count grows.
