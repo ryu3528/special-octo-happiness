@@ -30,7 +30,7 @@ const EXPANSIONS = [
   { name: "Event Horizon", tag: "Deep production", desc: "Event Horizon and Paradox Engine extend every run." },
   { name: "Resonance", tag: "Permanent growth", desc: "Harmony, Conduits and Attunements turn every secondary currency back into aether." },
   { name: "Convergence", tag: "Axiom cycle", desc: "Convergence grants Axioms; Aether Laws spend Axioms and aether together." },
-  { name: "Aetheric Lattice", tag: "Milestone power", desc: "Weaves raise milestone power; Keystones and Cadence reshape the generator curve." },
+  { name: "Aetheric Lattice", tag: "Milestone power", desc: "Weaves raise milestone power; Keystones, Cadence and Anchor reshape the generator curve." },
   { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence." },
   { name: "Equilibrium", tag: "Nova cycle", desc: "Vows spend banked Essence; Realization restarts every ladder for Novae." },
   { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth." },
@@ -101,7 +101,7 @@ const HEADER_FIELDS = [
   { key: "firmamentSub", node: "firmamentSub", group: "res-firmaments", unlock: "firmaments", value: (s) => `lifetime ${fmt(s.firmamentTotal)}` },
   { key: "lattice", node: "lattice", group: "res-lattice", unlock: "lattice", value: (s) => `×${fmt(E.milestonePower(s))}` },
   { key: "latticeSub", node: "latticeSub", group: "res-lattice", unlock: "lattice", value: (s) =>
-    `${fmtInt(E.weavesOf(s))} weaves${E.cadencesOf(s) > 0 ? ` · ${fmtInt(E.cadencesOf(s))} cadence` : ""}` },
+    `${fmtInt(E.weavesOf(s))} weaves${E.cadencesOf(s) > 0 ? ` · ${fmtInt(E.cadencesOf(s))} cadence` : ""}${E.anchorsOf(s) > 0 ? ` · ${fmtInt(E.anchorsOf(s))} anchor` : ""}` },
 ];
 
 // ---- permanent shops -------------------------------------------------------
@@ -837,7 +837,7 @@ export class UI {
   _sectionBadge(group, id) {
     const s = this.state;
     if (group !== "permanent") return "";
-    if (id === "lattice") return E.canWeave(s) || E.canKeystone(s) || E.canCadence(s) ? "1" : "";
+    if (id === "lattice") return E.canWeave(s) || E.canKeystone(s) || E.canCadence(s) || E.canAnchor(s) ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -884,9 +884,11 @@ export class UI {
     const step = E.milestoneStep(s);
     const weaves = E.weavesOf(s);
     const cadences = E.cadencesOf(s);
-    let h = `<h2>Generators</h2><p class="hint">Buy generators with aether. They produce aether and a little flux every second. Milestones begin at ${C.GEN_MILESTONE_FIRST} units and then every ×${fmt(step)} units: each milestone reached multiplies that tier's output x${fmt(power)}, and the price of the next unit still grows ${C.GEN_COST_MULT}x.${
+    const first = E.milestoneFirst(s);
+    const anchors = E.anchorsOf(s);
+    let h = `<h2>Generators</h2><p class="hint">Buy generators with aether. They produce aether and a little flux every second. Milestones begin at ${fmtInt(first)} units and then every ×${fmt(step)} units: each milestone reached multiplies that tier's output x${fmt(power)}, and the price of the next unit still grows ${C.GEN_COST_MULT}x.${
       weaves > 0 ? ` Your Aetheric Lattice has raised that milestone from x${C.GEN_MILESTONE_POWER} across ${fmtInt(weaves)} weaves.` : ""
-    }${cadences > 0 ? ` ${fmtInt(cadences)} cadence level${cadences === 1 ? "" : "s"} tighten the spacing from ×${C.GEN_MILESTONE_STEP}.` : ""}</p>`;
+    }${cadences > 0 ? ` ${fmtInt(cadences)} cadence level${cadences === 1 ? "" : "s"} tighten the spacing from ×${C.GEN_MILESTONE_STEP}.` : ""}${anchors > 0 ? ` ${fmtInt(anchors)} anchor level${anchors === 1 ? "" : "s"} lower the first milestone from ${C.GEN_MILESTONE_FIRST} units.` : ""}</p>`;
     h += this._deeperTierNote();
     for (let i = 0; i < C.GEN_COUNT; i++) {
       const g = C.GENERATORS[i];
@@ -894,7 +896,7 @@ export class UI {
       const afford = s.aether.gte(cost);
       const out = E.genAetherOutput(s, i);
       const fluxOut = E.genFluxOutput(s, i);
-      const steps = E.genMilestoneSteps(s.gens[i], step);
+      const steps = E.genMilestoneSteps(s.gens[i], step, first);
       const next = E.genNextMilestone(s, i);
       const milestone = steps > 0
         ? ` · ${steps} milestone${steps === 1 ? "" : "s"} x${fmt(E.genMilestoneMult(s, i))}`
@@ -1078,16 +1080,17 @@ export class UI {
     }
     const count = bestIndex >= 0 ? s.gens[bestIndex] : 0;
     const step = E.milestoneStep(s);
-    const steps = E.genMilestoneSteps(count, step);
-    const nowMult = E.genMilestoneMultFor(count, power, step);
-    const nextMult = E.genMilestoneMultFor(count, nextPower, step);
+    const first = E.milestoneFirst(s);
+    const steps = E.genMilestoneSteps(count, step, first);
+    const nowMult = E.genMilestoneMultFor(count, power, step, first);
+    const nextMult = E.genMilestoneMultFor(count, nextPower, step, first);
     const tier = bestIndex >= 0 ? C.GENERATORS[bestIndex].name : "your first tier";
     const preview = count > 0
       ? `At <strong>${tier}</strong> (${fmtInt(count)} units, ${steps} milestone${steps === 1 ? "" : "s"}) this pays x${fmt(nowMult)}; one more weave pays x${fmt(nextMult)} at the same count.`
       : `Buy generators to see what the current power is worth.`;
 
     return `<h2>Aetheric Lattice</h2>
-      <p class="hint">The Lattice changes rules instead of stacking another multiplier: weaves raise the <strong>base</strong> every generator count milestone pays, Keystones relax the unit-price surcharge, and Cadence tightens the spacing between milestones. A tier with <em>n</em> units crosses ${C.GEN_MILESTONE_FIRST}, ${C.GEN_MILESTONE_FIRST * C.GEN_MILESTONE_STEP}, ${C.GEN_MILESTONE_FIRST * C.GEN_MILESTONE_STEP ** 2}… at first, and is multiplied once per milestone, so a deeper lattice makes every unit you already own worth more.</p>
+      <p class="hint">The Lattice changes rules instead of stacking another multiplier: weaves raise the <strong>base</strong> every generator count milestone pays, Keystones relax the unit-price surcharge, Cadence tightens the spacing between milestones, and Anchor lowers the first threshold itself. A tier with <em>n</em> units crosses ${C.GEN_MILESTONE_FIRST}, ${C.GEN_MILESTONE_FIRST * C.GEN_MILESTONE_STEP}, ${C.GEN_MILESTONE_FIRST * C.GEN_MILESTONE_STEP ** 2}… at first, and is multiplied once per milestone, so a deeper lattice makes every unit you already own worth more.</p>
       ${row({
         title: "Milestone power",
         count: `x${fmt(power)}`,
@@ -1107,7 +1110,8 @@ export class UI {
         actions: `<button data-action="buy-weave" ${afford ? "" : "disabled"}>Weave</button>`,
       })}
       ${this._keystoneRow(weaves)}
-      ${this._cadenceRow()}`;
+      ${this._cadenceRow()}
+      ${this._anchorRow()}`;
   }
 
   /**
@@ -1198,6 +1202,56 @@ export class UI {
       afford,
       actions: max ? "" : `<button data-action="buy-cadence" ${afford ? "" : "disabled"}>Tighten cadence</button>`,
       parts: { layer: "cadence" },
+    });
+  }
+
+  /**
+   * The fourth Lattice rule. Locked, it shows only progress toward the first
+   * Cadence level; unlocked, it shows the first milestone threshold it lowers
+   * and the price of the next level.
+   */
+  _anchorRow() {
+    const s = this.state;
+    // Cadence is the preceding locked milestone. Do not stack a second
+    // locked teaser in front of it; Anchor is disclosed once Cadence opens.
+    if (!this._unlocked("cadence")) return "";
+    if (!this._unlocked("anchor")) {
+      return row({
+        title: "Lattice Anchor",
+        count: "Locked",
+        desc: `Opens once ${C.ANCHOR_UNLOCK_CADENCES} Lattice Cadence level is set.`,
+        subs: [`Progress · ${fmtInt(Math.min(E.cadencesOf(s), C.ANCHOR_UNLOCK_CADENCES))}/${C.ANCHOR_UNLOCK_CADENCES} cadence`],
+        locked: true,
+        parts: { layer: "anchor" },
+      });
+    }
+    const level = E.anchorsOf(s);
+    const max = level >= C.ANCHOR_MAX_LEVELS;
+    const first = E.milestoneFirst(s);
+    const nextFirst = max ? first : C.ANCHOR_FIRSTS[level + 1];
+    const cost = E.anchorCost(s);
+    const afford = E.canAnchor(s);
+    const cycleReady = E.anchorCycleReady(s);
+    const cycleReq = E.anchorCycleReq(s);
+    const cycleProgress = E.anchorCycleProgress(s);
+    return row({
+      title: "Lattice Anchor",
+      count: `Lv ${fmtInt(level)}/${C.ANCHOR_MAX_LEVELS}`,
+      desc: max
+        ? `The first milestone lands at its earliest of ${fmtInt(first)} units.`
+        : `Lowers the first count milestone from ${fmtInt(first)} to ${fmtInt(nextFirst)} units, so the whole milestone ladder starts earlier at every tier.`,
+      subs: max
+        ? ["Every anchor is set."]
+        : [
+            `Cost: ${fmt(cost.aether)} aether + ${fmt(cost.resonance)} Resonance`,
+            cycleReady
+              ? "Convergence cycle ready."
+              : `Next lowering requires Convergence ${fmtInt(cycleReq)} · current ${fmtInt(cycleProgress)}/${fmtInt(cycleReq)}`,
+            "Milestone power, spacing and unit prices are unchanged; only the ladder's origin moves.",
+          ],
+      afford,
+      actions: max ? "" : `<button data-action="buy-anchor" ${afford ? "" : "disabled"}>Lower anchor</button>`,
+      parts: { layer: "anchor" },
     });
   }
 
@@ -1386,7 +1440,7 @@ export class UI {
         title: "Aetheric Lattice",
         subs: [
           `${fmtInt(E.weavesOf(s))} weaves · milestone power x${fmt(E.milestonePower(s))} · step x${fmt(E.milestoneStep(s))}`,
-          `${fmtInt(E.keystonesOf(s))}/${C.KEYSTONE_MAX_LEVELS} keystones · ${fmtInt(E.cadencesOf(s))}/${C.CADENCE_MAX_LEVELS} cadence`,
+          `${fmtInt(E.keystonesOf(s))}/${C.KEYSTONE_MAX_LEVELS} keystones · ${fmtInt(E.cadencesOf(s))}/${C.CADENCE_MAX_LEVELS} cadence · ${fmtInt(E.anchorsOf(s))}/${C.ANCHOR_MAX_LEVELS} anchor`,
         ],
       });
     }
@@ -1403,7 +1457,7 @@ export class UI {
     }
     h += row({
       title: "Generator milestones",
-      subs: [`${fmtInt(s.gens.reduce((a, b) => a + E.genMilestoneSteps(b, E.milestoneStep(s)), 0))} reached`],
+      subs: [`${fmtInt(s.gens.reduce((a, b) => a + E.genMilestoneSteps(b, E.milestoneStep(s), E.milestoneFirst(s)), 0))} reached`],
     });
     h += `<div class="row"><div class="row-actions">
         <button data-action="hard-reset">Hard reset</button>

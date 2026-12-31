@@ -46,6 +46,11 @@
  *    often, but the unit price still grows exponentially while milestone output
  *    is only a power law, and the price rises geometrically per level, so the
  *    layer stagnates honestly.
+ *  - Lattice Anchor lowers the first count-milestone threshold (25 -> 18 ->
+ *    12 -> 8 units) for three levels. The whole milestone ladder shifts down
+ *    by a bounded factor, so at any count the tier gains at most a few extra
+ *    milestones; the power-law exponent and the exponential unit price are
+ *    unchanged, and the price rises geometrically per level.
  *  - Generator count milestones give x1.25 per doubling from 25 units, a power
  *    law that the x1.15 exponential unit price still outruns at every scale.
  *  - Relays are one-off purchases: they change *when* automation acts, never
@@ -1049,8 +1054,40 @@ export const CADENCE_AETHER_PRICE_MULT = 1e2;
 /** Resonance price of level k is (next weave) * CADENCE_RESONANCE_PRICE_MULT^(k+1). */
 export const CADENCE_RESONANCE_PRICE_MULT = 4;
 
+// ---- Lattice Anchor (fourth rule-rewriting Lattice tier) ------------------
+// Where weaves raise the *power* each milestone pays, Keystones move the
+// unit-price surcharge threshold, and Cadence compresses the *spacing*
+// between milestones, Anchor moves the *origin* of the milestone ladder:
+// the count at which the first milestone lands. Level k lowers that first
+// threshold through ANCHOR_FIRSTS (25 -> 18 -> 12 -> 8 units), so every
+// threshold of the geometric ladder sits proportionally earlier — at Cadence
+// level 0 the Ladder runs 8, 16, 32, ... instead of 25, 50, 100, ... .
+//
+// Why this keeps the increment law:
+//  - Effect is bounded: at most three levels, and a constant-factor shift of
+//    the ladder. At any unit count the tier gains at most
+//    ceil(log_step(25/8)) extra milestones — a fixed multiplier, never a
+//    change to the power-law exponent. Milestone output is still only a
+//    power law in the count while the unit price grows GEN_COST_MULT^n
+//    (exponential), so the price curve still wins at every scale.
+//  - Price rises steeply per level in Aether and Resonance, both anchored to
+//    the next weave's price so the layer stays meaningful at any depth, and
+//    one level is available per Convergence cycle (the persisted anchorCycle
+//    marker), so levels cannot be swept in one cycle.
+//  - Aether stays sovereign: every Anchor level is paid mostly in Aether,
+//    and its only output is more Aether production from units already owned.
+//  - Earned in sequence: setting the first Cadence level opens Anchor.
+export const ANCHOR_UNLOCK_CADENCES = 1;
+/** First milestone threshold at each Anchor level (index = levels owned). */
+export const ANCHOR_FIRSTS = Object.freeze([25, 18, 12, 8]);
+export const ANCHOR_MAX_LEVELS = ANCHOR_FIRSTS.length - 1;
+/** Aether price of level k is (next weave) * ANCHOR_AETHER_PRICE_MULT^k. */
+export const ANCHOR_AETHER_PRICE_MULT = 1e3;
+/** Resonance price of level k is (next weave) * ANCHOR_RESONANCE_PRICE_MULT^k. */
+export const ANCHOR_RESONANCE_PRICE_MULT = 10;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 23;
+export const SAVE_VERSION = 24;
 export const AUTOSAVE_SECONDS = 10;

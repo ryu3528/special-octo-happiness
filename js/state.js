@@ -89,6 +89,11 @@
  *    the generator count-milestone spacing) and its persisted `cadenceCycle`
  *    purchase marker. Older saves start at zero cadence levels and marker;
  *    claimed levels are only accepted once the first Keystone is set.
+ *  - v24 adds Lattice Anchor (`anchors`, a fourth Lattice rule that lowers
+ *    the first generator count-milestone threshold) and its persisted
+ *    `anchorCycle` purchase marker. Older saves start at zero anchor levels
+ *    and marker; claimed levels are only accepted once the first Cadence
+ *    level is set. Dead unlock keys are pruned by `safeUnlocks` on every load.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -98,7 +103,7 @@
 
 import { Decimal, D } from "./decimal.js";
 import * as C from "./config.js";
-import { cadencesUnlocked, createState, keystonesUnlocked, syncUnlocks, UNLOCK_IDS } from "./engine.js";
+import { anchorsUnlocked, cadencesUnlocked, createState, keystonesUnlocked, syncUnlocks, UNLOCK_IDS } from "./engine.js";
 
 function safeDec(v, fallback = D(0)) {
   try {
@@ -518,6 +523,11 @@ function migrateV22(o) {
   return { ...o, v: 23, cadences: 0, cadenceCycle: 0 };
 }
 
+/** v23 -> v24: add Lattice Anchor. Existing saves start with none. */
+function migrateV23(o) {
+  return { ...o, v: 24, anchors: 0, anchorCycle: 0 };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
@@ -529,7 +539,7 @@ const MIGRATIONS = Object.freeze({
   6: migrateV6, 7: migrateV7, 8: migrateV8, 9: migrateV9, 10: migrateV10,
   11: migrateV11, 12: migrateV12, 13: migrateV13, 14: migrateV14, 15: migrateV15,
   16: migrateV16, 17: migrateV17, 18: migrateV18, 19: migrateV19, 20: migrateV20,
-  21: migrateV21, 22: migrateV22,
+  21: migrateV21, 22: migrateV22, 23: migrateV23,
 });
 
 /**
@@ -639,6 +649,8 @@ export function serialize(state) {
     keystones: state.keystones,
     cadences: state.cadences,
     cadenceCycle: state.cadenceCycle,
+    anchors: state.anchors,
+    anchorCycle: state.anchorCycle,
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -776,6 +788,14 @@ export function deserialize(raw) {
   // payloads without allowing a fabricated marker to lock purchases forever.
   s.cadenceCycle = cadencesUnlocked(s)
     ? Math.min(safeInt(o.cadenceCycle, Number.MAX_SAFE_INTEGER), s.conv)
+    : 0;
+  // Anchor levels are earned by setting Cadence: a payload claiming them
+  // without a Cadence level is tampered, so its levels are dropped. The cycle
+  // marker is bounded by the current Convergence counter, exactly like
+  // Cadence's, so a fabricated marker cannot lock purchases forever.
+  s.anchors = anchorsUnlocked(s) ? safeInt(o.anchors, C.ANCHOR_MAX_LEVELS) : 0;
+  s.anchorCycle = anchorsUnlocked(s)
+    ? Math.min(safeInt(o.anchorCycle, Number.MAX_SAFE_INTEGER), s.conv)
     : 0;
   // Unknown unlock keys from an older or hand-edited payload are dropped here:
   // the map is rebuilt from the registry so it can never accumulate rot.

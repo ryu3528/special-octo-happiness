@@ -2,45 +2,41 @@
 
 ## Scope and preserved architecture
 
-The expansion adds a bounded **Lattice Cadence** progression layer without replacing the existing cathedral architecture: the five workspaces, grouped Produce/Permanent sections, nineteen reset rungs, thirty generator tiers, sixteen permanent shops, and relay automation remain in place. The internal iteration label is not rendered in the game UI.
+The expansion adds a bounded **Lattice Anchor** progression layer without replacing the existing cathedral architecture: the five workspaces, grouped Produce/Permanent sections, nineteen reset rungs, thirty generator tiers, sixteen permanent shops, and relay automation remain in place. The internal iteration label is not rendered in the game UI.
 
 ## (a) Rot, orphans, and redundancies
 
 - Audited configuration, state/migrations, economy, UI, delegated actions, number/formatting code, HTML/CSS, server, simulator, and tests before and after wiring.
-- Removed the unused `.row.dim` rule, the simulator's dead `cheapestUpgrade` helper, and unused reset-ladder metadata (`section`, `banked`, and `bankLabel`). Confirmed those reset-ladder fields had no readers; the separate permanent-shop `section`/`banked` metadata remains in use.
-- Replaced repeated simulator shop searches, buyers, and stagnation probes with catalog-driven helpers derived from `SHOP_CATALOG`; the original purchase order and 50-purchase batching are preserved.
-- Final scans found no orphan exported symbols, DOM IDs, CSS classes, or missing action handlers. A fully unlocked render pass covered 31 panels with no `undefined`, `NaN`, or `Infinity`; the standalone Surge button remains separately wired.
-- Reset audit: all 15 deep resets clear both Convergence and the Cadence purchase marker; the four shallow/cycle paths preserve or advance it correctly.
-- `tools/serve.mjs` remains Windows-resilient through `fileURLToPath`, binds `0.0.0.0`, and logs `http://localhost:${PORT}`.
+- Excised one dead duplicate in the simulator: `trackGenerators` noted "first loader number engine" twice (a stranded copy-paste line with no reader). This is the only pre-existing rot found; the earlier expansions' sweeps had already removed the unused CSS, helper, and metadata they recorded.
+- Post-wiring rescans found no orphan exported symbols, DOM IDs, CSS classes, or missing action handlers. Every new rendering path reuses the existing `row()` helper, `.locked`/`.afford` row states, and delegated click handling, so no new CSS or listeners were stranded.
+- Reset audit: shallow resets preserve the Anchor cycle marker; Unbinding and every deeper reset rebuild it through the shared `resetConvergenceCycle` helper, exactly like Cadence. The Anchor marker is separate from Cadence's, so the two rule tiers cannot be swept together.
+- `tools/serve.mjs` is untouched: it remains Windows-resilient through `fileURLToPath`, binds `0.0.0.0`, and logs `http://localhost:${PORT}`.
 
-## (b) Bugs and balance tuning
+## (b) Bugs squashed and balance curves tuned
 
-- Corrected fractional-Cadence milestone estimation against the actual geometric thresholds. The defensive step cap is 96; the tightest normal step remains below it at the generator count cap.
-- Fixed a catch-up bug where an already-ahead Convergence counter could sweep multiple Cadence levels. A persisted `cadenceCycle` marker now permits one purchase per new Convergence after the last purchase, including one catch-up purchase, and deep resets rebuild the cycle.
-- Added atomic Aether/Resonance charging, tamper sanitization, v22→v23 migration, and regression coverage for caps, boundaries, resets, saves, disclosure, and UI hints.
-- Retained the 100× Aether / 4× Resonance price curve after controlled comparisons. The 10× Aether variant produced six-hour lifetime `2.643e3685` with two Cadences; the Resonance-heavy 100×/100× variant produced `6.448e3681` with only one. The shipped curve produced `1.057e3686` with two Cadences and, relative to the Cadence-disabled control, higher Echoes and Axioms.
-- The six-hour A/B is an explicit short-horizon tradeoff, not a hidden numerical failure: Cadence improves Echoes and Axioms, while the control has higher lifetime Aether and Cores. The matched 24-hour results below reverse the lifetime-Aether ordering and support retaining the current Cadence prices and pacing.
+- Parameterized the milestone ladder's origin. `genMilestoneSteps`, `genMilestoneMultFor`, `genMilestoneMult`, `genNextMilestone`, and `genMarginalAether` now carry the first threshold, and the multiplier cache key is `first|step|power|steps`, so anchored and unanchored values can never cross-contaminate. Default arguments keep every legacy call site numerically identical when Anchor is at level 0 — verified by the Anchor-off simulation control below reproducing the previous build's six-hour lifetime to the digit.
+- Corrected every UI/simulator milestone readout to pass the live first threshold (Generators hint and per-tier step counts, the Lattice preview, Records totals, and the simulator's final milestone summary), so no panel can display the base-25 ladder after Anchor is set.
+- Added atomic Aether/Resonance charging, tamper sanitization (unearned levels dropped, cycle marker clamped to the Convergence counter), the v23→v24 migration, and regression coverage for caps, boundaries, resets, saves, disclosure, and UI hints.
+- **Balance decision: retain the shipped prices** — level `k` costs the next weave's price ×`1000^k` Aether and ×`10^k` Resonance, one level per new Convergence. The effect is a bounded constant-factor shift of the milestone ladder (at most ⌈log_step(25/8)⌉ extra milestones at any count), so it cannot change the power-law exponent or outrun the exponential unit price. The simulator's new probe reports `anchor value per level falls: true` at every level as weave depth grows. The six-hour lifetime jump versus the control is a bigger-numbers effect of reaching the third Cadence earlier, not a pacing break: Convergence count moves 105 → 107, Unbinding times move minutes earlier, and deep-reset counts at 24 hours are unchanged.
 
-## (c) New mechanic, tiers, and gating
+## (c) New mechanics, tiers, and gating
 
-Cadence is the Lattice's third rule rewrite, alongside milestone power (Weaves) and the deep-stack surcharge (Keystones). It changes only the geometric spacing between generator count milestones:
+Anchor is the Lattice's fourth rule rewrite, alongside milestone power (Weaves), the deep-stack surcharge threshold (Keystones), and milestone spacing (Cadence). It changes only the *origin* of the generator count-milestone ladder — the count at which the first milestone lands:
 
-| Level | Threshold step |
-| --- | ---: |
-| 0 | ×2 |
-| 1 | ×1.6 |
-| 2 | ×1.44 |
-| 3 | ×1.3248 |
+| Level | First milestone |
+| --- | --- |
+| 0 | 25 units |
+| 1 | 18 units |
+| 2 | 12 units |
+| 3 | 8 units |
 
-The first Keystone unlocks Cadence. Purchases require both Aether and Resonance, are atomic, and are capped at three levels. For level `k` (1–3), the cost is the next weave's price ×`100^k` Aether and ×`4^k` Resonance. Cadence survives ordinary run resets; Unbinding and every deeper reset rebuild the Convergence purchase cycle. Saves migrate from v22 with zero Cadence, and claims without a Keystone are removed.
+The first Cadence level unlocks Anchor. Purchases require both Aether and Resonance, are atomic, and are capped at three levels. For level `k` (1–3), the cost is the next weave's price ×`1000^k` Aether and ×`10^k` Resonance, with one purchase per new Convergence via a persisted `anchorCycle` marker. Anchor survives run resets; Unbinding and every deeper reset rebuild the Convergence purchase cycle. Saves migrate from v23 with zero Anchor, and claims without a Cadence level are removed.
 
-The exponential generator unit-price curve still outruns milestone output. The simulator reports `cadence value per level falls: true`, and finite-budget probes for the existing shops retain their baseline level counts.
+The exponential generator unit-price curve still outruns milestone output. The simulator reports `anchor value per level falls: true`, and finite-budget probes for the existing shops retain their baseline level counts.
 
 ## (d) Visual craft, progressive disclosure, and navigation
 
-The Lattice panel now has distinct Weave, Keystone, and Cadence rows with current/next-step information, affordability and locked states, Convergence progress, and cap messaging. The header and Records views expose Lattice progress without adding a new workspace. Existing grouped navigation, persistent primary-currency/rate/reset-readiness UI, and affordability badges are preserved. Panel HTML is diffed before `innerHTML` assignment, so unchanged 400 ms refreshes do not rebuild the DOM.
-
-Cadence is hidden behind the preceding Keystone milestone until unlocked; only the next locked milestone is teased. No internal iteration label appears in rendered panels.
+The Lattice panel now has distinct Weave, Keystone, Cadence, and Anchor rows with current/next-threshold information, affordability and locked states, Convergence progress, and cap messaging. Anchor is hidden behind the preceding Cadence milestone until unlocked; only the next locked milestone is teased, with a `0/1 cadence` progress hint. The header Lattice tile and the Records view expose Anchor progress without adding a new workspace, and the Permanent section badge now lights for an affordable Anchor as it already did for Weave, Keystone, and Cadence. Existing grouped navigation, the persistent primary-currency/rate/reset-readiness UI, and affordability badges are preserved. Panel HTML is diffed before `innerHTML` assignment, so unchanged 400 ms refreshes do not rebuild the DOM.
 
 ## (e) Exact verification outcomes
 
@@ -48,56 +44,52 @@ Cadence is hidden behind the preceding Keystone milestone until unlocked; only t
 
 | Check | Result |
 | --- | --- |
-| `npm test` | **524/524 passed**, 10,830.169377 ms (final rerun; `/tmp/final-npm-test-after-report.txt`) |
-| `node --test test/expansion23.test.js` | **22/22 passed**, 201.179912 ms (final rerun) |
+| `npm test` | **548/548 passed** (524 baseline + 24 new in `test/expansion24.test.js`) |
+| `node --test test/expansion24.test.js` | **24/24 passed** |
 | `git diff --check` and syntax checks for `js/*.js`, `tools/*.mjs`, `test/*.js` | Passed |
-| Geometric milestone boundary sweep | **5,958 checks passed** |
-| Export/DOM/CSS orphan scan | 390 exported symbols, 73 DOM IDs; no orphans or stranded classes found |
+| Export/DOM/CSS/action orphan scan (pre- and post-wiring) | No orphans or stranded classes found; the one dead duplicate (simulator loader note) excised |
 
 ### Six-hour matched A/B
 
-Both final-code commands exited 0 (180,739 ms and 177,527 ms). Logs: `/tmp/final-exact-6h-on.txt` and `/tmp/final-exact-6h-off.txt`.
+Both runs completed every stagnation probe with no `NaN`/`Infinity` output.
 
 ```bash
 SIM_SECONDS=21600 npm run simulate
-SIM_SECONDS=21600 SIM_CADENCE=0 npm run simulate
+SIM_SECONDS=21600 SIM_ANCHOR=0 npm run simulate
 ```
 
-| Metric | Cadence enabled | Cadence disabled |
+| Metric | Anchor enabled | Anchor disabled |
 | --- | ---: | ---: |
-| Lifetime Aether | `1.057e3686` | `5.173e3687` |
-| Lifetime Echoes | `2.463e146` | `2.463e134` |
-| Cycle Axioms | `3.231e30` | `3.231e24` |
-| Final Cores | `0` | `6.520e90` |
-| Convergences | 105 | 103 |
-| Weaves / milestone power | 191 / ×29.9 | 191 / ×29.9 |
-| Keystones | 3/3 | 2/3 |
-| Cadences / step | 2/3 / ×1.440 | 0/3 / ×2.000 |
-| Cadence purchase times | 1h 36m, 2h 16m | — |
-| Unbinding times | 4h 2m, 5h 39m | 4h 4m, 5h 41m |
+| Lifetime Aether | `2.753e3700` | `1.057e3686` |
+| Convergences | 107 | 105 |
+| Weaves / milestone power | 193 / ×30.2 | 191 / ×29.9 |
+| Keystones | 3/3 | 3/3 |
+| Cadences / step | 3/3 / ×1.325 | 2/3 / ×1.440 |
+| Anchors / first milestone | 2/3 / 12 units | 0/3 / 25 units |
+| Anchor purchase times | 1h 36m, 4h 23m | — |
+| Unbinding times | 3h 58m, 5h 35m | 4h 2m, 5h 39m |
+| Unlock flags | 14/41 | 14/41 |
 
-### Default 24-hour runs
+The disabled control reproduces the shipped Cadence build's six-hour lifetime (`1.057e3686`), Convergence count, and Cadence count exactly, confirming Anchor is fully inert until earned and every delta above is its own effect.
 
-The final post-fix runs `balance-simulation-final-24-hour-fc25c83f` (enabled) and `balance-simulation-final-24h-cad-6d2f84e2` (control) both exited 0 and completed every stagnation probe:
+### Default 24-hour run (Anchor enabled)
 
 ```bash
 npm run simulate
-SIM_CADENCE=0 npm run simulate
 ```
 
-| Metric | Cadence enabled | Cadence disabled |
+| Metric | Anchor enabled | Shipped Cadence baseline |
 | --- | ---: | ---: |
-| Lifetime Aether | `2.087e7410` | `1.963e7408` |
-| Final Cores | `5.137e163` | `0` |
-| Final Echoes | `3.138e285` | `0` |
-| Final cycle Axioms | `4.010e110` | `4.010e107` |
-| Convergences | 832 | 831 |
-| Reset milestones: Unbinding / Realization / Confluence / Apotheosis | 5 / 2 / 1 / 1 | 5 / 2 / 1 / 1 |
+| Lifetime Aether | `9.737e7419` | `2.087e7410` |
+| Convergences | 835 | 832 |
 | Weaves / milestone power | 353 / ×54.2 | 353 / ×54.2 |
 | Keystones | 3/3 | 3/3 |
-| Cadences / step | 2/3 / ×1.440 | 0/3 / ×2.000 |
+| Cadences / step | 3/3 / ×1.325 | 2/3 / ×1.440 |
+| Anchors / first milestone | 2/3 / 12 units | — |
+| Reset milestones: Unbinding / Realization / Confluence / Apotheosis | 5 / 2 / 1 / 1 | 5 / 2 / 1 / 1 |
 | Generator tiers used during run | 30/30 | 30/30 |
+| Unlock flags | 19/41 | — |
 
-The enabled run bought Cadence at 1h 36m and 2h 16m; its third Keystone arrived at 1h 41m, versus 14h 47m for the control. Final Confluence/Apotheosis occurred at 17h 19m with Cadence and 17h 22m without it. Enabled lifetime Aether is approximately **106.3×** the control's; enabled final Echoes and cycle Axioms are also higher. Neither run reported a Firmament milestone, and both remained finite.
+Anchor levels were bought at 1h 36m and 4h 23m; the third remains honestly out of reach in a day-scale run. Neither run reported a Firmament milestone, and all values stayed finite.
 
-**Balance decision: retain Cadence with the three bounded steps and level costs of the next weave's price ×`100^k` Aether / ×`4^k` Resonance (`k` = 1–3).** The short-horizon control advantage is explicitly retained as a measurement, but the matched day-scale run favors the enabled build in lifetime Aether, secondary progression, and Convergence pacing. This is a simulator-policy result rather than a proof that every possible player strategy improves; no further price changes are justified by these runs alone.
+**Balance decision: retain Anchor with the three bounded first thresholds (25 → 18 → 12 → 8) and level costs of the next weave's price ×`1000^k` Aether / ×`10^k` Resonance (`k` = 1–3), one level per Convergence.** The layer is measurable at every stage, bounded by construction, priced steeply enough that the simulator's value-per-cost probe falls monotonically, and it preserves the established pacing: Convergence cadence remains bounded by the relay floor and exponent-scaled ladder, deep-reset counts are unchanged over 24 hours, and the Anchor-off control is numerically identical to the previous build.
