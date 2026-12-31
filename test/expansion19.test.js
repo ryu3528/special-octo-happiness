@@ -25,7 +25,7 @@ test("new state fields exist and defaults are consistent", () => {
 });
 
 test("the Eschaton generator tiers extend the ladder with strictly worse value", () => {
-  assert.equal(C.GEN_COUNT, 28);
+  assert.ok(C.GEN_COUNT >= 28);
   for (let i = 1; i < C.GEN_COUNT; i++) {
     const prev = C.GENERATORS[i - 1].aether / C.GENERATORS[i - 1].baseCost;
     const curr = C.GENERATORS[i].aether / C.GENERATORS[i].baseCost;
@@ -51,7 +51,7 @@ test("the Eschaton tiers produce, upgrade and conduit like every tier", () => {
 });
 
 test("the deep resonator tiers extend the value chain with strictly worse value", () => {
-  assert.equal(C.RES_COUNT, 14);
+  assert.ok(C.RES_COUNT >= 14);
   for (let i = 1; i < C.RES_COUNT; i++) {
     const prev = C.RESONATORS[i - 1].res / C.RESONATORS[i - 1].baseCost;
     const curr = C.RESONATORS[i].res / C.RESONATORS[i].baseCost;
@@ -280,7 +280,7 @@ test("v18 saves migrate forward, insert the Eschaton slot and keep legacy relay 
   old.mirrors[0] = 3;
   old.gens = old.gens.slice(0, 26);
   old.resGens = old.resGens.slice(0, 12);
-  const legacyOrder = C.RELAYS.filter((r) => r.id !== "eschaton");
+  const legacyOrder = C.RELAYS.filter((r) => r.id !== "eschaton" && r.id !== "firmament");
   assert.equal(legacyOrder.length, 24, "v18 payloads carry twenty-four relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "horizon", "summit", "realize"]) {
@@ -316,7 +316,7 @@ test("v17 saves chain through both deep relay insertions", () => {
   for (const f of ["horizons", "horizonTotal", "horizon", "mirrors", "eschatons", "eschatonTotal", "eschaton", "verdicts"]) {
     delete old[f];
   }
-  const v17Order = C.RELAYS.filter((r) => !["horizon", "eschaton"].includes(r.id));
+  const v17Order = C.RELAYS.filter((r) => !["horizon", "eschaton", "firmament"].includes(r.id));
   assert.equal(v17Order.length, 23, "v17 payloads carry twenty-three relay entries");
   old.relays = v17Order.map(() => 0);
   old.relays[v17Order.findIndex((r) => r.id === "summit")] = 1;

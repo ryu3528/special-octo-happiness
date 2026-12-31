@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {

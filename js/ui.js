@@ -39,7 +39,8 @@ const EXPANSIONS = [
   { name: "Pinnacle", tag: "Crest cycle", desc: "The reset above Ultima grants Pinnacles; Crests spend Aether and Pinnacles for permanent growth." },
   { name: "Summit", tag: "Crown cycle", desc: "The reset above Pinnacle grants Summits; Crowns spend Aether and Summits for permanent growth." },
   { name: "Horizon", tag: "Mirror cycle", desc: "The reset above Summit grants Horizons; Mirrors spend Aether and Horizons for permanent growth." },
-  { name: "Eschaton", tag: "Verdict cycle", desc: "The deepest reset grants Eschatons; Verdicts spend Aether and Eschatons for permanent growth." },
+  { name: "Eschaton", tag: "Verdict cycle", desc: "The reset above Horizon grants Eschatons; Verdicts spend Aether and Eschatons for permanent growth." },
+  { name: "Firmament", tag: "Edict cycle", desc: "The deepest reset grants Firmaments; Edicts spend Aether and Firmaments for permanent growth. Fish and Xi extend each run." },
 ];
 
 export class UI {
@@ -95,6 +96,8 @@ export class UI {
       horizonSub: byId("horizonSub"),
       eschatons: byId("eschatons"),
       eschatonSub: byId("eschatonSub"),
+      firmaments: byId("firmaments"),
+      firmamentSub: byId("firmamentSub"),
       tabs: byId("tabs"),
       expansions: byId("expansions"),
       view: byId("view"),
@@ -213,6 +216,8 @@ export class UI {
     this.el.horizonSub.textContent = `total ${fmt(s.horizonTotal)}`;
     this.el.eschatons.textContent = fmt(s.eschatons);
     this.el.eschatonSub.textContent = `total ${fmt(s.eschatonTotal)}`;
+    this.el.firmaments.textContent = fmt(s.firmaments);
+    this.el.firmamentSub.textContent = `total ${fmt(s.firmamentTotal)}`;
 
     // Progressive disclosure keeps the header clean in the early game.
     this._show("res-flux", true);
@@ -235,6 +240,7 @@ export class UI {
     this._show("res-summits", s.summit > 0 || s.summits.gt(0) || s.summitTotal.gt(0));
     this._show("res-horizons", s.horizon > 0 || s.horizons.gt(0) || s.horizonTotal.gt(0));
     this._show("res-eschatons", s.eschaton > 0 || s.eschatons.gt(0) || s.eschatonTotal.gt(0));
+    this._show("res-firmaments", s.firmament > 0 || s.firmaments.gt(0) || s.firmamentTotal.gt(0) || E.canFirmament(s));
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -280,6 +286,7 @@ export class UI {
       crowns: () => this._crowns(now),
       mirrors: () => this._mirrors(now),
       verdicts: () => this._verdicts(now),
+      firmamentEdicts: () => this._firmamentEdicts(now),
       relays: () => this._relays(now),
       asc: () => this._asc(now),
       stats: () => this._stats(now),
@@ -330,6 +337,7 @@ export class UI {
       ["crowns", "Summit Crowns"],
       ["mirrors", "Horizon Mirrors"],
       ["verdicts", "Eschaton Verdicts"],
+      ["firmamentEdicts", "Firmament Edicts"],
     ]);
     const section = this.sections.permanent;
     if (section === "conduits") return nav + this._conduits(now);
@@ -348,6 +356,7 @@ export class UI {
     if (section === "crowns") return nav + this._crowns(now);
     if (section === "mirrors") return nav + this._mirrors(now);
     if (section === "verdicts") return nav + this._verdicts(now);
+    if (section === "firmamentEdicts") return nav + this._firmamentEdicts(now);
     return nav + this._res(now);
   }
 
@@ -923,6 +932,29 @@ export class UI {
     return h;
   }
 
+  _firmamentEdicts(now) {
+    const s = this.state;
+    let h = `<h2>Firmament Edicts</h2>
+      <p class="hint">Spend Aether and banked Firmaments for permanent growth. Lifetime Firmaments keep their Aether multiplier even when you spend banked Firmaments. Both costs rise sharply, so each track eventually slows before another reset pushes further.</p>
+      <div class="row"><div class="row-main"><div class="row-title">Firmament record</div>
+      <div class="row-sub">${fmt(s.firmaments)} banked · ${fmt(s.firmamentTotal)} lifetime → aether x${fmt(D(1).add(s.firmamentTotal).pow(C.FIRMAMENT_MULT_EXP))}</div></div></div>`;
+    for (let i = 0; i < C.FIRMAMENT_EDICTS.length; i++) {
+      const edict = C.FIRMAMENT_EDICTS[i];
+      const cost = E.firmamentEdictCost(s, i);
+      const afford = s.aether.gte(cost.aether) && s.firmaments.gte(cost.firmaments);
+      const level = s.firmamentEdicts[i];
+      h += `<div class="row ${afford ? "" : "dim"}">
+        <div class="row-main">
+          <div class="row-title">${edict.name} <span class="count">Lv ${fmtInt(level)}</span></div>
+          <div class="row-desc">${edict.desc} Total x${fmt(D(edict.power).pow(level))}.</div>
+          <div class="row-sub">Cost: ${fmt(cost.aether)} aether + ${fmt(cost.firmaments)} Firmaments</div>
+        </div>
+        <div class="row-actions"><button data-action="buy-firmament-edict" data-i="${i}" ${afford ? "" : "disabled"}>Invest</button></div>
+      </div>`;
+    }
+    return h;
+  }
+
   _relays(now) {
     const s = this.state;
     let h = `<h2>Relays</h2>
@@ -943,6 +975,7 @@ export class UI {
       { title: "Pinnacle Relays", cur: "pinnacles", note: "Bought with banked Pinnacles after the first Pinnacle; lifetime Pinnacles keep their multiplier forever." },
       { title: "Summit Relays", cur: "summits", note: "Bought with banked Summits after the first Summit; lifetime Summits keep their multiplier forever." },
       { title: "Horizon Relays", cur: "horizons", note: "Bought with banked Horizons after the first Horizon; lifetime Horizons keep their multiplier forever." },
+      { title: "Firmament Relays", cur: "firmaments", note: "Bought with banked Firmaments; lifetime Firmaments keep their multiplier forever." },
       { title: "Eschaton Relays", cur: "eschatons", note: "Bought with banked Eschatons after the first Eschaton; lifetime Eschatons keep their multiplier forever." },
     ];
     for (const grp of groups) {
@@ -1042,6 +1075,9 @@ export class UI {
     const ereq = E.eschatonReq(s);
     const egain = E.eschatonGain(s);
     const ecan = E.canEschaton(s);
+    const freq = E.firmamentReq(s);
+    const fgain = E.firmamentGain(s);
+    const fcan = E.canFirmament(s);
 
     return `<h2>Ascension</h2>
       <p class="hint">Ascension resets this run (aether, flux, generators, upgrades, amplifiers) and grants Stardust. Stardust permanently multiplies all aether production. Requirements scale ${C.ASC_REQ_MULT}x each time, so resets are never swept.</p>
@@ -1231,7 +1267,7 @@ export class UI {
         label: "Reach Horizon",
       })}
       <h2>Eschaton</h2>
-      <p class="hint">The deepest reset. It restarts every lower ladder — including the whole Horizon cycle — and grants permanent Eschatons, which multiply aether to the nineteenth power. Verdicts, Mirrors, Crowns, Crests, Mandates, Seals, Sigils, Tenets, Doctrines, Decrees, Accords, Edicts, Vows, Aether Laws, Conduits, Attunements, Relays, Resonance and Harmony survive. The requirement jumps 1e${Math.round(Math.log10(C.ESCHATON_REQ_MULT))}x each time and rewards are based on that threshold, never overshoot.</p>
+      <p class="hint">It restarts every lower ladder It restarts every lower ladder — including the whole Horizon cycle — and grants permanent Eschatons, which multiply aether to the nineteenth power. Verdicts, Mirrors, Crowns, Crests, Mandates, Seals, Sigils, Tenets, Doctrines, Decrees, Accords, Edicts, Vows, Aether Laws, Conduits, Attunements, Relays, Resonance and Harmony survive. The requirement jumps 1e${Math.round(Math.log10(C.ESCHATON_REQ_MULT))}x each time and rewards are based on that threshold, never overshoot.</p>
       ${this._prestigeRow({
         title: "Eschaton",
         count: `x${fmtInt(s.eschaton)}`,
@@ -1240,6 +1276,17 @@ export class UI {
         can: ecan,
         action: "eschaton",
         label: "Reach Eschaton",
+      })}
+      <h2>Firmament</h2>
+      <p class="hint">The deepest reset. It restarts every lower ladder, including the Eschaton cycle. Lifetime Firmaments multiply Aether to the twentieth power; banked Firmaments fund permanent Edicts and the Firmament Relay. Rewards follow the requirement threshold, not overshoot.</p>
+      ${this._prestigeRow({
+        title: "Firmament",
+        count: `x${fmtInt(s.firmament)}`,
+        desc: `Need ${fmt(freq)} lifetime Eschatons. You have ${fmt(s.eschatonTotal)}.`,
+        sub: `Gain: ${fmt(fgain)} Firmaments · total ${fmt(s.firmamentTotal)} → aether x${fmt(D(1).add(s.firmamentTotal).pow(C.FIRMAMENT_MULT_EXP))}`,
+        can: fcan,
+        action: "firmament",
+        label: "Reach Firmament",
       })}`;
   }
 
@@ -1252,7 +1299,7 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Play time</div><div class="row-sub">${fmtTime(s.playSeconds)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Save age</div><div class="row-sub">${fmtTime(Math.max(0, (now - s.started) / 1000))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Harvests</div><div class="row-sub">${fmtInt(s.clicks)}</div></div></div>
-      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences / Convergences / Unbindings / Realizations / Confluences / Apotheoses / Zeniths / Eternities / Infinitudes / Paragons / Apexes / Ultimas / Pinnacles / Summits / Horizons / Eschatons</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)} / ${fmtInt(s.conv)} / ${fmtInt(s.unbind)} / ${fmtInt(s.realize)} / ${fmtInt(s.confluence)} / ${fmtInt(s.apotheosis)} / ${fmtInt(s.zenith)} / ${fmtInt(s.eternity)} / ${fmtInt(s.infinitude)} / ${fmtInt(s.paragon)} / ${fmtInt(s.apex)} / ${fmtInt(s.ultima)} / ${fmtInt(s.pinnacle)} / ${fmtInt(s.summit)} / ${fmtInt(s.horizon)} / ${fmtInt(s.eschaton)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Ascensions / Singularities / Transcendences / Convergences / Unbindings / Realizations / Confluences / Apotheoses / Zeniths / Eternities / Infinitudes / Paragons / Apexes / Ultimas / Pinnacles / Summits / Horizons / Eschatons / Firmaments</div><div class="row-sub">${fmtInt(s.asc)} / ${fmtInt(s.sing)} / ${fmtInt(s.trans)} / ${fmtInt(s.conv)} / ${fmtInt(s.unbind)} / ${fmtInt(s.realize)} / ${fmtInt(s.confluence)} / ${fmtInt(s.apotheosis)} / ${fmtInt(s.zenith)} / ${fmtInt(s.eternity)} / ${fmtInt(s.infinitude)} / ${fmtInt(s.paragon)} / ${fmtInt(s.apex)} / ${fmtInt(s.ultima)} / ${fmtInt(s.pinnacle)} / ${fmtInt(s.summit)} / ${fmtInt(s.horizon)} / ${fmtInt(s.eschaton)} / ${fmtInt(s.firmament)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Echoes (banked / lifetime)</div><div class="row-sub">${fmt(s.echoes)} / ${fmt(s.echoTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Axioms (banked / cycle total)</div><div class="row-sub">${fmt(s.axioms)} / ${fmt(s.axiomTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Essence (banked / lifetime)</div><div class="row-sub">${fmt(s.essence)} / ${fmt(s.essenceTotal)}</div></div></div>
@@ -1269,6 +1316,7 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Summits (banked / lifetime)</div><div class="row-sub">${fmt(s.summits)} / ${fmt(s.summitTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Horizons (banked / lifetime)</div><div class="row-sub">${fmt(s.horizons)} / ${fmt(s.horizonTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Eschatons (banked / lifetime)</div><div class="row-sub">${fmt(s.eschatons)} / ${fmt(s.eschatonTotal)}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Firmaments (banked / lifetime)</div><div class="row-sub">${fmt(s.firmaments)} / ${fmt(s.firmamentTotal)}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Conduit levels</div><div class="row-sub">${fmtInt(s.conduits.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Attunement levels</div><div class="row-sub">${fmtInt(s.attunements.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Aether Law levels</div><div class="row-sub">${fmtInt(s.laws.reduce((a, b) => a + b, 0))}</div></div></div>
@@ -1285,6 +1333,7 @@ export class UI {
       <div class="row"><div class="row-main"><div class="row-title">Summit Crown levels</div><div class="row-sub">${fmtInt(s.crowns.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Horizon Mirror levels</div><div class="row-sub">${fmtInt(s.mirrors.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Eschaton Verdict levels</div><div class="row-sub">${fmtInt(s.verdicts.reduce((a, b) => a + b, 0))}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-title">Firmament Edict levels</div><div class="row-sub">${fmtInt(s.firmamentEdicts.reduce((a, b) => a + b, 0))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Generator milestones</div><div class="row-sub">${fmtInt(s.gens.reduce((a, b) => a + E.genMilestoneSteps(b), 0))} reached</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Relays active</div><div class="row-sub">${relayCount} / ${C.RELAYS.length}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-title">Global multiplier</div><div class="row-sub">x${fmt(E.globalMult(s, now))}</div></div></div>

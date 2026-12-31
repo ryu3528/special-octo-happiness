@@ -33,13 +33,15 @@
  *    -> stagnate.
  *  - Eschaton Verdicts cost 1e90x Aether / 1e72x Eschatons and give at most 2x
  *    -> stagnate.
+ *  - Firmament Edicts cost 1e96x Aether / 1e78x Firmaments and give at most 2x
+ *    -> stagnate.
  *  - Generator count milestones give x1.25 per doubling from 25 units, a power
  *    law that the x1.15 exponential unit price still outruns at every scale.
  *  - Relays are one-off purchases: they change *when* automation acts, never
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
  *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x / 1e96x / 1e120x / 1e144x /
- *    1e168x / 1e192x / 1e216x / 1e240x), and gains derive from the
+ *    1e168x / 1e192x / 1e216x / 1e240x / 1e264x), and gains derive from the
  *    threshold rather than overshoot. Every reset layer except Convergence has
  *    gain exponent * multiplier exponent = 1; Convergence uses 2.5 to traverse
  *    its long ladder, bounded by its threshold jumps and the Relay's minimum
@@ -175,6 +177,13 @@ export const GENERATORS = [
   // near the Rayo Generator's.
   { id: "scg", name: "Strong Critical Graph", baseCost: 5e61, aether: 2.15e57, flux: 4.5e55, desc: "Draws the strongest critical graph of its size; the graph outgrows the TREE count of its own shape and pays aether for every node it contains." },
   { id: "loader", name: "Loader Number Engine", baseCost: 8e63, aether: 2.8e59, flux: 5.9e57, desc: "Loads its own definition one level deeper each run; every level pays out a number the previous level could not name." },
+  // ---- Firmament tier ------------------------------------------------------
+  // Each unit's initial value per aether sits below the Loader Engine's
+  // (3.5e-5 -> 2.8e-5 -> 2.2e-5). Exponential unit prices and the deep-stack
+  // surcharge still outpace linear output and count milestones. These tiers
+  // are bought during the Eschaton-cycle climb, not with reset currency.
+  { id: "fish", name: "Fish Number Engine", baseCost: 1.2e66, aether: 3.4e61, flux: 7.2e59, desc: "Feeds its output through a mapping that keeps mapping the map; every iteration pays more aether than its inputs could hold." },
+  { id: "xi", name: "Xi Function Reactor", baseCost: 1.8e68, aether: 4e63, flux: 8.7e61, desc: "Climbs a hierarchy beyond ordinary recursion and converts the unspent magnitude into aether at every step." },
 ];
 
 export const GEN_COUNT = GENERATORS.length;
@@ -263,6 +272,11 @@ export const RESONATORS = [
   // Graham Tuning Fork overtakes it naturally.
   { id: "grahamfork", name: "Graham Tuning Fork", baseCost: 2.6e18, res: 1.8e13 },
   { id: "loaderchime", name: "Loader Chime", baseCost: 6.8e19, res: 3.9e14 },
+  // Aether buys these run-scoped resonators; their Resonance funds permanent
+  // Aether multipliers. Their initial resonance per aether stays below the
+  // previous tier, and each extra unit costs 1.15 times the last.
+  { id: "fishfork", name: "Fish Tuning Fork", baseCost: 1.8e21, res: 8.7e15 },
+  { id: "xichime", name: "Xi Chime", baseCost: 4.8e22, res: 1.9e17 },
 ];
 export const RES_COUNT = RESONATORS.length;
 export const RES_COST_MULT = 1.15; // same stagnation profile as generators
@@ -346,6 +360,7 @@ export const RELAYS = [
   { id: "transcend", name: "Transcendence Relay", currency: "echoes",  cost: 2000,  desc: "Transcends automatically when the requirement is met." },
   { id: "converge", name: "Convergence Relay",  currency: "echoes",    cost: 1e6,   desc: "Converges automatically when the requirement is met." },
   { id: "unbind",   name: "Unbinding Relay",    currency: "essence",   cost: 1,     desc: "Unbinds automatically when the Axiom requirement is met." },
+  { id: "firmament", name: "Firmament Relay", currency: "firmaments", cost: 1, desc: "Reaches Firmament when the lifetime Eschaton requirement is met, restarting every lower ladder." },
   // Deep relays stay in deepest-first order. Realization remains the final
   // legacy slot; the v10 -> v11 migration inserted Eternity before this block,
   // the v11 -> v12 migration inserted Infinitude at its head, the v12 -> v13
@@ -881,8 +896,35 @@ export const ESCHATON_VERDICTS = [
 export const VERDICT_AETHER_COST_MULT = 1e90;
 export const VERDICT_ESCHATON_COST_MULT = 1e72;
 
+// ---- Firmament (nineteenth reset layer) ------------------------------------
+// The source is the current cycle's lifetime Eschaton record, not banked
+// Eschatons. The initial gate requires rebuilding the Eschaton cycle after a
+// first reset; subsequent thresholds rise 1e264x. Gain = r^(1/20), while the
+// lifetime Aether multiplier grows as (1 + total)^20. Thus threshold gains
+// track the multiplier without overshoot feedback. Spending banked Firmaments
+// never reduces that passive multiplier.
+export const FIRMAMENT_REQ_ESCHATON_BASE = 1e24;
+export const FIRMAMENT_REQ_MULT = 1e264;
+export const FIRMAMENT_GAIN_EXP = 1 / 20;
+export const FIRMAMENT_MULT_EXP = 20;
+
+// Six infinite Aether/Firmament upgrade tracks. Every effect multiplies either
+// Aether directly or a production/reset path that feeds Aether. Both price
+// curves outgrow the maximum 2x payoff; string base prices use arbitrary-scale
+// Decimals, not Number literals. No effect depends on itself.
+export const FIRMAMENT_EDICTS = [
+  { id: "aether", name: "Firmament of Abundance", baseAether: "1e1100", baseFirmaments: 1, power: 2, desc: "All aether production x2 per level." },
+  { id: "flux", name: "Firmament of Current", baseAether: "1e1110", baseFirmaments: 2, power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Firmament of Harmony", baseAether: "1e1120", baseFirmaments: 4, power: 1.7, desc: "All resonance production x1.7 per level, funding permanent Aether bonuses." },
+  { id: "condense", name: "Firmament of Return", baseAether: "1e1130", baseFirmaments: 8, power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "prestige", name: "Firmament of Recurrence", baseAether: "1e1140", baseFirmaments: 16, power: 1.5, desc: "Every reset reward x1.5 per level; those currencies multiply Aether." },
+  { id: "eschaton", name: "Firmament of the End", baseAether: "1e1150", baseFirmaments: 32, power: 1.6, desc: "Eschaton gain x1.6 per level; Eschatons feed the Firmament requirement." },
+];
+export const FIRMAMENT_AETHER_COST_MULT = 1e96;
+export const FIRMAMENT_COST_MULT = 1e78;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 19;
+export const SAVE_VERSION = 20;
 export const AUTOSAVE_SECONDS = 10;
