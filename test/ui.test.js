@@ -181,7 +181,10 @@ test("the five-workspace navigation replaces the old ten-tab row", () => {
   const ids = [...ui.el.tabs.innerHTML.matchAll(/data-tab="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(ids, MAIN_TABS);
   assert.ok(render(E.createState(1000), "produce").includes("data-section"));
-  assert.ok(render(E.createState(1000), "permanent").includes("Aether Laws"));
+  const permanent = render(E.createState(1000), "permanent");
+  assert.ok(permanent.includes("Resonance Crystal"), "the first section is always on show");
+  assert.ok(permanent.includes("Locked · Conduits"), "the next layer is teased, never dumped");
+  assert.equal(permanent.includes("Firmament Edicts"), false, "deep shops stay behind their unlock");
 });
 
 test("the path strip never mentions the internal iteration codename", () => {
@@ -279,13 +282,19 @@ test("the Horizon tier is listed in the expansion strip, with no version number"
 });
 
 test("the Convergence requirement multiplier reads as a power of ten", () => {
-  const html = render(E.createState(1000), "asc");
+  const s = E.createState(1000);
+  s.trans = 1;
+  s.echoTotal = D(10);
+  const html = render(s, "asc");
   assert.ok(html.includes("1e6x"), "should read 1e6x");
   assert.equal(html.includes("1Mx"), false);
 });
 
 test("the Aeon Edict and Confluence panels expose their growth controls", () => {
   const s = E.createState(1000);
+  s.confluence = 1;
+  s.aeons = D(1);
+  s.aeonTotal = D(1);
   const edicts = render(s, "edicts");
   assert.ok(edicts.includes("Aeon Edicts"));
   assert.ok(edicts.includes("1e30x"));
@@ -299,6 +308,9 @@ test("the Aeon Edict and Confluence panels expose their growth controls", () => 
 
 test("the Eternity panels expose the deepest growth controls without iteration labels", () => {
   const s = E.createState(1000);
+  s.eternity = 1;
+  s.eternities = D(1);
+  s.eternityTotal = D(1);
   const doctrines = render(s, "doctrines");
   assert.ok(doctrines.includes("Eternity Doctrines"));
   assert.ok(doctrines.includes("1e42x"));
@@ -313,6 +325,9 @@ test("the Eternity panels expose the deepest growth controls without iteration l
 
 test("the Zenith panels expose the final growth controls without iteration labels", () => {
   const s = E.createState(1000);
+  s.zenith = 1;
+  s.zeniths = D(1);
+  s.zenithTotal = D(1);
   const decrees = render(s, "decrees");
   assert.ok(decrees.includes("Zenith Decrees"));
   assert.ok(decrees.includes("1e36x"));
@@ -327,6 +342,9 @@ test("the Zenith panels expose the final growth controls without iteration label
 
 test("the Apex panels expose the deepest growth controls without iteration labels", () => {
   const s = E.createState(1000);
+  s.apex = 1;
+  s.apexes = D(1);
+  s.apexTotal = D(1);
   const seals = render(s, "seals");
   assert.ok(seals.includes("Apex Seals"));
   assert.ok(seals.includes("1e60x"));
@@ -343,6 +361,9 @@ test("the Apex panels expose the deepest growth controls without iteration label
 
 test("the Infinitude panels expose growth controls without iteration labels", () => {
   const s = E.createState(1000);
+  s.infinitude = 1;
+  s.infinitudes = D(1);
+  s.infinitudeTotal = D(1);
   const tenets = render(s, "tenets");
   assert.ok(tenets.includes("Infinitude Tenets"));
   assert.ok(tenets.includes("1e48x"));
@@ -358,6 +379,9 @@ test("the Infinitude panels expose growth controls without iteration labels", ()
 
 test("the Eschaton panels expose the deepest growth controls without iteration labels", () => {
   const s = E.createState(1000);
+  s.eschaton = 1;
+  s.eschatons = D(1);
+  s.eschatonTotal = D(1);
   const verdicts = render(s, "verdicts");
   assert.ok(verdicts.includes("Eschaton Verdicts"));
   assert.ok(verdicts.includes("1e90x"));
@@ -385,4 +409,37 @@ test("the header discloses Eschatons only after they exist", () => {
   ui.renderHeader(1000);
   assert.equal(getEl("res-eschatons").classList.contains("hidden"), false);
   assert.equal(getEl("eschatons").textContent, "1.00");
+});
+
+test("a locked workspace section cannot be opened and only the next step is teased", () => {
+  const s = E.createState(1000);
+  const ui = new UI(s, anyAction);
+  ui.tab = "permanent";
+  ui.renderView();
+  const fresh = ui.el.view.innerHTML;
+  assert.ok(fresh.includes("Locked · Conduits"), "exactly the next locked layer is named");
+  assert.ok(fresh.includes("Next unlocked · <strong>Conduits</strong>"), "and its unlock is named once");
+  assert.equal(/Firmament Edicts|Aether Laws|Attunements/.test(fresh), false, "deeper shops stay off screen");
+
+  // Asking for a section the player has not earned falls back to the deepest
+  // section that is actually shown instead of leaking locked content.
+  ui.sections.permanent = "firmamentEdicts";
+  ui.renderView();
+  const after = ui.el.view.innerHTML;
+  assert.equal(after.includes("Firmament of Abundance"), false);
+  assert.equal(ui.sections.permanent, "res");
+  assert.ok(after.includes("Resonance Crystal"));
+});
+
+test("the reset-readiness chip appears only when a reset is actually ready", () => {
+  const s = E.createState(1000);
+  const ui = new UI(s, anyAction);
+  ui.renderView();
+  assert.equal(getEl("readiness").classList.contains("hidden"), true);
+  assert.equal(getEl("readiness").textContent, "");
+
+  s.runAether = E.ascensionReq(s);
+  ui.renderView();
+  assert.equal(getEl("readiness").classList.contains("hidden"), false);
+  assert.equal(getEl("readiness").textContent, "Ascension ready");
 });

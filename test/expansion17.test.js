@@ -445,7 +445,7 @@ test("v16 saves migrate forward, insert the Summit slot and keep legacy relay fl
   old.crests[0] = 3;
   old.gens = old.gens.slice(0, 22);
   old.resGens = old.resGens.slice(0, 8);
-  const legacyOrder = C.RELAYS.filter((r) => !["summit", "horizon", "eschaton", "firmament"].includes(r.id));
+  const legacyOrder = C.RELAYS.filter((r) => !["summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id));
   assert.equal(legacyOrder.length, 22, "v16 payloads carry twenty-two relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "pinnacle", "ultima", "realize"]) {
@@ -488,7 +488,7 @@ test("v15 saves chain through both deep relay insertions", () => {
   const old = JSON.parse(serialize(s));
   old.v = 15;
   for (const f of ["summits", "summitTotal", "summit", "crowns", "pinnacles", "pinnacleTotal", "pinnacle", "crests"]) delete old[f];
-  const v15Order = C.RELAYS.filter((r) => !["pinnacle", "summit", "horizon", "eschaton", "firmament"].includes(r.id));
+  const v15Order = C.RELAYS.filter((r) => !["pinnacle", "summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id));
   assert.equal(v15Order.length, 21);
   old.relays = v15Order.map(() => 0);
   old.relays[v15Order.findIndex((r) => r.id === "ultima")] = 1;

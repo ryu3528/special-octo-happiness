@@ -1806,3 +1806,202 @@ both gaps are closed below.
   window by design, and a paired `1e1200` Aether/Eschaton budget buys 14
   Verdict levels, which is bounded. The measured pacing table in the README
   was refreshed from this run.
+
+# Expansion 20 — Code Audit
+
+This section documents the **Firmament** layer (the deepest rung and its shop),
+which shipped without a written audit. It is reconstructed from the code and
+from `test/expansion20.test.js` so the audit trail no longer skips a number.
+
+## Content
+
+1. **Firmament layer.** Requirement is `1e24` lifetime Eschatons in the current
+   cycle, multiplied by `1e264` per level (continuing the deep layers' +24
+   exponent step). Gain is `(req/1e24)^(1/20)`, and lifetime Firmaments multiply
+   Aether by the twentieth power, preserving `(1/20) × 20 = 1`. The reset wipes
+   every lower currency and counter, including the Eschaton cycle; Firmaments,
+   lifetime Firmaments, Firmament Edicts, the Aetheric Lattice, and every older
+   permanent investment survive. Rewards are read from the threshold, never from
+   overshoot, and a failed reset does not mutate state.
+2. **Firmament Edicts.** Six Aether-and-Firmament tracks: Abundance (×2 Aether),
+   Current (×1.8 flux), Harmony (×1.7 resonance), Return (×1.7 condensed Aether),
+   Recurrence (×1.5 every reset reward), and the End (×1.6 Eschaton gain). Each
+   level costs `1e96×` Aether and `1e78×` Firmaments — the +6 exponent step of
+   the deep shops — against effects of at most ×2, and every base price above
+   `1e1000` is a decimal string. Purchases are atomic dual-currency charges.
+3. **Firmament tiers.** The Fish Number Engine (`1.2e66` base) and Xi Function
+   Reactor (`1.8e68`) continue the strictly decreasing value-per-Aether chain
+   behind the Loader Number Engine. They join production, automation, and saves
+   through the existing tier tables with no parallel code path.
+4. **Firmament Relay and save v20.** The relay is appended at the deepest end of
+   the relay order (it never proceeds below a deeper ready reset, and it obeys
+   the 60-second run-age floor). `migrateV19` inserts the Firmament slot at the
+   historical nine-entry deep boundary and preserves every legacy relay flag;
+   the two new state pairs plus `firmamentEdicts` are serialized and sanitized
+   field by field, and `SAVE_VERSION` moved to 20.
+
+## Verification
+
+`test/expansion20.test.js` (13 tests) covers the threshold and multiplier
+invariants, overshoot immunity, the complete wipe and every survival, failed
+reset atomicity, deepest-first automation, Edict atomicity and price-decimal
+safety, every Edict route back to Aether, the finite-budget stagnation probe,
+the tier value chain, v19 migration, tamper repair, and save round-trip.
+
+# Expansion 21 — Code Audit
+
+## Pre-implementation findings
+
+1. **Seventeen hand-written shops.** Attunements, Laws, Vows, Edicts, Accords,
+   Decrees, Doctrines, Tenets, Sigils, Seals, Mandates, Crests, Crowns, Mirrors,
+   Verdicts, and Firmament Edicts each carried their own cost function, mods
+   function, purchase function, and validation. The bodies were the same
+   dual-currency formula with different constants, so the deep shops had already
+   drifted apart (two returned a different cost shape than the rest, and two
+   charged before checking the second currency). Replaced with one `SHOP_DEFS`
+   table plus `shopCost` / `shopMods` / `buyShopLevel`; the seventeen public
+   names (`lawCost`, `buyLaw`, …) stay as thin wrappers so no caller or test had
+   to change.
+2. **Nineteen-level nested ternary in automation.** `runAutomation` resolved
+   which reset to fire through a hand-written ternary chain that had to be edited
+   every time a rung was added — and the header readiness text and the Resets
+   panel each re-derived the same "deepest ready layer" logic independently.
+   Extracted to a single `RESET_LADDER` table with `RESET_IDS` and
+   `deepestReadyReset`, consumed by automation, the readiness chip, and the
+   panel. Automation now also *returns* earlier if the deepest ready rung's relay
+   is missing, which the old ternary could not express.
+3. **Milestone cache keyed only by step count.** `genMilestoneMult` memoised on
+   the number of milestones, which is correct only while the per-milestone power
+   is a constant. Re-keyed on `power|steps` (with a bounded cache) before adding
+   anything that changes the power.
+4. **Dead exports and a dead branch.** `SHOP_IDS` was exported and never used,
+   and the old UI carried view aliases for panels that no longer existed as
+   tabs. The zero-use export is gone; the view aliases are now internal aliases
+   onto the five real workspaces, covered by the render sweep.
+5. **No discovery layer at all.** Every currency tile, tab, shop and rung was
+   visible from the first frame: a new player met nineteen reset layers and
+   seventeen shops at once, in a ten-tab row with no grouping and no badges.
+
+## New mechanic: the Aetheric Lattice
+
+6. **Rules, not another multiplier.** The Lattice is the first permanent layer
+   that rewrites existing rules instead of stacking a bonus: each *weave* raises
+   the generator count-milestone base from ×1.25 to ×1.25 + ×0.15·weaves **and**
+   sharpens the per-tier Upgrade step from ×3 towards ×8 (+0.05 per weave, capped
+   at 100 weaves), for every tier, permanently. A tier on three milestones goes
+   from ×1.95 to ×2.74 with one weave, and the payoff grows with the milestone
+   depth a player already holds. The Upgrade half exists because the milestone
+   half only reaches tiers that hold many units: in the measured 24-hour run the
+   deep tiers sit at one unit each, so on the deepest state the milestone half
+   lifted the tier it helped by ×81,500 — and that tier was `1e-332` of total
+   production — while the capped Upgrade half is worth `7.9e63` on the same tier. The `×8` cap keeps the Upgrade step strictly below
+   the `×10` Upgrade price, so the increment law survives the new layer (proved
+   by a test, not by inspection).
+7. **Sovereignty and stagnation.** A weave costs Aether **and** Resonance, and
+   its only output is more Aether production — nothing else is priced in weaves,
+   and no secondary currency is spent to buy one. Aether cost grows ×1e10 per
+   weave and Resonance cost ×4, while both halves of the payoff are bounded (the
+   milestone base grows linearly and the Upgrade step is capped), so the value of
+   a weave falls monotonically (verified by the simulator). The weave
+   counter is capped at `LATTICE_MAX_WEAVES` and clamped on load.
+8. **Earned, then automated.** `buyWeave` refuses with `reason:"locked"` until
+   the first Convergence, which is also the moment the panel and its rail tile
+   are disclosed. The Lattice Relay weaves at most twice per pass **and only out
+   of reserve** — a weave must cost at most 1% of the Aether bank and 5% of the
+   Resonance bank — so a long catch-up frame or a huge stock cannot be drained
+   into one weave. (The first implementation had no reserve rule; the 1-hour
+   simulation immediately showed a relay spending a run's entire Aether on one
+   weave and stalling production by seven orders of magnitude — 1.09e77 lifetime
+   Aether against the pre-expansion 1.84e84. Two integer comparisons fixed it,
+   and the 1-hour pacing now matches the baseline exactly.)
+
+## Progressive disclosure and navigation
+
+9. **Everything gates.** A `UNLOCK_RULES` registry (38 entries: 19 currencies and
+   19 shops) drives the rail, the section bars, the panels, and the reset
+   teasers. `isUnlocked` answers from the persisted flag first and from the live
+   predicate second, so a mechanic appears the frame it is earned and can never
+   disappear into a deep reset. `syncUnlocks` runs once per advance step and
+   writes the flags into the save.
+10. **Only the next step is teased.** Locked workspaces show `Locked · Conduits`
+    plus one line of copy (`Next unlocked · Conduits — produce Resonance`), and
+    the Resets panel shows exactly one locked rung — the next one — with its
+    requirement. Nothing else about the future ladder is on screen.
+11. **Zero-hunt navigation.** Five workspaces (Produce, Permanent, Automation,
+    Resets, Records) with a scrollable section bar inside the two that hold many
+    mechanics; a persistent rail that always shows Aether, its rate, and every
+    earned currency; affordability badges on the workspace tabs; and a
+    reset-readiness chip that opens the Resets workspace directly. The rail is
+    anchored, the panel is a single scroll region, and the header never rebuilds.
+12. **One renderer per shape.** The UI is now table-driven (`HEADER_FIELDS`,
+    `SHOPS`, `LADDER`, `RELAY_GROUPS`): adding a shop or a rung means adding a
+    row, not writing a panel. The panel HTML is diffed against the last frame, a
+    press in flight defers the rebuild (so a click is never eaten by a re-render
+    landing between pointer-down and pointer-up), and the header writes are
+    guarded per field.
+
+## Post-wire audit
+
+- **Orphans:** a node sweep over every export reports no unused engine or config
+  exports outside their module (`SHOP_IDS` was removed; the remaining
+  `*Mods`/`relayCost`/"shop" names are internal-use exports called inside
+  `engine.js`). Every `data-action` the UI emits (49) has a handler in
+  `js/main.js`, and every handler has a live action. No CSS class is defined
+  without being rendered, and every class the UI emits now has a rule
+  (`.section-tabs`, `.tab-badge`, `.row.afford`, `.row.locked`, `.gauge`,
+  `.teaser`, `.readiness`, `.hint.deepest`, `.hidden` were added). Every
+  `index.html` id is referenced; every referenced id exists.
+- **A trap found by measuring:** the Upgrade half of the Lattice first shipped
+  without an exemption from the deep-stack *surcharge*, and the surcharge is
+  computed from the same upgrade stack it sharpened. Weaving therefore raised
+  both a tier's output and the price of its future units, and the two cancelled:
+  the 24-hour run came out *below* the pre-expansion baseline. The surcharge now
+  uses the base ×3 step, so a weave sharpens output without inflating prices
+  (`genUnitCost` is identical at 0 and 353 weaves, asserted by a test), and a
+  tier with 150 Upgrade levels gains `7.9e63` production at full weave.
+- **Numbers:** a googology-scale state (every tier at 1e6 units, every shop
+  unlocked, `weaves = 1e6`, `aether = 1.2e203434`) renders all 27 views with no
+  `undefined` / `NaN` / `Infinity`; `weaveCost` at the cap is finite on both
+  currencies; hostile `weaves` values (`-5`, `NaN`, `"12"`) collapse to 0; a
+  locked weave charges nothing; a capped weave charges nothing.
+- **Save integrity:** `serialize`/`deserialize` now carry `weaves` and `unlocks`.
+  `migrateV20` remaps relays **by id** (`C.RELAYS` order minus the new slot)
+  rather than by offset, so the legacy Ascension flag keeps its own slot and the
+  new Lattice slot arrives off; unknown unlock keys are dropped, falsy flags are
+  normalized to 0, and earned flags are re-inferred by `syncUnlocks` on load. A
+  new test asserts every `createState` field is either saved or on a declared
+  transient allowlist, so a future field cannot be silently forgotten.
+- **Performance:** a full panel render on a saturated state (every tier at 1e6
+  units, every shop unlocked, 1e6 weaves) is ~2.0 ms and runs on the 400 ms
+  cadence; the header costs ~0.76 ms per frame at 10 Hz; `advance` is ~0.81 ms per
+  tick. No per-frame DOM rebuild, no `getElementById` on the frame path. No per-frame DOM rebuild, no `getElementById` on the
+  frame path.
+- **Copy:** no iteration number or codename is rendered anywhere
+  (`test/ui.test.js` enforces it); "The deepest reset." is generated once, on
+  the deepest *visible* rung, so it follows the player's progress instead of
+  being hard-coded on one layer.
+
+## Verification
+
+- `npm test` — **472 tests, 0 failures** (445 before this iteration, plus 25 in
+  `test/expansion21.test.js` and 2 new UI gating tests). The new suite covers the milestone-power formula
+  and cache, weave-cost scaling on both currencies, atomic purchases, the
+  unlock-after-Convergence gate, the relay's surplus rule and per-pass cap,
+  unlock-flag inference and idempotence, the shared reset ladder and
+  deepest-first automation, v20 → v21 migration by name, hostile payload
+  clamping, save-key completeness, and the separateness of the Lattice from the
+  reset currencies. Fixtures for iterations 10–20 gained the new relay id and the
+  version pin was bumped, and the UI gating-sensitive tests now seed the layer
+  they assert on instead of rendering a fresh save.
+- `npm run simulate` — a **24-hour** run exits 0 with no `NaN` / `Infinity` /
+  `undefined` in the log. It reaches 831 Convergences (827 on the previous
+  build), five Unbindings, two Realizations, one Confluence and one Apotheosis,
+  with 353 weaves at milestone power ×54.2, 90 levels of every Aether Law, 865
+  Attunement levels, 16 of 38 unlocks discovered and `2.5e7407` lifetime Aether
+  (`1.6e7402` without the Lattice). All thirty generator tiers are used. A
+  **1-hour** run is identical to the previous build to the digit (`1.836e84`
+  lifetime Aether, 8 of 30 tiers), because the Lattice is unreachable before the
+  first Convergence at 1 h 29 m. The simulator also reports the weave count,
+  milestone power, unlock coverage, and proves that the value of a weave falls
+  monotonically from the first to the sixty-fourth while the price at the cap
+  stays finite (`1.0e10000006` Aether, `9.8e602060` Resonance).

@@ -58,10 +58,20 @@ function assertGenerator(i) {
   }
 }
 
+/**
+ * The per-level Upgrade multiplier right now. The Aetheric Lattice sharpens it
+ * from C.UPG_POWER towards C.UPG_POWER + step x cap, which stays strictly below
+ * C.UPG_COST_MULT so an Upgrade level always costs more than it multiplies.
+ */
+export function upgradePower(state) {
+  const woven = Math.min(weavesOf(state), C.LATTICE_UPGRADE_CAP);
+  return D(C.UPG_POWER).add(D(C.LATTICE_UPGRADE_STEP).mul(woven));
+}
+
 /** The multiplier a tier has earned from its own Upgrades and Conduits. */
 export function genStackMult(state, i) {
   assertGenerator(i);
-  return D(C.UPG_POWER)
+  return upgradePower(state)
     .pow(state.upg[i])
     .mul(D(C.CONDUITS[i].power).pow(state.conduits[i]));
 }
@@ -74,7 +84,13 @@ export function genStackMult(state, i) {
  * pricing every upgrade into every unit from level one (AUDIT finding 36).
  */
 export function genStackCostMult(state, i) {
-  return Decimal.max(D(1), genStackMult(state, i).div(C.GEN_STACK_FREE_MULT));
+  // Deliberately built from the *base* Upgrade step, not from the woven one: the
+  // Aetheric Lattice is a global rule, so it sharpens a tier's output without
+  // also inflating the price of the units the player has not bought yet.
+  const stack = D(C.UPG_POWER)
+    .pow(state.upg[i])
+    .mul(D(C.CONDUITS[i].power).pow(state.conduits[i]));
+  return Decimal.max(D(1), stack.div(C.GEN_STACK_FREE_MULT));
 }
 
 export function genUnitCost(state, i) {
@@ -105,20 +121,30 @@ export function genMilestoneSteps(count) {
 }
 
 /**
- * Cached milestone multipliers, indexed by step count. Decimals are immutable,
- * so one instance per step can be shared by every tier and every call site:
- * this keeps the production hot path free of a `pow` per tier per frame.
+ * Cached milestone multipliers, keyed by `power|steps`. Decimals are immutable,
+ * so one instance per pair can be shared by every tier and every call site:
+ * this keeps the production hot path free of a `pow` per tier per frame. The
+ * key includes the power because the Aetheric Lattice raises it permanently.
  */
-const MILESTONE_MULT = [];
+const MILESTONE_MULT = new Map();
+const MILESTONE_CACHE_LIMIT = 1024;
 
-/** Multiplier contributed by the milestones reached at `count` units. */
-export function genMilestoneMultFor(count) {
+/**
+ * Multiplier contributed by the milestones reached at `count` units, at
+ * milestone power `power` (the base game's GEN_MILESTONE_POWER unless the
+ * Aetheric Lattice has been woven).
+ */
+export function genMilestoneMultFor(count, power = C.GEN_MILESTONE_POWER) {
   const steps = genMilestoneSteps(count);
   if (steps === 0) return Decimal.ONE;
-  let mult = MILESTONE_MULT[steps];
+  const key = `${power}|${steps}`;
+  let mult = MILESTONE_MULT.get(key);
   if (!mult) {
-    mult = D(C.GEN_MILESTONE_POWER).pow(steps);
-    MILESTONE_MULT[steps] = mult;
+    // A tampered save can ask for an unbounded number of distinct powers; the
+    // cache is cleared rather than allowed to grow without bound.
+    if (MILESTONE_MULT.size >= MILESTONE_CACHE_LIMIT) MILESTONE_MULT.clear();
+    mult = D(power).pow(steps);
+    MILESTONE_MULT.set(key, mult);
   }
   return mult;
 }
@@ -126,7 +152,7 @@ export function genMilestoneMultFor(count) {
 /** Multiplier contributed by tier `i`'s current unit count. */
 export function genMilestoneMult(state, i) {
   assertGenerator(i);
-  return genMilestoneMultFor(state.gens[i]);
+  return genMilestoneMultFor(state.gens[i], milestonePower(state));
 }
 
 /** Next count at which tier `i` gains another milestone (null once capped). */
@@ -148,7 +174,7 @@ export function genAetherOutput(state, i) {
   assertGenerator(i);
   return D(C.GENERATORS[i].aether)
     .mul(state.gens[i])
-    .mul(D(C.UPG_POWER).pow(state.upg[i]))
+    .mul(upgradePower(state).pow(state.upg[i]))
     .mul(conduitAetherMult(state, i))
     .mul(genMilestoneMult(state, i));
 }
@@ -167,9 +193,9 @@ export function genFluxOutput(state, i) {
 export function genMarginalAether(state, i) {
   assertGenerator(i);
   return D(C.GENERATORS[i].aether)
-    .mul(D(C.UPG_POWER).pow(state.upg[i]))
+    .mul(upgradePower(state).pow(state.upg[i]))
     .mul(conduitAetherMult(state, i))
-    .mul(genMilestoneMultFor(state.gens[i] + 1));
+    .mul(genMilestoneMultFor(state.gens[i] + 1, milestonePower(state)));
 }
 
 export function genBulkCost(state, i, k) {
@@ -274,637 +300,413 @@ export function conduitValue(state, i) {
 }
 
 // ---- Attunements (Echo shop) ----------------------------------------------
+// Echoes are the Transcendence currency. Their *lifetime* total (echoTotal)
+// drives the passive global multiplier, so spending banked Echoes can never
+// weaken the player — the shop is pure upside, not a trap. Costs grow 8x per
+// level while effects grow at most 2x per level, so the shop always stagnates.
+//
+// Every permanent shop below (Attunements, Aether Laws, Vows, Edicts, Accords,
+// Decrees, Doctrines, Tenets, Sigils, Seals, Mandates, Crests, Crowns, Mirrors,
+// Verdicts, Firmament Edicts) has exactly the same shape: a list of tracks, an
+// optional Aether price, and one banked-currency price, both growing
+// geometrically per level. That shape used to be written out seventeen times,
+// which is how the price curves drifted apart between expansions. It is now one
+// table plus one formula, so a new shop is a data row — and every shop is
+// automatically atomic (both balances are checked before either is charged).
 
-function assertAttunement(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.ATTUNEMENTS.length) {
-    throw new RangeError(`attunement index ${i}`);
+const SHOP_DEFS = [
+  {
+    id: "attunement", tracks: C.ATTUNEMENTS, levels: "attunements",
+    currency: "echoes", baseField: "baseCost", currencyMult: C.ATTUNEMENT_COST_MULT,
+  },
+  {
+    id: "law", tracks: C.AETHER_LAWS, levels: "laws",
+    currency: "axioms", baseField: "baseAxioms", aetherField: "baseAether",
+    aetherMult: C.LAW_AETHER_COST_MULT, currencyMult: C.LAW_AXIOM_COST_MULT,
+  },
+  {
+    id: "vow", tracks: C.VOWS, levels: "vows",
+    currency: "essence", baseField: "baseCost", currencyMult: C.VOW_COST_MULT,
+  },
+  {
+    id: "edict", tracks: C.AEON_EDICTS, levels: "edicts",
+    currency: "aeons", baseField: "baseAeons", aetherField: "baseAether",
+    aetherMult: C.EDICT_AETHER_COST_MULT, currencyMult: C.EDICT_AEON_COST_MULT,
+  },
+  {
+    id: "accord", tracks: C.LUMINARY_ACCORDS, levels: "accords",
+    currency: "luminaries", baseField: "baseLuminaries", aetherField: "baseAether",
+    aetherMult: C.ACCORD_AETHER_COST_MULT, currencyMult: C.ACCORD_LUMINARY_COST_MULT,
+  },
+  {
+    id: "decree", tracks: C.ZENITH_DECREES, levels: "decrees",
+    currency: "zeniths", baseField: "baseZeniths", aetherField: "baseAether",
+    aetherMult: C.DECREE_AETHER_COST_MULT, currencyMult: C.DECREE_ZENITH_COST_MULT,
+  },
+  {
+    id: "doctrine", tracks: C.ETERNITY_DOCTRINES, levels: "doctrines",
+    currency: "eternities", baseField: "baseEternities", aetherField: "baseAether",
+    aetherMult: C.DOCTRINE_AETHER_COST_MULT, currencyMult: C.DOCTRINE_ETERNITY_COST_MULT,
+  },
+  {
+    id: "tenet", tracks: C.INFINITUDE_TENETS, levels: "tenets",
+    currency: "infinitudes", baseField: "baseInfinitudes", aetherField: "baseAether",
+    aetherMult: C.TENET_AETHER_COST_MULT, currencyMult: C.TENET_INFINITUDE_COST_MULT,
+  },
+  {
+    id: "sigil", tracks: C.PARAGON_SIGILS, levels: "sigils",
+    currency: "paragons", baseField: "baseParagons", aetherField: "baseAether",
+    aetherMult: C.SIGIL_AETHER_COST_MULT, currencyMult: C.SIGIL_PARAGON_COST_MULT,
+  },
+  {
+    id: "seal", tracks: C.APEX_SEALS, levels: "seals",
+    currency: "apexes", baseField: "baseApexes", aetherField: "baseAether",
+    aetherMult: C.SEAL_AETHER_COST_MULT, currencyMult: C.SEAL_APEX_COST_MULT,
+  },
+  {
+    id: "mandate", tracks: C.ULTIMA_MANDATES, levels: "mandates",
+    currency: "ultimates", baseField: "baseUltimates", aetherField: "baseAether",
+    aetherMult: C.MANDATE_AETHER_COST_MULT, currencyMult: C.MANDATE_ULTIMA_COST_MULT,
+  },
+  {
+    id: "crest", tracks: C.PINNACLE_CRESTS, levels: "crests",
+    currency: "pinnacles", baseField: "basePinnacles", aetherField: "baseAether",
+    aetherMult: C.CREST_AETHER_COST_MULT, currencyMult: C.CREST_PINNACLE_COST_MULT,
+  },
+  {
+    id: "crown", tracks: C.SUMMIT_CROWNS, levels: "crowns",
+    currency: "summits", baseField: "baseSummits", aetherField: "baseAether",
+    aetherMult: C.CROWN_AETHER_COST_MULT, currencyMult: C.CROWN_SUMMIT_COST_MULT,
+  },
+  {
+    id: "mirror", tracks: C.HORIZON_MIRRORS, levels: "mirrors",
+    currency: "horizons", baseField: "baseHorizons", aetherField: "baseAether",
+    aetherMult: C.MIRROR_AETHER_COST_MULT, currencyMult: C.MIRROR_HORIZON_COST_MULT,
+  },
+  {
+    id: "verdict", tracks: C.ESCHATON_VERDICTS, levels: "verdicts",
+    currency: "eschatons", baseField: "baseEschatons", aetherField: "baseAether",
+    aetherMult: C.VERDICT_AETHER_COST_MULT, currencyMult: C.VERDICT_ESCHATON_COST_MULT,
+  },
+  {
+    id: "firmamentEdict", tracks: C.FIRMAMENT_EDICTS, levels: "firmamentEdicts",
+    currency: "firmaments", baseField: "baseFirmaments", aetherField: "baseAether",
+    aetherMult: C.FIRMAMENT_AETHER_COST_MULT, currencyMult: C.FIRMAMENT_COST_MULT,
+  },
+];
+
+const SHOP_BY_ID = Object.fromEntries(SHOP_DEFS.map((d) => [d.id, d]));
+
+/** The configured permanent shops, for rendering and data-driven tests. */
+
+function shopDef(id) {
+  const def = SHOP_BY_ID[id];
+  if (!def) throw new RangeError(`shop ${id}`);
+  return def;
+}
+
+function assertShopTrack(def, i) {
+  if (!Number.isInteger(i) || i < 0 || i >= def.tracks.length) {
+    throw new RangeError(`${def.id} index ${i}`);
   }
 }
 
-export function attuCost(state, i) {
-  assertAttunement(i);
-  return D(C.ATTUNEMENTS[i].baseCost).mul(D(C.ATTUNEMENT_COST_MULT).pow(state.attunements[i]));
-}
-
-/** Permanent multipliers bought with banked Echoes. */
-export function attunementMods(state) {
-  const out = {};
-  for (let i = 0; i < C.ATTUNEMENTS.length; i++) {
-    const a = C.ATTUNEMENTS[i];
-    out[a.id] = D(a.power).pow(state.attunements[i]);
-  }
-  return out;
-}
-
-// ---- Aether Laws (Aether + Axiom shop) ------------------------------------
-
-function assertLaw(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.AETHER_LAWS.length) {
-    throw new RangeError(`aether law index ${i}`);
-  }
-}
-
-export function lawCost(state, i) {
-  assertLaw(i);
-  const law = C.AETHER_LAWS[i];
-  const level = state.laws[i];
-  return {
-    aether: D(law.baseAether).mul(D(C.LAW_AETHER_COST_MULT).pow(level)),
-    axioms: D(law.baseAxioms).mul(D(C.LAW_AXIOM_COST_MULT).pow(level)),
-  };
-}
-
-/** Permanent Aether Law multipliers, keyed by Law id. */
-export function lawMods(state) {
-  const out = {};
-  for (let i = 0; i < C.AETHER_LAWS.length; i++) {
-    const law = C.AETHER_LAWS[i];
-    out[law.id] = D(law.power).pow(state.laws[i]);
-  }
-  return out;
-}
-
-// ---- Vows (permanent Essence shop) -----------------------------------------
-
-function assertVow(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.VOWS.length) {
-    throw new RangeError(`vow index ${i}`);
-  }
-}
-
-/** Essence price of the next level of Vow `i`. */
-export function vowCost(state, i) {
-  assertVow(i);
-  const v = C.VOWS[i];
-  return D(v.baseCost).mul(D(C.VOW_COST_MULT).pow(state.vows[i]));
-}
-
-/** Permanent Vow multipliers, keyed by Vow id. */
-export function vowMods(state) {
-  const out = {};
-  for (let i = 0; i < C.VOWS.length; i++) {
-    const v = C.VOWS[i];
-    out[v.id] = D(v.power).pow(state.vows[i]);
-  }
-  return out;
-}
-
-export function buyVow(state, i) {
-  assertVow(i);
-  const cost = vowCost(state, i);
-  if (state.essence.lt(cost)) return { ok: false, reason: "essence" };
-  charge(state, "essence", cost);
-  state.vows[i] += 1;
-  return { ok: true, cost };
-}
-
-// ---- Aeon Edicts (Aether + Aeon shop) --------------------------------------
-
-function assertEdict(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.AEON_EDICTS.length) {
-    throw new RangeError(`aeon edict index ${i}`);
-  }
-}
-
-/** Aether and banked-Aeon price of the next level of Edict `i`. */
-export function edictCost(state, i) {
-  assertEdict(i);
-  const edict = C.AEON_EDICTS[i];
-  const level = state.edicts[i];
-  return {
-    aether: D(edict.baseAether).mul(D(C.EDICT_AETHER_COST_MULT).pow(level)),
-    aeons: D(edict.baseAeons).mul(D(C.EDICT_AEON_COST_MULT).pow(level)),
-  };
-}
-
-/** Permanent Edict multipliers, keyed by Edict id. */
-export function edictMods(state) {
-  const out = {};
-  for (let i = 0; i < C.AEON_EDICTS.length; i++) {
-    const edict = C.AEON_EDICTS[i];
-    out[edict.id] = D(edict.power).pow(state.edicts[i]);
-  }
-  return out;
+/** Levels of one shop track, tolerant of a short or tampered save array. */
+function shopLevel(state, def, i) {
+  return safeCounter(state[def.levels] && state[def.levels][i]);
 }
 
 /**
- * Edicts are atomic dual-currency purchases. Check both balances before
- * charging either one, just like Aether Laws, so a failed purchase cannot
- * leave a player with a partially paid level.
+ * Price of the next level of one shop track: `{ aether?, [currency]: price }`.
+ * Aether is part of every deep shop so the primary currency never drops out of
+ * the deepest progression; the banked-currency half is what keeps the shop
+ * finite against each layer's income.
  */
-export function buyEdict(state, i) {
-  assertEdict(i);
-  const cost = edictCost(state, i);
-  if (state.aether.lt(cost.aether) || state.aeons.lt(cost.aeons)) {
-    return { ok: false, reason: "resources" };
+export function shopCost(id, state, i) {
+  const def = shopDef(id);
+  assertShopTrack(def, i);
+  const track = def.tracks[i];
+  const level = shopLevel(state, def, i);
+  const cost = {};
+  if (def.aetherField) {
+    cost.aether = D(track[def.aetherField]).mul(D(def.aetherMult).pow(level));
   }
-  charge(state, "aether", cost.aether);
-  charge(state, "aeons", cost.aeons);
-  state.edicts[i] += 1;
+  cost[def.currency] = D(track[def.baseField]).mul(D(def.currencyMult).pow(level));
+  return cost;
+}
+
+/** Permanent multipliers of one shop, keyed by track id. */
+export function shopMods(id, state) {
+  const def = shopDef(id);
+  const out = {};
+  for (let i = 0; i < def.tracks.length; i++) {
+    out[def.tracks[i].id] = D(def.tracks[i].power).pow(shopLevel(state, def, i));
+  }
+  return out;
+}
+
+/** One atomic shop purchase: check both balances, then charge both. */
+export function buyShopLevel(id, state, i) {
+  const def = shopDef(id);
+  const cost = shopCost(id, state, i);
+  const banked = state[def.currency];
+  const aetherOk = !cost.aether || state.aether.gte(cost.aether);
+  if (!banked || !aetherOk || banked.lt(cost[def.currency])) {
+    return { ok: false, reason: cost.aether && !aetherOk ? "resources" : def.currency };
+  }
+  if (cost.aether) charge(state, "aether", cost.aether);
+  charge(state, def.currency, cost[def.currency]);
+  state[def.levels][i] = shopLevel(state, def, i) + 1;
   return { ok: true, cost };
 }
 
-// ---- Luminary Accords (Aether + Luminary shop) ----------------------------
+export const attuCost = (state, i) => shopCost("attunement", state, i).echoes;
+export const attunementMods = (state) => shopMods("attunement", state);
+export const buyAttunement = (state, i) => buyShopLevel("attunement", state, i);
 
-function assertAccord(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.LUMINARY_ACCORDS.length) {
-    throw new RangeError(`luminary accord index ${i}`);
-  }
+export const lawCost = (state, i) => shopCost("law", state, i);
+export const lawMods = (state) => shopMods("law", state);
+export const buyLaw = (state, i) => buyShopLevel("law", state, i);
+
+export const vowCost = (state, i) => shopCost("vow", state, i).essence;
+export const vowMods = (state) => shopMods("vow", state);
+export const buyVow = (state, i) => buyShopLevel("vow", state, i);
+
+export const edictCost = (state, i) => shopCost("edict", state, i);
+export const edictMods = (state) => shopMods("edict", state);
+export const buyEdict = (state, i) => buyShopLevel("edict", state, i);
+
+export const accordCost = (state, i) => shopCost("accord", state, i);
+export const accordMods = (state) => shopMods("accord", state);
+export const buyAccord = (state, i) => buyShopLevel("accord", state, i);
+
+export const decreeCost = (state, i) => shopCost("decree", state, i);
+export const decreeMods = (state) => shopMods("decree", state);
+export const buyDecree = (state, i) => buyShopLevel("decree", state, i);
+
+export const doctrineCost = (state, i) => shopCost("doctrine", state, i);
+export const doctrineMods = (state) => shopMods("doctrine", state);
+export const buyDoctrine = (state, i) => buyShopLevel("doctrine", state, i);
+
+export const tenetCost = (state, i) => shopCost("tenet", state, i);
+export const tenetMods = (state) => shopMods("tenet", state);
+export const buyTenet = (state, i) => buyShopLevel("tenet", state, i);
+
+export const sigilCost = (state, i) => shopCost("sigil", state, i);
+export const sigilMods = (state) => shopMods("sigil", state);
+export const buySigil = (state, i) => buyShopLevel("sigil", state, i);
+
+export const sealCost = (state, i) => shopCost("seal", state, i);
+export const sealMods = (state) => shopMods("seal", state);
+export const buySeal = (state, i) => buyShopLevel("seal", state, i);
+
+export const mandateCost = (state, i) => shopCost("mandate", state, i);
+export const mandateMods = (state) => shopMods("mandate", state);
+export const buyMandate = (state, i) => buyShopLevel("mandate", state, i);
+
+export const crestCost = (state, i) => shopCost("crest", state, i);
+export const crestMods = (state) => shopMods("crest", state);
+export const buyCrest = (state, i) => buyShopLevel("crest", state, i);
+
+export const crownCost = (state, i) => shopCost("crown", state, i);
+export const crownMods = (state) => shopMods("crown", state);
+export const buyCrown = (state, i) => buyShopLevel("crown", state, i);
+
+export const mirrorCost = (state, i) => shopCost("mirror", state, i);
+export const mirrorMods = (state) => shopMods("mirror", state);
+export const buyMirror = (state, i) => buyShopLevel("mirror", state, i);
+
+export const verdictCost = (state, i) => shopCost("verdict", state, i);
+export const verdictMods = (state) => shopMods("verdict", state);
+export const buyVerdict = (state, i) => buyShopLevel("verdict", state, i);
+
+export const firmamentEdictCost = (state, i) => shopCost("firmamentEdict", state, i);
+export const firmamentEdictMods = (state) => shopMods("firmamentEdict", state);
+export const buyFirmamentEdict = (state, i) => buyShopLevel("firmamentEdict", state, i);
+
+// ---- Aetheric Lattice (permanent, rule-changing) --------------------------
+//
+// The Lattice is the one permanent layer that changes a rule instead of adding
+// another multiplier: it raises the base a generator count milestone pays. A
+// tier with `n` units has passed `s = floor(log2(n / 25)) + 1` milestones, so
+// its output carries `power^s`; weaving lifts `power` above the base 1.25.
+//
+// It therefore rewards breadth and long runs at *every* stage instead of
+// nudging a single number, and it cannot run away: the unit price still grows
+// GEN_COST_MULT^n (exponential in the count) against a milestone factor that is
+// only a power of the count. Power grows linearly while the price grows
+// geometrically, so each weave is worth strictly less than the last.
+
+/** Weave levels, tolerant of a short or tampered save. */
+export function weavesOf(state) {
+  return Math.min(C.LATTICE_MAX_WEAVES, safeCounter(state.weaves));
 }
 
-/** Aether and banked-Luminary price of the next level of Accord `i`. */
-export function accordCost(state, i) {
-  assertAccord(i);
-  const accord = C.LUMINARY_ACCORDS[i];
-  const level = state.accords[i];
+/** Base multiplier one generator count milestone pays right now. */
+export function milestonePower(state) {
+  return D(C.GEN_MILESTONE_POWER).add(D(C.LATTICE_POWER_STEP).mul(weavesOf(state)));
+}
+
+/** Aether and Resonance price of the next weave. */
+export function weaveCost(state) {
+  const level = weavesOf(state);
   return {
-    aether: D(accord.baseAether).mul(D(C.ACCORD_AETHER_COST_MULT).pow(level)),
-    luminaries: D(accord.baseLuminaries).mul(D(C.ACCORD_LUMINARY_COST_MULT).pow(level)),
+    aether: D(C.LATTICE_AETHER_BASE).mul(D(C.LATTICE_AETHER_MULT).pow(level)),
+    resonance: D(C.LATTICE_RESONANCE_BASE).mul(D(C.LATTICE_RESONANCE_MULT).pow(level)),
   };
 }
 
-/** Permanent Accord multipliers, keyed by Accord id. */
-export function accordMods(state) {
-  const out = {};
-  for (let i = 0; i < C.LUMINARY_ACCORDS.length; i++) {
-    const accord = C.LUMINARY_ACCORDS[i];
-    out[accord.id] = D(accord.power).pow(state.accords[i]);
+export function canWeave(state) {
+  if (safeCounter(state.conv) < C.LATTICE_UNLOCK_CONVERGENCE) return false;
+  const cost = weaveCost(state);
+  return weavesOf(state) < C.LATTICE_MAX_WEAVES &&
+    state.aether.gte(cost.aether) &&
+    state.resonance.gte(cost.resonance);
+}
+
+/** Weave one Lattice level. Atomic: both balances are checked first. */
+export function buyWeave(state) {
+  // The Lattice is earned, not merely expensive: it is part of the Axiom cycle
+  // and stays unreachable — for the player and for the Lattice Relay alike —
+  // until the first Convergence has happened.
+  if (safeCounter(state.conv) < C.LATTICE_UNLOCK_CONVERGENCE) {
+    return { ok: false, reason: "locked" };
   }
-  return out;
+  if (weavesOf(state) >= C.LATTICE_MAX_WEAVES) return { ok: false, reason: "cap" };
+  const cost = weaveCost(state);
+  if (state.aether.lt(cost.aether) || state.resonance.lt(cost.resonance)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "resonance", cost.resonance);
+  state.weaves = weavesOf(state) + 1;
+  return { ok: true, cost };
+}
+
+// ---- progressive disclosure ----------------------------------------------
+//
+// Advanced mechanics are hidden until they are earned, so a new player is not
+// handed nineteen reset layers and seventeen shops on the first frame. The
+// predicates are deliberately cheap (counters and currency existence, never
+// requirement math) because `syncUnlocks` runs from the game loop, and the
+// resulting flags are saved: once a shop, currency or rung has been discovered,
+// a deep reset can never take it off the screen again.
+
+const UNLOCK_RULES = [
+  { id: "resonance", label: "Resonance", need: "buy a resonator",
+    when: (s) => s.resonance.gt(0) || s.resGens.some((n) => n > 0) },
+  { id: "conduits", label: "Conduits", need: "produce Resonance",
+    sameAs: "resonance" },
+  { id: "stardust", label: "Stardust", need: "Ascend once",
+    when: (s) => s.asc > 0 || s.stardust.gt(0) },
+  { id: "cores", label: "Cores", need: "collapse a Singularity",
+    when: (s) => s.sing > 0 || s.cores.gt(0) },
+  { id: "echoes", label: "Echoes", need: "Transcend once",
+    when: (s) => s.trans > 0 || s.echoes.gt(0) || s.echoTotal.gt(0) },
+  { id: "attunements", label: "Attunements", need: "earn Echoes",
+    sameAs: "echoes" },
+  { id: "axioms", label: "Axioms", need: "Converge once",
+    when: (s) => s.conv > 0 || s.axiomTotal.gt(0) || s.axioms.gt(0) },
+  { id: "laws", label: "Aether Laws", need: "earn Axioms", sameAs: "axioms" },
+  { id: "lattice", label: "Aetheric Lattice", need: "Converge once",
+    when: (s) => s.conv >= C.LATTICE_UNLOCK_CONVERGENCE || s.axiomTotal.gt(0) || s.axioms.gt(0) },
+  { id: "essence", label: "Essence", need: "Unbind once",
+    when: (s) => s.unbind > 0 || s.essenceTotal.gt(0) || s.essence.gt(0) },
+  { id: "vows", label: "Vows", need: "earn Essence", sameAs: "essence" },
+  { id: "novae", label: "Novae", need: "Realize once",
+    when: (s) => s.realize > 0 || s.novaTotal.gt(0) || s.novae.gt(0) },
+  { id: "aeons", label: "Aeons", need: "Confluence once",
+    when: (s) => s.confluence > 0 || s.aeonTotal.gt(0) || s.aeons.gt(0) },
+  { id: "edicts", label: "Aeon Edicts", need: "earn Aeons", sameAs: "aeons" },
+  { id: "luminaries", label: "Luminaries", need: "reach Apotheosis",
+    when: (s) => s.apotheosis > 0 || s.luminaryTotal.gt(0) || s.luminaries.gt(0) },
+  { id: "accords", label: "Luminary Accords", need: "earn Luminaries", sameAs: "luminaries" },
+  { id: "zeniths", label: "Zeniths", need: "reach Zenith",
+    when: (s) => s.zenith > 0 || s.zenithTotal.gt(0) || s.zeniths.gt(0) },
+  { id: "decrees", label: "Zenith Decrees", need: "earn Zeniths", sameAs: "zeniths" },
+  { id: "eternities", label: "Eternities", need: "reach Eternity",
+    when: (s) => s.eternity > 0 || s.eternityTotal.gt(0) || s.eternities.gt(0) },
+  { id: "doctrines", label: "Eternity Doctrines", need: "earn Eternities", sameAs: "eternities" },
+  { id: "infinitudes", label: "Infinitudes", need: "reach Infinitude",
+    when: (s) => s.infinitude > 0 || s.infinitudeTotal.gt(0) || s.infinitudes.gt(0) },
+  { id: "tenets", label: "Infinitude Tenets", need: "earn Infinitudes", sameAs: "infinitudes" },
+  { id: "paragons", label: "Paragons", need: "reach Paragon",
+    when: (s) => s.paragon > 0 || s.paragonTotal.gt(0) || s.paragons.gt(0) },
+  { id: "sigils", label: "Paragon Sigils", need: "earn Paragons", sameAs: "paragons" },
+  { id: "apexes", label: "Apexes", need: "reach Apex",
+    when: (s) => s.apex > 0 || s.apexTotal.gt(0) || s.apexes.gt(0) },
+  { id: "seals", label: "Apex Seals", need: "earn Apexes", sameAs: "apexes" },
+  { id: "ultimates", label: "Ultimates", need: "reach Ultima",
+    when: (s) => s.ultima > 0 || s.ultimaTotal.gt(0) || s.ultimates.gt(0) },
+  { id: "mandates", label: "Ultima Mandates", need: "earn Ultimates", sameAs: "ultimates" },
+  { id: "pinnacles", label: "Pinnacles", need: "reach Pinnacle",
+    when: (s) => s.pinnacle > 0 || s.pinnacleTotal.gt(0) || s.pinnacles.gt(0) },
+  { id: "crests", label: "Pinnacle Crests", need: "earn Pinnacles", sameAs: "pinnacles" },
+  { id: "summits", label: "Summits", need: "reach Summit",
+    when: (s) => s.summit > 0 || s.summitTotal.gt(0) || s.summits.gt(0) },
+  { id: "crowns", label: "Summit Crowns", need: "earn Summits", sameAs: "summits" },
+  { id: "horizons", label: "Horizons", need: "reach Horizon",
+    when: (s) => s.horizon > 0 || s.horizonTotal.gt(0) || s.horizons.gt(0) },
+  { id: "mirrors", label: "Horizon Mirrors", need: "earn Horizons", sameAs: "horizons" },
+  { id: "eschatons", label: "Eschatons", need: "reach Eschaton",
+    when: (s) => s.eschaton > 0 || s.eschatonTotal.gt(0) || s.eschatons.gt(0) },
+  { id: "verdicts", label: "Eschaton Verdicts", need: "earn Eschatons", sameAs: "eschatons" },
+  { id: "firmaments", label: "Firmaments", need: "reach Firmament",
+    when: (s) => s.firmament > 0 || s.firmamentTotal.gt(0) || s.firmaments.gt(0) },
+  { id: "firmamentEdicts", label: "Firmament Edicts", need: "earn Firmaments", sameAs: "firmaments" },
+];
+
+const UNLOCK_BY_ID = Object.fromEntries(UNLOCK_RULES.map((r) => [r.id, r]));
+
+/** Every unlock id, in reveal order (used to sanitize saves and render hints). */
+export const UNLOCK_IDS = UNLOCK_RULES.map((r) => r.id);
+
+function unlockEarned(rule, state, depth = 0) {
+  if (depth > 4) return false;
+  if (rule.when) return !!rule.when(state);
+  if (rule.sameAs) {
+    const dep = UNLOCK_BY_ID[rule.sameAs];
+    return dep ? unlockEarned(dep, state, depth + 1) : false;
+  }
+  return false;
+}
+
+/** True when a mechanic has been discovered now or in an earlier cycle. */
+export function isUnlocked(state, id) {
+  const flags = state.unlocks;
+  if (flags && flags[id]) return true;
+  const rule = UNLOCK_BY_ID[id];
+  return rule ? unlockEarned(rule, state) : true;
+}
+
+/** The copy shown next to a locked teaser ("reach Zenith", "earn Essence"). */
+export function unlockNeed(id) {
+  const rule = UNLOCK_BY_ID[id];
+  return rule ? rule.need : "";
+}
+
+export function unlockLabel(id) {
+  const rule = UNLOCK_BY_ID[id];
+  return rule ? rule.label : id;
 }
 
 /**
- * Accords are atomic dual-currency purchases. Check both balances before
- * charging either one, just like Aether Laws and Aeon Edicts, so a failed
- * purchase cannot leave a player with a partially paid level.
+ * Persist every unlock whose condition has been met. Called once per advance
+ * step and on load, so the flags always reflect the deepest cycle a save has
+ * ever reached — including cycles a later reset has since wiped.
  */
-export function buyAccord(state, i) {
-  assertAccord(i);
-  const cost = accordCost(state, i);
-  if (state.aether.lt(cost.aether) || state.luminaries.lt(cost.luminaries)) {
-    return { ok: false, reason: "resources" };
+export function syncUnlocks(state) {
+  const flags = state.unlocks && typeof state.unlocks === "object" ? state.unlocks : {};
+  let changed = flags !== state.unlocks;
+  for (const rule of UNLOCK_RULES) {
+    if (flags[rule.id]) continue;
+    if (unlockEarned(rule, state)) {
+      flags[rule.id] = 1;
+      changed = true;
+    }
   }
-  charge(state, "aether", cost.aether);
-  charge(state, "luminaries", cost.luminaries);
-  state.accords[i] += 1;
-  return { ok: true, cost };
-}
-
-// ---- Zenith Decrees (Aether + Zenith shop) -------------------------------
-
-function assertDecree(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.ZENITH_DECREES.length) {
-    throw new RangeError(`zenith decree index ${i}`);
-  }
-}
-
-/** Aether and banked-Zenith price of the next Decree level. */
-export function decreeCost(state, i) {
-  assertDecree(i);
-  const decree = C.ZENITH_DECREES[i];
-  const level = state.decrees[i];
-  return {
-    aether: D(decree.baseAether).mul(D(C.DECREE_AETHER_COST_MULT).pow(level)),
-    zeniths: D(decree.baseZeniths).mul(D(C.DECREE_ZENITH_COST_MULT).pow(level)),
-  };
-}
-
-/** Permanent Decree multipliers, keyed by Decree id. */
-export function decreeMods(state) {
-  const out = {};
-  for (let i = 0; i < C.ZENITH_DECREES.length; i++) {
-    const decree = C.ZENITH_DECREES[i];
-    out[decree.id] = D(decree.power).pow(state.decrees[i]);
-  }
-  return out;
-}
-
-/** Decrees are atomic dual-currency purchases. */
-export function buyDecree(state, i) {
-  assertDecree(i);
-  const cost = decreeCost(state, i);
-  if (state.aether.lt(cost.aether) || state.zeniths.lt(cost.zeniths)) {
-    return { ok: false, reason: "resources" };
-  }
-  charge(state, "aether", cost.aether);
-  charge(state, "zeniths", cost.zeniths);
-  state.decrees[i] += 1;
-  return { ok: true, cost };
-}
-
-// ---- Eternity Doctrines (Aether + Eternity shop) ---------------------------
-
-function assertDoctrine(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.ETERNITY_DOCTRINES.length) {
-    throw new RangeError(`eternity doctrine index ${i}`);
-  }
-}
-
-/** Aether and banked-Eternity price of the next Doctrine level. */
-export function doctrineCost(state, i) {
-  assertDoctrine(i);
-  const doctrine = C.ETERNITY_DOCTRINES[i];
-  const level = state.doctrines[i];
-  return {
-    aether: D(doctrine.baseAether).mul(D(C.DOCTRINE_AETHER_COST_MULT).pow(level)),
-    eternities: D(doctrine.baseEternities).mul(D(C.DOCTRINE_ETERNITY_COST_MULT).pow(level)),
-  };
-}
-
-/** Permanent Doctrine multipliers, keyed by Doctrine id. */
-export function doctrineMods(state) {
-  const out = {};
-  for (let i = 0; i < C.ETERNITY_DOCTRINES.length; i++) {
-    const doctrine = C.ETERNITY_DOCTRINES[i];
-    out[doctrine.id] = D(doctrine.power).pow(state.doctrines[i]);
-  }
-  return out;
-}
-
-/** Doctrines are atomic dual-currency purchases, like every deep shop. */
-export function buyDoctrine(state, i) {
-  assertDoctrine(i);
-  const cost = doctrineCost(state, i);
-  if (state.aether.lt(cost.aether) || state.eternities.lt(cost.eternities)) {
-    return { ok: false, reason: "resources" };
-  }
-  charge(state, "aether", cost.aether);
-  charge(state, "eternities", cost.eternities);
-  state.doctrines[i] += 1;
-  return { ok: true, cost };
-}
-
-// ---- Infinitude Tenets (Aether + Infinitude shop) -------------------------
-
-function assertTenet(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.INFINITUDE_TENETS.length) {
-    throw new RangeError(`infinitude tenet index ${i}`);
-  }
-}
-
-/** Aether and banked-Infinitude price of the next Tenet level. */
-export function tenetCost(state, i) {
-  assertTenet(i);
-  const tenet = C.INFINITUDE_TENETS[i];
-  const level = state.tenets[i];
-  return {
-    aether: D(tenet.baseAether).mul(D(C.TENET_AETHER_COST_MULT).pow(level)),
-    infinitudes: D(tenet.baseInfinitudes).mul(D(C.TENET_INFINITUDE_COST_MULT).pow(level)),
-  };
-}
-
-/** Permanent Tenet multipliers, keyed by Tenet id. */
-export function tenetMods(state) {
-  const out = {};
-  for (let i = 0; i < C.INFINITUDE_TENETS.length; i++) {
-    const tenet = C.INFINITUDE_TENETS[i];
-    out[tenet.id] = D(tenet.power).pow(state.tenets[i]);
-  }
-  return out;
-}
-
-/** Tenets are atomic dual-currency purchases, like every deep shop. */
-export function buyTenet(state, i) {
-  assertTenet(i);
-  const cost = tenetCost(state, i);
-  if (state.aether.lt(cost.aether) || state.infinitudes.lt(cost.infinitudes)) {
-    return { ok: false, reason: "resources" };
-  }
-  charge(state, "aether", cost.aether);
-  charge(state, "infinitudes", cost.infinitudes);
-  state.tenets[i] += 1;
-  return { ok: true, cost };
-}
-
-// ---- Paragon Sigils (Aether + Paragon shop) -------------------------------
-
-function assertSigil(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.PARAGON_SIGILS.length) {
-    throw new RangeError(`paragon sigil index ${i}`);
-  }
-}
-
-/** Aether and banked-Paragon price of the next Sigil level. */
-export function sigilCost(state, i) {
-  assertSigil(i);
-  const sigil = C.PARAGON_SIGILS[i];
-  const level = state.sigils[i];
-  return {
-    aether: D(sigil.baseAether).mul(D(C.SIGIL_AETHER_COST_MULT).pow(level)),
-    paragons: D(sigil.baseParagons).mul(D(C.SIGIL_PARAGON_COST_MULT).pow(level)),
-  };
-}
-
-/** Permanent Sigil multipliers, keyed by Sigil id. */
-export function sigilMods(state) {
-  const out = {};
-  for (let i = 0; i < C.PARAGON_SIGILS.length; i++) {
-    const sigil = C.PARAGON_SIGILS[i];
-    out[sigil.id] = D(sigil.power).pow(state.sigils[i]);
-  }
-  return out;
-}
-
-/** Sigils are atomic dual-currency purchases, like every deep shop. */
-export function buySigil(state, i) {
-  assertSigil(i);
-  const cost = sigilCost(state, i);
-  if (state.aether.lt(cost.aether) || state.paragons.lt(cost.paragons)) {
-    return { ok: false, reason: "resources" };
-  }
-  charge(state, "aether", cost.aether);
-  charge(state, "paragons", cost.paragons);
-  state.sigils[i] += 1;
-  return { ok: true, cost };
-}
-
-// ---- Apex Seals (Aether + Apex shop) --------------------------------------
-
-function assertSeal(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.APEX_SEALS.length) {
-    throw new RangeError(`apex seal index ${i}`);
-  }
-}
-
-/** Aether and banked-Apex price of the next Seal level. */
-export function sealCost(state, i) {
-  assertSeal(i);
-  const seal = C.APEX_SEALS[i];
-  const level = state.seals[i];
-  return {
-    aether: D(seal.baseAether).mul(D(C.SEAL_AETHER_COST_MULT).pow(level)),
-    apexes: D(seal.baseApexes).mul(D(C.SEAL_APEX_COST_MULT).pow(level)),
-  };
-}
-
-/** Permanent Seal multipliers, keyed by Seal id. */
-export function sealMods(state) {
-  const out = {};
-  for (let i = 0; i < C.APEX_SEALS.length; i++) {
-    const seal = C.APEX_SEALS[i];
-    out[seal.id] = D(seal.power).pow(state.seals[i]);
-  }
-  return out;
-}
-
-/** Seals are atomic dual-currency purchases, like every deep shop. */
-export function buySeal(state, i) {
-  assertSeal(i);
-  const cost = sealCost(state, i);
-  if (state.aether.lt(cost.aether) || state.apexes.lt(cost.apexes)) {
-    return { ok: false, reason: "resources" };
-  }
-  charge(state, "aether", cost.aether);
-  charge(state, "apexes", cost.apexes);
-  state.seals[i] += 1;
-  return { ok: true, cost };
-}
-
-// ---- Ultima Mandates (Aether + Ultima shop) --------------------------------
-
-function assertMandate(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.ULTIMA_MANDATES.length) {
-    throw new RangeError(`ultima mandate index ${i}`);
-  }
-}
-
-/** Aether and banked-Ultima price of the next Mandate level. */
-export function mandateCost(state, i) {
-  assertMandate(i);
-  const mandate = C.ULTIMA_MANDATES[i];
-  const level = state.mandates[i];
-  return {
-    aether: D(mandate.baseAether).mul(D(C.MANDATE_AETHER_COST_MULT).pow(level)),
-    ultimates: D(mandate.baseUltimates).mul(D(C.MANDATE_ULTIMA_COST_MULT).pow(level)),
-  };
-}
-
-/** Permanent Mandate multipliers, keyed by Mandate id. */
-export function mandateMods(state) {
-  const out = {};
-  for (let i = 0; i < C.ULTIMA_MANDATES.length; i++) {
-    const mandate = C.ULTIMA_MANDATES[i];
-    out[mandate.id] = D(mandate.power).pow(state.mandates[i]);
-  }
-  return out;
-}
-
-/** Mandates are atomic dual-currency purchases, like every deep shop. */
-export function buyMandate(state, i) {
-  assertMandate(i);
-  const cost = mandateCost(state, i);
-  if (state.aether.lt(cost.aether) || state.ultimates.lt(cost.ultimates)) {
-    return { ok: false, reason: "resources" };
-  }
-  charge(state, "aether", cost.aether);
-  charge(state, "ultimates", cost.ultimates);
-  state.mandates[i] += 1;
-  return { ok: true, cost };
-}
-
-// ---- Pinnacle Crests (Aether + Pinnacle shop) ------------------------------
-
-function assertCrest(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.PINNACLE_CRESTS.length) {
-    throw new RangeError(`pinnacle crest index ${i}`);
-  }
-}
-
-/** Aether and banked-Pinnacle price of the next Crest level. */
-export function crestCost(state, i) {
-  assertCrest(i);
-  const crest = C.PINNACLE_CRESTS[i];
-  const level = state.crests[i];
-  return {
-    aether: D(crest.baseAether).mul(D(C.CREST_AETHER_COST_MULT).pow(level)),
-    pinnacles: D(crest.basePinnacles).mul(D(C.CREST_PINNACLE_COST_MULT).pow(level)),
-  };
-}
-
-/** Permanent Crest multipliers, keyed by Crest id. */
-export function crestMods(state) {
-  const out = {};
-  for (let i = 0; i < C.PINNACLE_CRESTS.length; i++) {
-    const crest = C.PINNACLE_CRESTS[i];
-    out[crest.id] = D(crest.power).pow(state.crests[i]);
-  }
-  return out;
-}
-
-/** Crests are atomic dual-currency purchases, like every deep shop. */
-export function buyCrest(state, i) {
-  assertCrest(i);
-  const cost = crestCost(state, i);
-  if (state.aether.lt(cost.aether) || state.pinnacles.lt(cost.pinnacles)) {
-    return { ok: false, reason: "resources" };
-  }
-  charge(state, "aether", cost.aether);
-  charge(state, "pinnacles", cost.pinnacles);
-  state.crests[i] += 1;
-  return { ok: true, cost };
-}
-
-// ---- Summit Crowns (Aether + Summit shop) ----------------------------------
-
-function assertCrown(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.SUMMIT_CROWNS.length) {
-    throw new RangeError(`summit crown index ${i}`);
-  }
-}
-
-/** Aether and banked-Summit price of the next Crown level. */
-export function crownCost(state, i) {
-  assertCrown(i);
-  const crown = C.SUMMIT_CROWNS[i];
-  const level = state.crowns[i];
-  return {
-    aether: D(crown.baseAether).mul(D(C.CROWN_AETHER_COST_MULT).pow(level)),
-    summits: D(crown.baseSummits).mul(D(C.CROWN_SUMMIT_COST_MULT).pow(level)),
-  };
-}
-
-/** Permanent Crown multipliers, keyed by Crown id. */
-export function crownMods(state) {
-  const out = {};
-  for (let i = 0; i < C.SUMMIT_CROWNS.length; i++) {
-    const crown = C.SUMMIT_CROWNS[i];
-    out[crown.id] = D(crown.power).pow(state.crowns[i]);
-  }
-  return out;
-}
-
-/** Crowns are atomic dual-currency purchases, like every deep shop. */
-export function buyCrown(state, i) {
-  assertCrown(i);
-  const cost = crownCost(state, i);
-  if (state.aether.lt(cost.aether) || state.summits.lt(cost.summits)) {
-    return { ok: false, reason: "resources" };
-  }
-  charge(state, "aether", cost.aether);
-  charge(state, "summits", cost.summits);
-  state.crowns[i] += 1;
-  return { ok: true, cost };
-}
-
-// ---- Horizon Mirrors (Aether + Horizon shop) ------------------------------
-
-function assertMirror(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.HORIZON_MIRRORS.length) {
-    throw new RangeError(`horizon mirror index ${i}`);
-  }
-}
-
-/** Aether and banked-Horizon price of the next Mirror level. */
-export function mirrorCost(state, i) {
-  assertMirror(i);
-  const mirror = C.HORIZON_MIRRORS[i];
-  const level = state.mirrors[i];
-  return {
-    aether: D(mirror.baseAether).mul(D(C.MIRROR_AETHER_COST_MULT).pow(level)),
-    horizons: D(mirror.baseHorizons).mul(D(C.MIRROR_HORIZON_COST_MULT).pow(level)),
-  };
-}
-
-/** Permanent Mirror multipliers, keyed by Mirror id. */
-export function mirrorMods(state) {
-  const out = {};
-  for (let i = 0; i < C.HORIZON_MIRRORS.length; i++) {
-    const mirror = C.HORIZON_MIRRORS[i];
-    out[mirror.id] = D(mirror.power).pow(state.mirrors[i]);
-  }
-  return out;
-}
-
-/** Mirrors are atomic dual-currency purchases, like every deep shop. */
-export function buyMirror(state, i) {
-  assertMirror(i);
-  const cost = mirrorCost(state, i);
-  if (state.aether.lt(cost.aether) || state.horizons.lt(cost.horizons)) {
-    return { ok: false, reason: "resources" };
-  }
-  charge(state, "aether", cost.aether);
-  charge(state, "horizons", cost.horizons);
-  state.mirrors[i] += 1;
-  return { ok: true, cost };
-}
-
-// ---- Eschaton Verdicts (Aether + Eschaton shop) -----------------------------
-
-function assertVerdict(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.ESCHATON_VERDICTS.length) {
-    throw new RangeError(`eschaton verdict index ${i}`);
-  }
-}
-
-/** Aether and banked-Eschaton price of the next Verdict level. */
-export function verdictCost(state, i) {
-  assertVerdict(i);
-  const verdict = C.ESCHATON_VERDICTS[i];
-  const level = state.verdicts[i];
-  return {
-    aether: D(verdict.baseAether).mul(D(C.VERDICT_AETHER_COST_MULT).pow(level)),
-    eschatons: D(verdict.baseEschatons).mul(D(C.VERDICT_ESCHATON_COST_MULT).pow(level)),
-  };
-}
-
-/** Permanent Verdict multipliers, keyed by Verdict id. */
-export function verdictMods(state) {
-  const out = {};
-  for (let i = 0; i < C.ESCHATON_VERDICTS.length; i++) {
-    const verdict = C.ESCHATON_VERDICTS[i];
-    out[verdict.id] = D(verdict.power).pow(state.verdicts[i]);
-  }
-  return out;
-}
-
-/** Verdicts are atomic dual-currency purchases, like every deep shop. */
-export function buyVerdict(state, i) {
-  assertVerdict(i);
-  const cost = verdictCost(state, i);
-  if (state.aether.lt(cost.aether) || state.eschatons.lt(cost.eschatons)) {
-    return { ok: false, reason: "resources" };
-  }
-  charge(state, "aether", cost.aether);
-  charge(state, "eschatons", cost.eschatons);
-  state.verdicts[i] += 1;
-  return { ok: true, cost };
-}
-
-// ---- Firmament Edicts (infinite Aether + Firmament shop) -------------------
-function assertFirmamentEdict(i) {
-  if (!Number.isInteger(i) || i < 0 || i >= C.FIRMAMENT_EDICTS.length) {
-    throw new RangeError(`firmament edict index ${i}`);
-  }
-}
-
-export function firmamentEdictCost(state, i) {
-  assertFirmamentEdict(i);
-  const edict = C.FIRMAMENT_EDICTS[i];
-  return {
-    aether: D(edict.baseAether).mul(D(C.FIRMAMENT_AETHER_COST_MULT).pow(state.firmamentEdicts[i])),
-    firmaments: D(edict.baseFirmaments).mul(D(C.FIRMAMENT_COST_MULT).pow(state.firmamentEdicts[i])),
-  };
-}
-
-export function firmamentEdictMods(state) {
-  const out = {};
-  for (let i = 0; i < C.FIRMAMENT_EDICTS.length; i++) {
-    const edict = C.FIRMAMENT_EDICTS[i];
-    out[edict.id] = D(edict.power).pow(state.firmamentEdicts[i]);
-  }
-  return out;
-}
-
-export function buyFirmamentEdict(state, i) {
-  assertFirmamentEdict(i);
-  const cost = firmamentEdictCost(state, i);
-  if (state.aether.lt(cost.aether) || state.firmaments.lt(cost.firmaments)) {
-    return { ok: false, reason: "resources" };
-  }
-  charge(state, "aether", cost.aether);
-  charge(state, "firmaments", cost.firmaments);
-  state.firmamentEdicts[i] += 1;
-  return { ok: true, cost };
+  if (changed) state.unlocks = flags;
+  return flags;
 }
 
 // ---- Relays (permanent automation) ---------------------------------------
@@ -1711,6 +1513,8 @@ export function createState(now = Date.now()) {
     verdicts: new Array(C.ESCHATON_VERDICTS.length).fill(0),
     firmamentEdicts: new Array(C.FIRMAMENT_EDICTS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
+    weaves: 0,
+    unlocks: {},
     condenses: 0,
     surgeEnd: 0,
     surgeReadyAt: 0,
@@ -2907,26 +2711,6 @@ export function buyConduitMax(state, i) {
   return buyConduit(state, i, k);
 }
 
-export function buyAttunement(state, i) {
-  const cost = attuCost(state, i);
-  if (state.echoes.lt(cost)) return { ok: false, reason: "echoes" };
-  charge(state, "echoes", cost);
-  state.attunements[i] += 1;
-  return { ok: true, cost };
-}
-
-export function buyLaw(state, i) {
-  assertLaw(i);
-  const cost = lawCost(state, i);
-  if (state.aether.lt(cost.aether) || state.axioms.lt(cost.axioms)) {
-    return { ok: false, reason: "resources" };
-  }
-  charge(state, "aether", cost.aether);
-  charge(state, "axioms", cost.axioms);
-  state.laws[i] += 1;
-  return { ok: true, cost };
-}
-
 export function buyRelay(state, id) {
   const idx = relayIndex(id);
   if (state.relays[idx] > 0) return { ok: false, reason: "owned" };
@@ -2935,6 +2719,50 @@ export function buyRelay(state, id) {
   charge(state, currency, amount);
   state.relays[idx] = 1;
   return { ok: true, cost: amount };
+}
+
+// ---- reset ladder order ---------------------------------------------------
+
+/**
+ * The reset ladder, deepest first. One ordered list drives the "deepest ready
+ * reset wins" automation rule, the header readiness badge and the Resets panel,
+ * so those three can never disagree about which rung is primed.
+ */
+const RESET_LADDER = [
+  { id: "firmament", can: canFirmament },
+  { id: "eschaton", can: canEschaton },
+  { id: "horizon", can: canHorizon },
+  { id: "summit", can: canSummit },
+  { id: "pinnacle", can: canPinnacle },
+  { id: "ultima", can: canUltima },
+  { id: "apex", can: canApex },
+  { id: "paragon", can: canParagon },
+  { id: "infinitude", can: canInfinitude },
+  { id: "eternity", can: canEternity },
+  { id: "zenith", can: canZenith },
+  { id: "apotheosis", can: canApotheosis },
+  { id: "confluence", can: canConfluence },
+  { id: "realize", can: canRealize },
+  { id: "unbind", can: canUnbind },
+  { id: "converge", can: canConverge },
+  { id: "transcend", can: canTranscend },
+  { id: "singularity", can: canSingularity },
+  { id: "ascend", can: canAscend },
+];
+
+/** Reset ids, deepest first. */
+export const RESET_IDS = RESET_LADDER.map((layer) => layer.id);
+
+/** Deepest reset whose requirement is met right now, or null. */
+export function deepestReadyReset(state) {
+  for (const layer of RESET_LADDER) {
+    try {
+      if (layer.can(state)) return layer.id;
+    } catch {
+      // A tampered save must never break the loop that guards every reset.
+    }
+  }
+  return null;
 }
 
 // ---- automation -----------------------------------------------------------
@@ -2957,45 +2785,7 @@ export function runAutomation(state, now = Date.now()) {
   // throws away the run the player is about to convert (with only the
   // Singularity relay installed, auto-collapse would otherwise reset the run
   // every tick and permanently starve the Transcendence requirement).
-  const pending = canFirmament(state)
-    ? "firmament"
-    : canEschaton(state)
-    ? "eschaton"
-    : canHorizon(state)
-    ? "horizon"
-    : canSummit(state)
-    ? "summit"
-    : canPinnacle(state)
-    ? "pinnacle"
-    : canUltima(state)
-    ? "ultima"
-    : canApex(state)
-    ? "apex"
-    : canParagon(state)
-    ? "paragon"
-    : canInfinitude(state)
-    ? "infinitude"
-    : canEternity(state)
-    ? "eternity"
-    : canZenith(state)
-    ? "zenith"
-    : canApotheosis(state)
-      ? "apotheosis"
-      : canConfluence(state)
-      ? "confluence"
-      : canRealize(state)
-        ? "realize"
-        : canUnbind(state)
-          ? "unbind"
-          : canConverge(state)
-            ? "converge"
-            : canTranscend(state)
-              ? "transcend"
-              : canSingularity(state)
-                ? "singularity"
-                : canAscend(state)
-                  ? "ascend"
-                  : null;
+  const pending = deepestReadyReset(state);
   // Relays only reset a run once it has had time to be productive. Without
   // this floor a fully automated game resets every fraction of a second, and
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
@@ -3052,6 +2842,22 @@ export function runAutomation(state, now = Date.now()) {
       // the Generator Relay can buy the now-more-expensive matching units.
       if (buyConduit(state, best, C.CONDUIT_RELAY_LEVELS).ok ||
           buyConduit(state, best, 1).ok) actions++;
+    }
+  }
+
+  // The Lattice Relay weaves a bounded number of levels per pass. A weave
+  // spends Resonance as well as Aether, so an unbounded drip would drain the
+  // permanent currency the Harmony shop also draws on.
+  if (owned("lattice")) {
+    // Weave out of reserve only. Weave prices climb 1e10x per level, so a relay
+    // that simply bought whatever it could afford would drain the whole run into
+    // one weave and starve every generator on the very next frame.
+    for (let i = 0; i < C.LATTICE_RELAY_WEAVES; i++) {
+      const cost = weaveCost(state);
+      if (cost.aether.mul(C.LATTICE_RELAY_AETHER_RESERVE).gt(state.aether)) break;
+      if (cost.resonance.mul(C.LATTICE_RELAY_RESONANCE_RESERVE).gt(state.resonance)) break;
+      if (!buyWeave(state).ok) break;
+      actions++;
     }
   }
 
@@ -3174,6 +2980,7 @@ export function advance(state, dt, now = Date.now()) {
   if (capped <= C.OFFLINE_STEP_SECONDS) {
     const gained = tick(state, capped, stamp);
     runAutomation(state, stamp);
+    syncUnlocks(state);
     return { aether: gained.aether, flux: gained.flux, resonance: gained.resonance, seconds: capped };
   }
   const start = stamp - capped * 1000;
@@ -3193,6 +3000,7 @@ export function advance(state, dt, now = Date.now()) {
     runAutomation(state, t);
     left -= step;
   }
+  syncUnlocks(state);
   return { aether, flux, resonance, seconds: capped };
 }
 

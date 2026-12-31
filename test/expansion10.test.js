@@ -332,7 +332,7 @@ test("v10 saves insert Eternity without shifting legacy relay ownership", () => 
     edicts: new Array(6).fill(0),
     accords: new Array(6).fill(0),
     decrees: new Array(6).fill(0),
-    relays: C.RELAYS.filter((r) => !["eternity", "infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon", "eschaton", "firmament"].includes(r.id)).map(() => 0),
+    relays: C.RELAYS.filter((r) => !["eternity", "infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id)).map(() => 0),
     condenses: 0,
     surgeEnd: 0,
     surgeReadyAt: 0,
@@ -343,7 +343,7 @@ test("v10 saves insert Eternity without shifting legacy relay ownership", () => 
     playSeconds: 0,
   };
   // Mark the legacy zenith slot so we can prove ownership does not move.
-  const legacyOrder = C.RELAYS.filter((r) => !["eternity", "infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon", "eschaton", "firmament"].includes(r.id));
+  const legacyOrder = C.RELAYS.filter((r) => !["eternity", "infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id));
   const zenithIdx = legacyOrder.findIndex((r) => r.id === "zenith");
   const apotheosisIdx = legacyOrder.findIndex((r) => r.id === "apotheosis");
   v10.relays[zenithIdx] = 1;

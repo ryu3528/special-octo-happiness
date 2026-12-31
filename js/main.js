@@ -222,13 +222,21 @@ const ui = new UI(state, {
     const r = E.buyFirmamentEdict(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Firmaments");
   },
+  "buy-weave": () => {
+    const r = E.buyWeave(state);
+    if (r.ok) ui.toast(`Woven: milestone power x${fmt(E.milestonePower(state))}`);
+    else if (r.reason === "locked") ui.toast("The Lattice opens after the first Convergence");
+    else if (r.reason === "cap") ui.toast("The Lattice is fully woven");
+    else ui.toast("Need both aether and Resonance");
+  },
   surge: () => E.surge(state),
   "hard-reset": () => {
     if (!confirm("Hard reset? All progress will be lost.")) return;
     wipe();
     state = E.createState();
-    ui.state = state;
+    ui.restart(state);
     ui.renderView();
+    ui.renderHeader(Date.now());
     ui.toast("Progress reset");
   },
   "save-now": () => {

@@ -67,15 +67,21 @@
  *    generator tiers and two new Resonator tiers need no explicit padding:
  *    `safeArr` pads `gens`/`upg`/`conduits`/`resGens` to the configured
  *    lengths.
- *  - v20 adds Firmaments (the nineteenth reset layer), permanent Firmament
- *    Edicts, two generator/resonator tiers and a Firmament Relay. The new relay
- *    precedes Eschaton and is inserted before the last thirteen legacy flags.
  *  - v19 adds Eschatons (the eighteenth reset layer) and the permanent
  *    Eschaton Verdict shop. The Eschaton Relay is inserted immediately before
  *    Horizon, using the historical twenty-four-entry layout. The two new
  *    generator tiers and two new Resonator tiers need no explicit padding:
  *    `safeArr` pads `gens`/`upg`/`conduits`/`resGens` to the configured
  *    lengths.
+ *  - v20 adds Firmaments (the nineteenth reset layer), permanent Firmament
+ *    Edicts, two generator/resonator tiers and a Firmament Relay. The new relay
+ *    precedes Eschaton and is inserted before the last thirteen legacy flags.
+ *  - v21 adds the Aetheric Lattice (`weaves`, permanent milestone power) and the
+ *    persisted `unlocks` map that progressive disclosure reads. The Lattice
+ *    Relay is spliced in after the Condense slot of the historical
+ *    twenty-six-entry layout. Older saves therefore keep every relay flag at
+ *    the index it had, and `weaves` starts at zero, which is its correct
+ *    initial value.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -85,7 +91,7 @@
 
 import { Decimal, D } from "./decimal.js";
 import * as C from "./config.js";
-import { createState } from "./engine.js";
+import { createState, syncUnlocks, UNLOCK_IDS } from "./engine.js";
 
 function safeDec(v, fallback = D(0)) {
   try {
@@ -472,6 +478,37 @@ function migrateV19(o) {
   };
 }
 
+/**
+ * v20 -> v21: add the Aetheric Lattice and the persisted unlock map. A real v20
+ * payload has twenty-six relay entries; the Lattice Relay belongs to the
+ * Resonance group, so it is spliced in after the Condense slot (index 8) using
+ * the historical layout, never the current configured length. Every legacy flag
+ * keeps its meaning, and `weaves`/`unlocks` start empty because nothing could
+ * have woven or discovered anything before this version.
+ */
+const V20_RELAY_COUNT = 26;
+function migrateV20(o) {
+  let relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  if (relays.length === V20_RELAY_COUNT) {
+    // v20 had no Lattice Relay. Remap by *name* rather than by offset: every
+    // legacy relay keeps its own flag and the new slot arrives off, which no
+    // future insertion into C.RELAYS can silently invalidate.
+    const legacy = new Map(
+      C.RELAYS.filter((r) => r.id !== "lattice").map((r, i) => [r.id, relays[i]])
+    );
+    relays = C.RELAYS.map((r) => (legacy.has(r.id) ? legacy.get(r.id) : 0));
+  }
+  return { ...o, v: 21, weaves: 0, unlocks: {}, relays };
+}
+
+/** Repair an unlock map: known ids only, booleans only, no orphan keys. */
+function safeUnlocks(v, ids) {
+  const out = {};
+  const src = v && typeof v === "object" ? v : {};
+  for (const id of ids) out[id] = src[id] ? 1 : 0;
+  return out;
+}
+
 export function serialize(state) {
   return JSON.stringify({
     v: C.SAVE_VERSION,
@@ -558,6 +595,8 @@ export function serialize(state) {
     verdicts: state.verdicts.slice(),
     firmamentEdicts: state.firmamentEdicts.slice(),
     relays: state.relays.slice(),
+    weaves: state.weaves,
+    unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
     surgeReadyAt: state.surgeReadyAt,
@@ -591,6 +630,7 @@ export function migrateForTest(o) {
   if (next.v === 17) return migrateV17(next);
   if (next.v === 18) return migrateV18(next);
   if (next.v === 19) return migrateV19(next);
+  if (next.v === 20) return migrateV20(next);
   return null;
 }
 
@@ -624,6 +664,7 @@ export function deserialize(raw) {
   if (o.v === 17) o = migrateV17(o);
   if (o.v === 18) o = migrateV18(o);
   if (o.v === 19) o = migrateV19(o);
+  if (o.v === 20) o = migrateV20(o);
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());
@@ -713,6 +754,10 @@ export function deserialize(raw) {
   s.firmamentTotal = Decimal.max(s.firmaments, safeDec(o.firmamentTotal));
   s.firmament = safeInt(o.firmament);
   s.firmamentEdicts = safeArr(o.firmamentEdicts, C.FIRMAMENT_EDICTS.length);
+  s.weaves = safeInt(o.weaves, C.LATTICE_MAX_WEAVES);
+  // Unknown unlock keys from an older or hand-edited payload are dropped here:
+  // the map is rebuilt from the registry so it can never accumulate rot.
+  s.unlocks = safeUnlocks(o.unlocks, UNLOCK_IDS);
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);
@@ -732,6 +777,10 @@ export function deserialize(raw) {
     if (s.runAether.gt(s.lifeAether)) s.runAether = s.lifeAether;
     if (s.aether.gt(s.lifeAether)) s.aether = s.lifeAether;
   }
+  // Unlocks are earned, never trusted: a migrated save infers every flag its
+  // own progress already justifies, so a v20 payload does not have to replay
+  // the early game to see the shops it has clearly earned.
+  syncUnlocks(s);
   return s;
 }
 

@@ -35,6 +35,10 @@
  *    -> stagnate.
  *  - Firmament Edicts cost 1e96x Aether / 1e78x Firmaments and give at most 2x
  *    -> stagnate.
+ *  - The Aetheric Lattice raises the count-milestone base by 0.15 per weave for
+ *    1e10x Aether and 4x Resonance per weave. Power grows linearly, the price
+ *    grows geometrically, and the exponential unit cost still outruns every
+ *    milestone power law, so the layer stagnates without ever snapping.
  *  - Generator count milestones give x1.25 per doubling from 25 units, a power
  *    law that the x1.15 exponential unit price still outruns at every scale.
  *  - Relays are one-off purchases: they change *when* automation acts, never
@@ -355,6 +359,7 @@ export const RELAYS = [
   { id: "amplifier", name: "Amplifier Relay",   currency: "resonance", cost: 1.5e5, desc: "Buys amplifiers whenever both currencies allow." },
   { id: "conduit",  name: "Conduit Relay",      currency: "resonance", cost: 3e5,  desc: "Buys Conduit levels in measured batches while reserving room for generator growth." },
   { id: "condense", name: "Condense Relay",     currency: "resonance", cost: 8e5,  desc: "Condenses surplus flux into aether." },
+  { id: "lattice",  name: "Lattice Relay",      currency: "resonance", cost: 4e5,   desc: "Weaves the Aetheric Lattice automatically while both Aether and Resonance allow, two weaves per pass." },
   { id: "ascend",   name: "Ascension Relay",    currency: "echoes",    cost: 5,     desc: "Ascends automatically when the requirement is met." },
   { id: "singularity", name: "Singularity Relay", currency: "echoes",  cost: 50,    desc: "Collapses automatically when the requirement is met." },
   { id: "transcend", name: "Transcendence Relay", currency: "echoes",  cost: 2000,  desc: "Transcends automatically when the requirement is met." },
@@ -923,8 +928,56 @@ export const FIRMAMENT_EDICTS = [
 export const FIRMAMENT_AETHER_COST_MULT = 1e96;
 export const FIRMAMENT_COST_MULT = 1e78;
 
+// ---- Aetheric Lattice (permanent milestone-power layer) ---------------------
+// The Lattice is the one permanent layer that changes a *rule* instead of
+// adding another multiplier. Every generator count milestone (25, 50, 100, ...
+// units) multiplies that tier's output by GEN_MILESTONE_POWER; each weave of
+// the Lattice raises that base by LATTICE_POWER_STEP. A tier with `n` units and
+// `s` milestones then pays `power^s`, so the same unit count is worth more the
+// deeper the Lattice is woven.
+//
+// Balance:
+//  - The unit price still grows GEN_COST_MULT^n (exponential in the count) while
+//    a milestone factor only grows as a power of the count, so the cost curve
+//    outruns the Lattice at every power level. Weaving cannot make one cheap
+//    tier dominate, and it cannot bootstrap its own price.
+//  - Power grows *linearly* (1.25 + 0.15 per weave) while the Aether price grows
+//    1e10x and the Resonance price grows 4x per weave. The marginal value of a
+//    weave therefore falls monotonically: the layer stagnates honestly.
+//  - Weaves cost Aether *and* Resonance. Aether keeps the primary currency
+//    sovereign, and Resonance (permanent, continuously produced, but otherwise
+//    spent out by the finite Harmony shop) becomes a live late-game input again.
+//  - The layer is revealed by the first Convergence, is bought in the run, and —
+//    like Conduits — its levels survive every reset including Firmament.
+export const LATTICE_UNLOCK_CONVERGENCE = 1;
+export const LATTICE_POWER_STEP = 0.15;
+export const LATTICE_AETHER_BASE = "1e6";
+export const LATTICE_AETHER_MULT = 1e10;
+export const LATTICE_RESONANCE_BASE = 10;
+export const LATTICE_RESONANCE_MULT = 4;
+/** Weaves the Lattice Relay buys per automation pass (a bounded drip). */
+export const LATTICE_RELAY_WEAVES = 2;
+// The Lattice Relay weaves out of *reserve*, never out of capital: a weave is
+// only bought when it costs at most 1/LATTICE_RELAY_AETHER_RESERVE of the aether
+// bank (and 1/LATTICE_RELAY_RESONANCE_RESERVE of the resonance bank). Without the
+// floor the relay would spend a run's entire aether on one weave the instant it
+// could afford one (weave prices grow 1e10x), stalling every generator it exists
+// to support. Two integer comparisons keep the check free on the frame path.
+export const LATTICE_RELAY_AETHER_RESERVE = 100;
+export const LATTICE_RELAY_RESONANCE_RESERVE = 20;
+// Each weave also sharpens the per-tier Upgrade ladder: the x3 step rises by
+// LATTICE_UPGRADE_STEP per weave, up to LATTICE_UPGRADE_CAP weaves. The cap is
+// what keeps the increment law intact — the base can never reach UPG_COST_MULT
+// (10), so an Upgrade level always costs more than it multiplies, at every
+// weave count, forever. Without this term the Lattice would only reach tiers
+// that hold many units, and deep tiers (bought one at a time) would ignore it.
+export const LATTICE_UPGRADE_STEP = 0.05;
+export const LATTICE_UPGRADE_CAP = 100;
+/** Tamper guard: 1e6 weaves would already be far past any reachable price. */
+export const LATTICE_MAX_WEAVES = 1e6;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 20;
+export const SAVE_VERSION = 21;
 export const AUTOSAVE_SECONDS = 10;

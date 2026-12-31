@@ -210,7 +210,7 @@ test("v17 saves migrate forward, insert the Horizon slot and keep legacy relay f
   old.summitTotal = "9";
   old.summit = 2;
   old.crowns[0] = 3;
-  const legacyOrder = C.RELAYS.filter((r) => !["horizon", "eschaton", "firmament"].includes(r.id));
+  const legacyOrder = C.RELAYS.filter((r) => !["horizon", "eschaton", "firmament", "lattice"].includes(r.id));
   assert.equal(legacyOrder.length, 23, "v17 payloads carry twenty-three relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "summit", "pinnacle", "realize"]) {
