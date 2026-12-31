@@ -114,6 +114,8 @@ test("the game boots with a live header and a rendered panel", () => {
   assert.ok(el("tabs").innerHTML.includes('data-tab="produce"'));
   assert.ok(el("tabs").innerHTML.includes('data-tab="permanent"'));
   assert.equal((el("tabs").innerHTML.match(/data-tab=/g) || []).length, 5);
+  assert.ok(el("lattice").textContent.length > 0, "the Lattice tile is live from the first frame");
+  assert.equal(el("res-lattice").classList.contains("hidden"), true, "but it is disclosed, not dumped");
   assert.equal(/expansion/i.test(el("expansions").innerHTML), false);
 });
 
@@ -131,7 +133,10 @@ test("workspace and section clicks switch panels", () => {
   el("tabs").clickChild("[data-tab]", { tab: "permanent" });
   assert.ok(el("view").innerHTML.includes("Resonance"));
   el("view").clickChild("[data-section]", { group: "permanent", section: "attune" });
-  assert.ok(el("view").innerHTML.includes("Attunement"));
+  // Attunements are locked on a fresh save, so the click cannot open that
+  // section and the panel stays on the deepest one that is actually shown.
+  assert.equal(el("view").innerHTML.includes("Attunement levels"), false);
+  assert.ok(el("view").innerHTML.includes("Resonance Crystal"));
   el("tabs").clickChild("[data-tab]", { tab: "records" });
   assert.ok(el("view").innerHTML.includes("Stats"));
 });
@@ -170,7 +175,7 @@ test("the surge button and autosave are wired", () => {
   assert.ok(store.has(C.SAVE_KEY));
   const saved = JSON.parse(store.get(C.SAVE_KEY));
   assert.equal(saved.v, C.SAVE_VERSION);
-  for (const k of ["conduits", "attunements", "relays", "axioms", "echoTotal", "runSeconds", "aeons", "aeonTotal", "edicts", "confluence", "zeniths", "zenithTotal", "decrees", "zenith", "eternities", "eternityTotal", "eternity", "doctrines", "infinitudes", "infinitudeTotal", "infinitude", "tenets", "paragons", "paragonTotal", "paragon", "sigils", "apexes", "apexTotal", "apex", "seals", "ultimates", "ultimaTotal", "ultima", "mandates", "pinnacles", "pinnacleTotal", "pinnacle", "crests", "summits", "summitTotal", "summit", "crowns", "horizons", "horizonTotal", "horizon", "mirrors", "eschatons", "eschatonTotal", "eschaton", "verdicts"]) {
+  for (const k of ["weaves", "unlocks", "conduits", "attunements", "relays", "axioms", "echoTotal", "runSeconds", "aeons", "aeonTotal", "edicts", "confluence", "zeniths", "zenithTotal", "decrees", "zenith", "eternities", "eternityTotal", "eternity", "doctrines", "infinitudes", "infinitudeTotal", "infinitude", "tenets", "paragons", "paragonTotal", "paragon", "sigils", "apexes", "apexTotal", "apex", "seals", "ultimates", "ultimaTotal", "ultima", "mandates", "pinnacles", "pinnacleTotal", "pinnacle", "crests", "summits", "summitTotal", "summit", "crowns", "horizons", "horizonTotal", "horizon", "mirrors", "eschatons", "eschatonTotal", "eschaton", "verdicts"]) {
     assert.ok(k in saved, `${k} missing from the save`);
   }
 });

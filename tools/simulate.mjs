@@ -7,6 +7,8 @@
  *      SIM_SECONDS=259200 npm run simulate   (a simulated week; runtime grows
  *        roughly with the number of automation steps and thirty generator tiers)
  *      TRACE=1 npm run simulate              (per-Convergence trace)
+ *      SIM_WEAVE=0 npm run simulate          (measures the run without the
+ *                                             Aetheric Lattice weaving)
  */
 
 import * as C from "../js/config.js";
@@ -19,6 +21,7 @@ import { D } from "../js/decimal.js";
 const STEP = Number(process.env.SIM_STEP || 10);
 const MAX_SECONDS = Number(process.env.SIM_SECONDS || 60 * 60 * 24);
 const TICKS_PER_STEP = 10; // preserve the ten-Hz automation cadence of live play
+const WEAVE = process.env.SIM_WEAVE !== "0"; // SIM_WEAVE=0 measures the run without the Lattice
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -34,6 +37,7 @@ const summitTimes = [];
 const horizonTimes = [];
 const eschatonTimes = [];
 const firmamentTimes = [];
+const weaveTimes = [];
 let lastEschaton = 0;
 let lastFirmament = 0;
 let lastSummit = 0;
@@ -123,7 +127,9 @@ function genValue(s, i) {
 
 /** Aether per second added by the next upgrade of tier i, per aether spent. */
 function upgradeValue(s, i) {
-  return E.genAetherOutput(s, i).mul(C.UPG_POWER - 1).div(E.upgCost(s, i));
+  // The gain of one more level is (power - 1) x the tier's current output, and
+  // the Aetheric Lattice can raise that power above the base x3.
+  return E.genAetherOutput(s, i).mul(E.upgradePower(s).sub(1)).div(E.upgCost(s, i));
 }
 
 function bestUpgradeValue(s) {
@@ -607,6 +613,25 @@ function manualPurchases(s, t) {
     else if (g >= 0) E.buyGen(s, g, 1);
     const r = bestResonator(s);
     if (r >= 0) E.buyResGenMax(s, r);
+    // The Aetheric Lattice competes for aether and resonance in the same pass as
+    // everything else, so the simulator cannot quietly starve it the way a
+    // hand-written report would. Weaves are bought out of *surplus* — the same
+    // rule the Lattice Relay follows — because a weave costs 1e10x the previous
+    // one and would otherwise swallow whole runs for a +5% milestone step.
+    if (WEAVE) {
+      for (let guard = 0; guard < C.LATTICE_RELAY_WEAVES; guard++) {
+        const cost = E.weaveCost(s);
+        // Same reserve rule the Lattice Relay follows: a weave never takes more
+        // than 1% of the aether bank or 5% of the resonance bank, so the layer is
+        // paid for out of surplus instead of swallowing whole runs.
+        if (cost.aether.mul(C.LATTICE_RELAY_AETHER_RESERVE).gt(s.aether)) break;
+        if (cost.resonance.mul(C.LATTICE_RELAY_RESONANCE_RESERVE).gt(s.resonance)) break;
+        const weaves = s.weaves;
+        if (!E.buyWeave(s).ok) break;
+        if (weaves === 0) note("first weave", t, s);
+        weaveTimes.push(t);
+      }
+    }
     if (s.flux.gte(E.condenseCost(s).mul(1000))) E.condense(s, t * 1000);
   }
 }
@@ -623,10 +648,16 @@ while (t < MAX_SECONDS) {
   const sub = STEP / TICKS_PER_STEP;
   for (let k = 0; k < TICKS_PER_STEP; k++) {
     E.tick(s, sub, t * 1000);
+    const wovenBefore = s.weaves;
     E.runAutomation(s, t * 1000);
+    if (wovenBefore === 0 && s.weaves > 0) note("first weave", t, s);
     trackGenerators(s, t);
     t += sub;
   }
+  // `advance` persists discovery flags every frame in the live game; the
+  // simulator drives `tick`/`runAutomation` directly, so it has to do the same
+  // or the reported unlock coverage would lag the run it is describing.
+  E.syncUnlocks(s);
   // model an actively clicking player (~1 harvest per second)
   const cg = E.clickGain(s, t * 1000).mul(STEP);
   s.aether = s.aether.add(cg);
@@ -918,6 +949,8 @@ console.log("  Summit Crowns", s.crowns.join(","));
 console.log("  Horizon Mirrors", s.mirrors.join(","));
 console.log("  Eschaton Verdicts", s.verdicts.join(","));
 console.log("  relays        ", s.relays.join(""));
+console.log("  lattice weaves", E.weavesOf(s), "milestone power x" + E.milestonePower(s).toString());
+console.log("  unlock flags  ", E.UNLOCK_IDS.filter((id) => E.isUnlocked(s, id)).length, "/", E.UNLOCK_IDS.length);
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
   const gaps = convTimes.slice(1).map((v, i) => (v - convTimes[i]) / 60);
@@ -987,6 +1020,11 @@ if (eschatonTimes.length) {
 if (apexTimes.length) {
   const shown = apexTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   console.log(`  apexes (${apexTimes.length}): ${shown}`);
+}
+
+if (weaveTimes.length) {
+  const shown = weaveTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log(`  manual weaves (${weaveTimes.length}): ${shown}`);
 }
 
 // Stagnation checks: each cost curve must outrun its own payoff.
@@ -1222,6 +1260,31 @@ console.log("  Firmament Edict levels from 1e1400 budgets:", firmamentLevels, "(
     prev = v;
   }
   console.log("  milestone curve keeps marginal value falling:", falling);
+}
+
+// The Lattice is a pure aether feedback loop, so its price must outrun the
+// milestone multiplier it buys. Weave costs grow 1e10x in aether per level while
+// the multiplier per level grows like ((p + 0.05) / p)^steps — bounded — so the
+// marginal value of a weave has to fall.
+{
+  const lat = E.createState(0);
+  const valueAt = (w) => {
+    lat.weaves = w;
+    const cost = E.weaveCost(lat);
+    const gain = E.genMilestoneMultFor(1e6, E.milestonePower(lat).toNumber());
+    return gain.div(cost.aether);
+  };
+  let falling = true;
+  let prev = null;
+  for (const w of [0, 1, 2, 4, 8, 16, 32, 64]) {
+    const v = valueAt(w);
+    if (prev !== null && v.gte(prev)) falling = false;
+    prev = v;
+  }
+  const cap = E.createState(0);
+  cap.weaves = C.LATTICE_MAX_WEAVES;
+  const capCost = E.weaveCost(cap);
+  console.log("  lattice value per weave falls:", falling, "| cost at cap:", capCost.aether.toString(), "/", capCost.resonance.toString());
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;

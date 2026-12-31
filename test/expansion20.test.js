@@ -9,7 +9,7 @@ const fresh = () => E.createState(0);
 
 test("Firmament defaults, production tiers and migration are complete", () => {
   const s = fresh();
-  assert.equal(C.SAVE_VERSION, 20);
+  assert.equal(C.SAVE_VERSION, 21);
   assert.equal(s.firmaments.toString(), "0");
   assert.equal(s.firmamentTotal.toString(), "0");
   assert.equal(s.firmament, 0);
@@ -210,7 +210,7 @@ test("v19 migration inserts Firmament before Eschaton and preserves relay flags"
   delete old.firmamentTotal;
   delete old.firmament;
   delete old.firmamentEdicts;
-  const legacyOrder = C.RELAYS.filter((r) => r.id !== "firmament");
+  const legacyOrder = C.RELAYS.filter((r) => r.id !== "firmament" && r.id !== "lattice");
   assert.equal(legacyOrder.length, 25);
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "eschaton", "horizon", "summit", "realize"]) {
