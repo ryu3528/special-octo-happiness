@@ -236,6 +236,14 @@ const ui = new UI(state, {
     else if (r.reason === "cap") ui.toast("Every keystone is set");
     else ui.toast("Need both aether and Resonance");
   },
+  "buy-cadence": () => {
+    const r = E.buyCadence(state);
+    if (r.ok) ui.toast(`Cadence tightened: milestone step ×${fmt(E.milestoneStep(state))}`);
+    else if (r.reason === "locked") ui.toast("Cadence opens after the first Keystone");
+    else if (r.reason === "cap") ui.toast("Every cadence is set");
+    else if (r.reason === "cycle") ui.toast("Earn the next Convergence before tightening again");
+    else ui.toast("Need both aether and Resonance");
+  },
   surge: () => E.surge(state),
   "hard-reset": () => {
     if (!confirm("Hard reset? All progress will be lost.")) return;

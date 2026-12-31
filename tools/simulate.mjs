@@ -11,6 +11,7 @@
  *                                             Aetheric Lattice weaving)
  *      SIM_KEYSTONE=0 npm run simulate       (measures the run without the
  *                                             Lattice Keystones)
+ *      SIM_CADENCE=0 npm run simulate        (measures the run without Cadence)
  */
 
 import * as C from "../js/config.js";
@@ -25,7 +26,9 @@ const MAX_SECONDS = Number(process.env.SIM_SECONDS || 60 * 60 * 24);
 const TICKS_PER_STEP = 10; // preserve the ten-Hz automation cadence of live play
 const WEAVE = process.env.SIM_WEAVE !== "0"; // SIM_WEAVE=0 measures the run without the Lattice
 const KEYSTONE = process.env.SIM_KEYSTONE !== "0"; // SIM_KEYSTONE=0 measures the run without Keystones
+const CADENCE = process.env.SIM_CADENCE !== "0"; // SIM_CADENCE=0 measures the run without Cadence
 const keystoneTimes = [];
+const cadenceTimes = [];
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -151,21 +154,6 @@ function bestUpgradeValue(s) {
   return best;
 }
 
-function cheapestUpgrade(s) {
-  let best = -1;
-  let bestCost = null;
-  for (let i = 0; i < C.GEN_COUNT; i++) {
-    if (s.gens[i] === 0) continue;
-    const cost = E.upgCost(s, i);
-    if (s.aether.lt(cost)) continue;
-    if (bestCost === null || cost.lt(bestCost)) {
-      bestCost = cost;
-      best = i;
-    }
-  }
-  return best;
-}
-
 function bestConduit(s) {
   let best = -1;
   let bestValue = D(0);
@@ -195,307 +183,59 @@ function cheapestHarmony(s) {
   return best;
 }
 
-function cheapestAttunement(s) {
+// ---- generic permanent shop buyer ------------------------------------------
+// Every permanent shop shares one cost shape (see SHOP_CATALOG in engine.js),
+// so one helper replaces the hand-written copies of the same search.
+const SHOP_BUY = {
+  attunement: E.buyAttunement, law: E.buyLaw, vow: E.buyVow, edict: E.buyEdict,
+  accord: E.buyAccord, decree: E.buyDecree, doctrine: E.buyDoctrine,
+  tenet: E.buyTenet, sigil: E.buySigil, seal: E.buySeal, mandate: E.buyMandate,
+  crest: E.buyCrest, crown: E.buyCrown, mirror: E.buyMirror,
+  verdict: E.buyVerdict, firmamentEdict: E.buyFirmamentEdict,
+};
+const SHOP_BY_ID = Object.fromEntries(E.SHOP_CATALOG.map((d) => [d.id, d]));
+/** Cheapest affordable track of one shop, breaking ties on the aether half. */
+function cheapestShop(id, s) {
+  const def = SHOP_BY_ID[id];
+  if (!def) throw new RangeError(`unknown shop ${id}`);
   let best = -1;
-  let bestCost = null;
-  for (let i = 0; i < C.ATTUNEMENTS.length; i++) {
-    const cost = E.attuCost(s, i);
-    if (s.echoes.lt(cost)) continue;
-    if (bestCost === null || cost.lt(bestCost)) {
-      bestCost = cost;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestLaw(s) {
-  let best = -1;
-  let bestAxioms = null;
+  let bestBank = null;
   let bestAether = null;
-  for (let i = 0; i < C.AETHER_LAWS.length; i++) {
-    const cost = E.lawCost(s, i);
-    if (s.aether.lt(cost.aether) || s.axioms.lt(cost.axioms)) continue;
-    if (
-      bestAxioms === null ||
-      cost.axioms.lt(bestAxioms) ||
-      (cost.axioms.eq(bestAxioms) && cost.aether.lt(bestAether))
-    ) {
-      bestAxioms = cost.axioms;
-      bestAether = cost.aether;
+  for (let i = 0; i < def.tracks.length; i++) {
+    const cost = E.shopCost(id, s, i);
+    const bank = cost[def.currency];
+    const aether = cost.aether || null;
+    if (s[def.currency].lt(bank)) continue;
+    if (aether && s.aether.lt(aether)) continue;
+    const tieBreaks = id !== 'firmamentEdict' && bestBank !== null && bank.eq(bestBank) &&
+      aether && (bestAether === null || aether.lt(bestAether));
+    if (bestBank === null || bank.lt(bestBank) || tieBreaks) {
+      bestBank = bank;
+      bestAether = aether;
       best = i;
     }
   }
   return best;
 }
-
-function cheapestVow(s) {
-  let best = -1;
-  let bestCost = null;
-  for (let i = 0; i < C.VOWS.length; i++) {
-    const cost = E.vowCost(s, i);
-    if (s.essence.lt(cost)) continue;
-    if (bestCost === null || cost.lt(bestCost)) {
-      bestCost = cost;
-      best = i;
-    }
+/** Buy up to `limit` affordable levels in one permanent shop. */
+function buyShop(id, s, limit = 50) {
+  const buy = SHOP_BUY[id];
+  if (!buy) throw new RangeError(`unknown shop ${id}`);
+  let count = 0;
+  for (let guard = 0; guard < limit; guard++) {
+    const i = cheapestShop(id, s);
+    if (i < 0 || !buy(s, i).ok) break;
+    count++;
   }
-  return best;
+  return count;
 }
-
-function cheapestEdict(s) {
-  let best = -1;
-  let bestAeons = null;
-  let bestAether = null;
-  for (let i = 0; i < C.AEON_EDICTS.length; i++) {
-    const cost = E.edictCost(s, i);
-    if (s.aether.lt(cost.aether) || s.aeons.lt(cost.aeons)) continue;
-    if (
-      bestAeons === null ||
-      cost.aeons.lt(bestAeons) ||
-      (cost.aeons.eq(bestAeons) && cost.aether.lt(bestAether))
-    ) {
-      bestAeons = cost.aeons;
-      bestAether = cost.aether;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestAccord(s) {
-  let best = -1;
-  let bestLum = null;
-  let bestAether = null;
-  for (let i = 0; i < C.LUMINARY_ACCORDS.length; i++) {
-    const cost = E.accordCost(s, i);
-    if (s.aether.lt(cost.aether) || s.luminaries.lt(cost.luminaries)) continue;
-    if (
-      bestLum === null ||
-      cost.luminaries.lt(bestLum) ||
-      (cost.luminaries.eq(bestLum) && cost.aether.lt(bestAether))
-    ) {
-      bestLum = cost.luminaries;
-      bestAether = cost.aether;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestDecree(s) {
-  let best = -1;
-  let bestZenith = null;
-  let bestAether = null;
-  for (let i = 0; i < C.ZENITH_DECREES.length; i++) {
-    const cost = E.decreeCost(s, i);
-    if (s.aether.lt(cost.aether) || s.zeniths.lt(cost.zeniths)) continue;
-    if (
-      bestZenith === null ||
-      cost.zeniths.lt(bestZenith) ||
-      (cost.zeniths.eq(bestZenith) && cost.aether.lt(bestAether))
-    ) {
-      bestZenith = cost.zeniths;
-      bestAether = cost.aether;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestDoctrine(s) {
-  let best = -1;
-  let bestInf = null;
-  let bestAether = null;
-  for (let i = 0; i < C.ETERNITY_DOCTRINES.length; i++) {
-    const cost = E.doctrineCost(s, i);
-    if (s.aether.lt(cost.aether) || s.eternities.lt(cost.eternities)) continue;
-    if (
-      bestInf === null ||
-      cost.eternities.lt(bestInf) ||
-      (cost.eternities.eq(bestInf) && cost.aether.lt(bestAether))
-    ) {
-      bestInf = cost.eternities;
-      bestAether = cost.aether;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestSigil(s) {
-  let best = -1;
-  let bestParagons = null;
-  let bestAether = null;
-  for (let i = 0; i < C.PARAGON_SIGILS.length; i++) {
-    const cost = E.sigilCost(s, i);
-    if (s.aether.lt(cost.aether) || s.paragons.lt(cost.paragons)) continue;
-    if (
-      bestParagons === null ||
-      cost.paragons.lt(bestParagons) ||
-      (cost.paragons.eq(bestParagons) && cost.aether.lt(bestAether))
-    ) {
-      bestParagons = cost.paragons;
-      bestAether = cost.aether;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestSeal(s) {
-  let best = -1;
-  let bestApexes = null;
-  let bestAether = null;
-  for (let i = 0; i < C.APEX_SEALS.length; i++) {
-    const cost = E.sealCost(s, i);
-    if (s.aether.lt(cost.aether) || s.apexes.lt(cost.apexes)) continue;
-    if (
-      bestApexes === null ||
-      cost.apexes.lt(bestApexes) ||
-      (cost.apexes.eq(bestApexes) && cost.aether.lt(bestAether))
-    ) {
-      bestApexes = cost.apexes;
-      bestAether = cost.aether;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestMandate(s) {
-  let best = -1;
-  let bestUltimates = null;
-  let bestAether = null;
-  for (let i = 0; i < C.ULTIMA_MANDATES.length; i++) {
-    const cost = E.mandateCost(s, i);
-    if (s.aether.lt(cost.aether) || s.ultimates.lt(cost.ultimates)) continue;
-    if (
-      bestUltimates === null ||
-      cost.ultimates.lt(bestUltimates) ||
-      (cost.ultimates.eq(bestUltimates) && cost.aether.lt(bestAether))
-    ) {
-      bestUltimates = cost.ultimates;
-      bestAether = cost.aether;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestCrest(s) {
-  let best = -1;
-  let bestPinnacles = null;
-  let bestAether = null;
-  for (let i = 0; i < C.PINNACLE_CRESTS.length; i++) {
-    const cost = E.crestCost(s, i);
-    if (s.aether.lt(cost.aether) || s.pinnacles.lt(cost.pinnacles)) continue;
-    if (
-      bestPinnacles === null ||
-      cost.pinnacles.lt(bestPinnacles) ||
-      (cost.pinnacles.eq(bestPinnacles) && cost.aether.lt(bestAether))
-    ) {
-      bestPinnacles = cost.pinnacles;
-      bestAether = cost.aether;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestCrown(s) {
-  let best = -1;
-  let bestSummits = null;
-  let bestAether = null;
-  for (let i = 0; i < C.SUMMIT_CROWNS.length; i++) {
-    const cost = E.crownCost(s, i);
-    if (s.aether.lt(cost.aether) || s.summits.lt(cost.summits)) continue;
-    if (
-      bestSummits === null ||
-      cost.summits.lt(bestSummits) ||
-      (cost.summits.eq(bestSummits) && cost.aether.lt(bestAether))
-    ) {
-      bestSummits = cost.summits;
-      bestAether = cost.aether;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestMirror(s) {
-  let best = -1;
-  let bestHorizons = null;
-  let bestAether = null;
-  for (let i = 0; i < C.HORIZON_MIRRORS.length; i++) {
-    const cost = E.mirrorCost(s, i);
-    if (s.aether.lt(cost.aether) || s.horizons.lt(cost.horizons)) continue;
-    if (
-      bestHorizons === null ||
-      cost.horizons.lt(bestHorizons) ||
-      (cost.horizons.eq(bestHorizons) && cost.aether.lt(bestAether))
-    ) {
-      bestHorizons = cost.horizons;
-      bestAether = cost.aether;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestFirmamentEdict(s) {
-  let best = -1;
-  let bestCost = null;
-  for (let i = 0; i < C.FIRMAMENT_EDICTS.length; i++) {
-    const cost = E.firmamentEdictCost(s, i);
-    if (s.aether.lt(cost.aether) || s.firmaments.lt(cost.firmaments)) continue;
-    if (bestCost === null || cost.firmaments.lt(bestCost)) {
-      bestCost = cost.firmaments;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestVerdict(s) {
-  let best = -1;
-  let bestEschatons = null;
-  let bestAether = null;
-  for (let i = 0; i < C.ESCHATON_VERDICTS.length; i++) {
-    const cost = E.verdictCost(s, i);
-    if (s.aether.lt(cost.aether) || s.eschatons.lt(cost.eschatons)) continue;
-    if (
-      bestEschatons === null ||
-      cost.eschatons.lt(bestEschatons) ||
-      (cost.eschatons.eq(bestEschatons) && cost.aether.lt(bestAether))
-    ) {
-      bestEschatons = cost.eschatons;
-      bestAether = cost.aether;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cheapestTenet(s) {
-  let best = -1;
-  let bestInfinitudes = null;
-  let bestAether = null;
-  for (let i = 0; i < C.INFINITUDE_TENETS.length; i++) {
-    const cost = E.tenetCost(s, i);
-    if (s.aether.lt(cost.aether) || s.infinitudes.lt(cost.infinitudes)) continue;
-    if (
-      bestInfinitudes === null ||
-      cost.infinitudes.lt(bestInfinitudes) ||
-      (cost.infinitudes.eq(bestInfinitudes) && cost.aether.lt(bestAether))
-    ) {
-      bestInfinitudes = cost.infinitudes;
-      bestAether = cost.aether;
-      best = i;
-    }
-  }
-  return best;
-}
+// The order models a player spending each newly earned banked currency as it
+// arrives, shallowest ladder first.
+const MANUAL_SHOPS = [
+  'attunement', 'law', 'vow', 'edict', 'accord', 'decree', 'doctrine',
+  'tenet', 'sigil', 'seal', 'mandate', 'crest', 'crown', 'mirror',
+  'firmamentEdict', 'verdict',
+];
 
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
@@ -509,6 +249,15 @@ function manualPurchases(s, t) {
       if (E.keystonesUnlocked(s) && E.canKeystone(s) && E.buyKeystone(s).ok) {
         keystoneTimes.push(t);
         if (levels === 0) note("first keystone", t, s);
+      }
+    }
+    // The engine gate permits one rule rewrite per Convergence cycle. The bot
+    // therefore cannot sweep several Cadence levels in one cycle.
+    if (CADENCE && E.cadencesUnlocked(s)) {
+      const levels = E.cadencesOf(s);
+      if (E.canCadence(s) && E.buyCadence(s).ok) {
+        cadenceTimes.push(t);
+        if (levels === 0) note("first cadence", t, s);
       }
     }
     if (E.canFirmament(s)) {
@@ -688,92 +437,13 @@ while (t < MAX_SECONDS) {
     }
   }
 
-  // Resonance and Echo shops have no relays: the player clicks them.
+  // Resonance upgrades and Echo shops have no relays: the player clicks them.
   for (let guard = 0; guard < 50; guard++) {
     const u = cheapestHarmony(s);
     if (u < 0) break;
     E.buyResUpg(s, u);
   }
-  for (let guard = 0; guard < 50; guard++) {
-    const a = cheapestAttunement(s);
-    if (a < 0) break;
-    E.buyAttunement(s, a);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const law = cheapestLaw(s);
-    if (law < 0) break;
-    E.buyLaw(s, law);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const vow = cheapestVow(s);
-    if (vow < 0) break;
-    E.buyVow(s, vow);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const edict = cheapestEdict(s);
-    if (edict < 0) break;
-    E.buyEdict(s, edict);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const accord = cheapestAccord(s);
-    if (accord < 0) break;
-    E.buyAccord(s, accord);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const decree = cheapestDecree(s);
-    if (decree < 0) break;
-    E.buyDecree(s, decree);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const doctrine = cheapestDoctrine(s);
-    if (doctrine < 0) break;
-    E.buyDoctrine(s, doctrine);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const tenet = cheapestTenet(s);
-    if (tenet < 0) break;
-    E.buyTenet(s, tenet);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const sigil = cheapestSigil(s);
-    if (sigil < 0) break;
-    E.buySigil(s, sigil);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const seal = cheapestSeal(s);
-    if (seal < 0) break;
-    E.buySeal(s, seal);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const mandate = cheapestMandate(s);
-    if (mandate < 0) break;
-    E.buyMandate(s, mandate);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const crest = cheapestCrest(s);
-    if (crest < 0) break;
-    E.buyCrest(s, crest);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const crown = cheapestCrown(s);
-    if (crown < 0) break;
-    E.buyCrown(s, crown);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const mirror = cheapestMirror(s);
-    if (mirror < 0) break;
-    E.buyMirror(s, mirror);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const edict = cheapestFirmamentEdict(s);
-    if (edict < 0) break;
-    E.buyFirmamentEdict(s, edict);
-  }
-  for (let guard = 0; guard < 50; guard++) {
-    const verdict = cheapestVerdict(s);
-    if (verdict < 0) break;
-    E.buyVerdict(s, verdict);
-  }
+  for (const id of MANUAL_SHOPS) buyShop(id, s);
 
   if (s.unbind !== lastUnbind) {
     // A Realization wipes the Unbinding counter; only ever note forward progress.
@@ -903,7 +573,8 @@ while (t < MAX_SECONDS) {
   if (s.mirrors.some((x) => x > 0)) note("first Horizon Mirror", t, s);
   if (s.eschatonTotal.gt(0)) note("first Eschatons", t, s);
   if (s.verdicts.some((x) => x > 0)) note("first Eschaton Verdict", t, s);
-  if (s.gens.some((n) => E.genMilestoneSteps(n) > 0)) note("first tier milestone", t, s);
+  const step = E.milestoneStep(s);
+  if (s.gens.some((n) => E.genMilestoneSteps(n, step) > 0)) note("first tier milestone", t, s);
 }
 
 const fmt = (sec) => {
@@ -941,9 +612,11 @@ console.log("  summits       ", s.summits.toString(), "(lifetime", s.summitTotal
 console.log("  horizons      ", s.horizons.toString(), "(lifetime", s.horizonTotal.toString() + ")");
 console.log("  eschatons     ", s.eschatons.toString(), "(lifetime", s.eschatonTotal.toString() + ")");
 {
-  const steps = s.gens.reduce((a, n) => a + E.genMilestoneSteps(n), 0);
-  const peak = s.gens.reduce((a, n) => Math.max(a, E.genMilestoneSteps(n)), 0);
-  console.log("  generator milestones", steps, "(deepest tier", peak, "steps, x", E.genMilestoneMultFor(25 * 2 ** Math.max(0, peak - 1)).toString() + ")");
+  const step = E.milestoneStep(s);
+  const steps = s.gens.reduce((a, n) => a + E.genMilestoneSteps(n, step), 0);
+  const peak = s.gens.reduce((a, n) => Math.max(a, E.genMilestoneSteps(n, step)), 0);
+  const previewCount = Math.ceil(C.GEN_MILESTONE_FIRST * Math.pow(step, Math.max(0, peak - 1)));
+  console.log("  generator milestones", steps, "(deepest tier", peak, "steps, threshold step x" + step.toFixed(3) + ", x", E.genMilestoneMultFor(previewCount, E.milestonePower(s).toNumber(), step).toString() + ")");
 }
 console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex/ultima/pinnacle/summit/horizon/eschaton", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex, "/", s.ultima, "/", s.pinnacle, "/", s.summit, "/", s.horizon, "/", s.eschaton);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
@@ -966,6 +639,7 @@ console.log("  Eschaton Verdicts", s.verdicts.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lattice weaves", E.weavesOf(s), "milestone power x" + E.milestonePower(s).toString());
 console.log("  keystones     ", E.keystonesOf(s) + "/" + C.KEYSTONE_MAX_LEVELS, "surcharge threshold " + E.keystoneThreshold(s).toString());
+console.log("  cadences      ", E.cadencesOf(s) + "/" + C.CADENCE_MAX_LEVELS, "milestone step x" + E.milestoneStep(s).toFixed(3));
 console.log("  unlock flags  ", E.UNLOCK_IDS.filter((id) => E.isUnlocked(s, id)).length, "/", E.UNLOCK_IDS.length);
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -1046,6 +720,10 @@ if (weaveTimes.length) {
   const shown = weaveTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   console.log(`  manual weaves (${weaveTimes.length}): ${shown}`);
 }
+if (cadenceTimes.length) {
+  const shown = cadenceTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log(`  cadences bought (${cadenceTimes.length}): ${shown}`);
+}
 
 // Stagnation checks: each cost curve must outrun its own payoff.
 console.log("\nStagnation checks:");
@@ -1070,199 +748,37 @@ console.log("  conduit levels from 1e30 aether:", levels);
 console.log("  production before/after:", beforeC.toString(), "->", E.aetherPS(cc, 0).toString());
 console.log("  ratio:", E.aetherPS(cc, 0).div(beforeC).toString(), "(finite => conduits stagnate)");
 
-const lc = E.createState(0);
-lc.aether = D("1e1000");
-lc.axioms = D("1e1000");
-lc.axiomTotal = lc.axioms;
-let lawLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const law = cheapestLaw(lc);
-  if (law < 0) break;
-  E.buyLaw(lc, law);
-  lawLevels++;
+// Each permanent shop gets the same large-budget stagnation probe. The shop
+// catalog supplies its banked currency; only the lifetime-total alias and the
+// display label differ, so these checks cannot drift from the buy loop above.
+const STAGNATION_SHOPS = [
+  { id: 'law', label: 'Aether Law', plural: 'Laws', total: 'axiomTotal', exponent: 1000 },
+  { id: 'vow', label: 'Vow', plural: 'Vows', total: 'essenceTotal', exponent: 1000, noAether: true, budgetText: 'a 1e1000 Essence budget' },
+  { id: 'edict', label: 'Aeon Edict', plural: 'Edicts', total: 'aeonTotal', exponent: 1000 },
+  { id: 'accord', label: 'Luminary Accord', plural: 'Accords', total: 'luminaryTotal', exponent: 1000 },
+  { id: 'decree', label: 'Zenith Decree', plural: 'Decrees', total: 'zenithTotal', exponent: 1000 },
+  { id: 'doctrine', label: 'Eternity Doctrine', plural: 'Doctrines', total: 'eternityTotal', exponent: 1000 },
+  { id: 'tenet', label: 'Infinitude Tenet', plural: 'Tenets', total: 'infinitudeTotal', exponent: 1000 },
+  { id: 'sigil', label: 'Paragon Sigil', plural: 'Sigils', total: 'paragonTotal', exponent: 1000 },
+  { id: 'seal', label: 'Apex Seal', plural: 'Seals', total: 'apexTotal', exponent: 1000 },
+  { id: 'mandate', label: 'Ultima Mandate', plural: 'Mandates', total: 'ultimaTotal', exponent: 1000 },
+  { id: 'crest', label: 'Pinnacle Crest', plural: 'Crests', total: 'pinnacleTotal', exponent: 1000 },
+  { id: 'crown', label: 'Summit Crown', plural: 'Crowns', total: 'summitTotal', exponent: 1000 },
+  { id: 'mirror', label: 'Horizon Mirror', plural: 'Mirrors', total: 'horizonTotal', exponent: 1000 },
+  { id: 'verdict', label: 'Eschaton Verdict', plural: 'Verdicts', total: 'eschatonTotal', exponent: 1200 },
+  { id: 'firmamentEdict', label: 'Firmament Edict', plural: 'Edicts', total: 'firmamentTotal', exponent: 1400 },
+];
+for (const check of STAGNATION_SHOPS) {
+  const state = E.createState(0);
+  const def = SHOP_BY_ID[check.id];
+  const budget = D(`1e${check.exponent}`);
+  if (!check.noAether) state.aether = budget;
+  state[def.currency] = budget;
+  state[check.total] = state[def.currency];
+  const levels = buyShop(check.id, state, 10000);
+  const budgetText = check.budgetText || `1e${check.exponent} budgets`;
+  console.log(`  ${check.label} levels from ${budgetText}:`, levels, `(finite => ${check.plural} stagnate)`);
 }
-console.log("  Aether Law levels from 1e1000 budgets:", lawLevels, "(finite => Laws stagnate)");
-
-const vc = E.createState(0);
-vc.essence = D("1e1000");
-vc.essenceTotal = vc.essence;
-let vowLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const vow = cheapestVow(vc);
-  if (vow < 0) break;
-  E.buyVow(vc, vow);
-  vowLevels++;
-}
-console.log("  Vow levels from a 1e1000 Essence budget:", vowLevels, "(finite => Vows stagnate)");
-
-const ec = E.createState(0);
-ec.aether = D("1e1000");
-ec.aeons = D("1e1000");
-ec.aeonTotal = ec.aeons;
-let edictLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const edict = cheapestEdict(ec);
-  if (edict < 0) break;
-  E.buyEdict(ec, edict);
-  edictLevels++;
-}
-console.log("  Aeon Edict levels from 1e1000 budgets:", edictLevels, "(finite => Edicts stagnate)");
-
-const ac = E.createState(0);
-ac.aether = D("1e1000");
-ac.luminaries = D("1e1000");
-ac.luminaryTotal = ac.luminaries;
-let accordLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const accord = cheapestAccord(ac);
-  if (accord < 0) break;
-  E.buyAccord(ac, accord);
-  accordLevels++;
-}
-console.log("  Luminary Accord levels from 1e1000 budgets:", accordLevels, "(finite => Accords stagnate)");
-
-const dc = E.createState(0);
-dc.aether = D("1e1000");
-dc.zeniths = D("1e1000");
-dc.zenithTotal = dc.zeniths;
-let decreeLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const decree = cheapestDecree(dc);
-  if (decree < 0) break;
-  E.buyDecree(dc, decree);
-  decreeLevels++;
-}
-console.log("  Zenith Decree levels from 1e1000 budgets:", decreeLevels, "(finite => Decrees stagnate)");
-
-const ic = E.createState(0);
-ic.aether = D("1e1000");
-ic.eternities = D("1e1000");
-ic.eternityTotal = ic.eternities;
-let doctrineLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const doctrine = cheapestDoctrine(ic);
-  if (doctrine < 0) break;
-  E.buyDoctrine(ic, doctrine);
-  doctrineLevels++;
-}
-console.log("  Eternity Doctrine levels from 1e1000 budgets:", doctrineLevels, "(finite => Doctrines stagnate)");
-
-const tc = E.createState(0);
-tc.aether = D("1e1000");
-tc.infinitudes = D("1e1000");
-tc.infinitudeTotal = tc.infinitudes;
-let tenetLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const tenet = cheapestTenet(tc);
-  if (tenet < 0) break;
-  E.buyTenet(tc, tenet);
-  tenetLevels++;
-}
-console.log("  Infinitude Tenet levels from 1e1000 budgets:", tenetLevels, "(finite => Tenets stagnate)");
-
-const pc = E.createState(0);
-pc.aether = D("1e1000");
-pc.paragons = D("1e1000");
-pc.paragonTotal = pc.paragons;
-let sigilLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const sigil = cheapestSigil(pc);
-  if (sigil < 0) break;
-  E.buySigil(pc, sigil);
-  sigilLevels++;
-}
-console.log("  Paragon Sigil levels from 1e1000 budgets:", sigilLevels, "(finite => Sigils stagnate)");
-
-const xc = E.createState(0);
-xc.aether = D("1e1000");
-xc.apexes = D("1e1000");
-xc.apexTotal = xc.apexes;
-let sealLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const seal = cheapestSeal(xc);
-  if (seal < 0) break;
-  E.buySeal(xc, seal);
-  sealLevels++;
-}
-console.log("  Apex Seal levels from 1e1000 budgets:", sealLevels, "(finite => Seals stagnate)");
-
-const uc = E.createState(0);
-uc.aether = D("1e1000");
-uc.ultimates = D("1e1000");
-uc.ultimaTotal = uc.ultimates;
-let mandateLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const mandate = cheapestMandate(uc);
-  if (mandate < 0) break;
-  E.buyMandate(uc, mandate);
-  mandateLevels++;
-}
-console.log("  Ultima Mandate levels from 1e1000 budgets:", mandateLevels, "(finite => Mandates stagnate)");
-
-const pc2 = E.createState(0);
-pc2.aether = D("1e1000");
-pc2.pinnacles = D("1e1000");
-pc2.pinnacleTotal = pc2.pinnacles;
-let crestLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const crest = cheapestCrest(pc2);
-  if (crest < 0) break;
-  E.buyCrest(pc2, crest);
-  crestLevels++;
-}
-console.log("  Pinnacle Crest levels from 1e1000 budgets:", crestLevels, "(finite => Crests stagnate)");
-
-const sc2 = E.createState(0);
-sc2.aether = D("1e1000");
-sc2.summits = D("1e1000");
-sc2.summitTotal = sc2.summits;
-let crownLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const crown = cheapestCrown(sc2);
-  if (crown < 0) break;
-  E.buyCrown(sc2, crown);
-  crownLevels++;
-}
-console.log("  Summit Crown levels from 1e1000 budgets:", crownLevels, "(finite => Crowns stagnate)");
-
-const hc = E.createState(0);
-hc.aether = D("1e1000");
-hc.horizons = D("1e1000");
-hc.horizonTotal = hc.horizons;
-let mirrorLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const mirror = cheapestMirror(hc);
-  if (mirror < 0) break;
-  E.buyMirror(hc, mirror);
-  mirrorLevels++;
-}
-console.log("  Horizon Mirror levels from 1e1000 budgets:", mirrorLevels, "(finite => Mirrors stagnate)");
-
-const xc2 = E.createState(0);
-xc2.aether = D("1e1200");
-xc2.eschatons = D("1e1200");
-xc2.eschatonTotal = xc2.eschatons;
-let verdictLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const verdict = cheapestVerdict(xc2);
-  if (verdict < 0) break;
-  E.buyVerdict(xc2, verdict);
-  verdictLevels++;
-}
-console.log("  Eschaton Verdict levels from 1e1200 budgets:", verdictLevels, "(finite => Verdicts stagnate)");
-
-const fc = E.createState(0);
-fc.aether = D("1e1400");
-fc.firmaments = D("1e1400");
-fc.firmamentTotal = fc.firmaments;
-let firmamentLevels = 0;
-for (let pass = 0; pass < 10000; pass++) {
-  const edict = cheapestFirmamentEdict(fc);
-  if (edict < 0) break;
-  E.buyFirmamentEdict(fc, edict);
-  firmamentLevels++;
-}
-console.log("  Firmament Edict levels from 1e1400 budgets:", firmamentLevels, "(finite => Edicts stagnate)");
 
 // Milestone curve: a power law that the exponential unit price outruns, so the
 // marginal value of a unit must still fall as the count grows.
@@ -1305,6 +821,35 @@ console.log("  Firmament Edict levels from 1e1400 budgets:", firmamentLevels, "(
   cap.weaves = C.LATTICE_MAX_WEAVES;
   const capCost = E.weaveCost(cap);
   console.log("  lattice value per weave falls:", falling, "| cost at cap:", capCost.aether.toString(), "/", capCost.resonance.toString());
+}
+
+// Cadence changes the milestone exponent, but its price is anchored to the
+// exponentially growing weave curve. Measure the incremental multiplier at a
+// fixed stack as weave depth increases: the benefit must fall faster than the
+// price instead of becoming a free late-game multiplier.
+{
+  const valueAt = (weaves, level) => {
+    const state = E.createState(0);
+    state.conv = C.LATTICE_UNLOCK_CONVERGENCE;
+    state.weaves = weaves;
+    state.keystones = C.CADENCE_UNLOCK_KEYSTONES;
+    state.cadences = level;
+    const next = { ...state, cadences: level + 1 };
+    const power = E.milestonePower(state).toNumber();
+    const before = E.genMilestoneMultFor(1e6, power, E.milestoneStep(state));
+    const after = E.genMilestoneMultFor(1e6, power, E.milestoneStep(next));
+    return after.div(before).sub(1).div(E.cadenceCost(state).aether);
+  };
+  let cadenceFalling = true;
+  for (let level = 0; level < C.CADENCE_MAX_LEVELS; level++) {
+    let previous = null;
+    for (const weaves of [25, 50, 100, 200, 400, 800]) {
+      const value = valueAt(weaves, level);
+      if (previous !== null && value.gte(previous)) cadenceFalling = false;
+      previous = value;
+    }
+  }
+  console.log("  cadence value per level falls:", cadenceFalling);
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;

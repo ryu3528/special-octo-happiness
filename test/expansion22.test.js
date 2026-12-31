@@ -268,14 +268,14 @@ test("a v20 save walks the whole migration chain to the current version", () => 
 
 test("migrateForTest applies one step and refuses versions it does not know", () => {
   assert.equal(migrateForTest({ v: 99 }), null);
-  assert.equal(migrateForTest({ v: 22 }), null);
+  assert.equal(migrateForTest({ v: C.SAVE_VERSION }), null);
   assert.equal(migrateForTest(null), null);
   assert.equal(migrateForTest({ v: 21, weaves: 1 }).v, 22);
 });
 
 test("a future or garbage version is rejected rather than migrated", () => {
   const s = fresh();
-  const future = { ...JSON.parse(serialize(s)), v: 23 };
+  const future = { ...JSON.parse(serialize(s)), v: C.SAVE_VERSION + 1 };
   assert.equal(deserialize(JSON.stringify(future)), null);
   const junk = { ...JSON.parse(serialize(s)), v: "twenty-two" };
   assert.equal(deserialize(JSON.stringify(junk)), null);

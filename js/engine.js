@@ -97,39 +97,52 @@ export function genUnitCost(state, i) {
 
 /**
  * Count thresholds passed by `count` units of one tier: 25, 50, 100, 200, ...
+ * at step 2, tightened by Lattice Cadence towards 1.3248x.
  *
  * Output grows with these milestones only as a power law, while the unit price
  * grows exponentially in the count, so the cost curve always wins (see the
  * GEN_MILESTONE_* block in config.js). The result is clamped to
- * GEN_MILESTONE_MAX_STEPS because a tampered count of 1e12 would otherwise
- * still be fine, but the clamp keeps any future count cap safely bounded.
+ * GEN_MILESTONE_MAX_STEPS so a tampered count cannot produce an unbounded step.
  */
-export function genMilestoneSteps(count) {
+export function genMilestoneSteps(count, step = C.GEN_MILESTONE_STEP) {
   const n = Number(count);
   if (!Number.isFinite(n) || n < C.GEN_MILESTONE_FIRST) return 0;
-  const steps =
-    Math.floor(Math.log(n / C.GEN_MILESTONE_FIRST) / Math.log(C.GEN_MILESTONE_STEP) + 1e-9) + 1;
-  return Math.max(0, Math.min(C.GEN_MILESTONE_MAX_STEPS, steps));
+  if (!(step > 1) || !Number.isFinite(step)) step = C.GEN_MILESTONE_STEP;
+  const estimated =
+    Math.floor(Math.log(n / C.GEN_MILESTONE_FIRST) / Math.log(step) + 1e-9) + 1;
+  let steps = Math.max(0, Math.min(C.GEN_MILESTONE_MAX_STEPS, estimated));
+  // Logarithms are only an estimate: at a fractional Cadence step an exact
+  // threshold can land on either side of a floating-point boundary. Correct the
+  // estimate against the actual geometric thresholds, with at most the defensive
+  // cap iterations and no unbounded walk on a tampered input.
+  while (steps < C.GEN_MILESTONE_MAX_STEPS &&
+         n >= C.GEN_MILESTONE_FIRST * Math.pow(step, steps)) steps++;
+  while (steps > 0 && n < C.GEN_MILESTONE_FIRST * Math.pow(step, steps - 1)) steps--;
+  return steps;
 }
 
 /**
- * Cached milestone multipliers, keyed by `power|steps`. Decimals are immutable,
- * so one instance per pair can be shared by every tier and every call site:
- * this keeps the production hot path free of a `pow` per tier per frame. The
- * key includes the power because the Aetheric Lattice raises it permanently.
+ * Cached milestone multipliers, keyed by `step|power|steps`. Decimals are
+ * immutable, so one instance per triple can be shared by every tier and every
+ * call site: this keeps the production hot path free of a `pow` per tier per
+ * frame. The key includes the power and step because the Aetheric Lattice
+ * raises the power and Cadence compresses the spacing permanently.
  */
 const MILESTONE_MULT = new Map();
 const MILESTONE_CACHE_LIMIT = 1024;
 
 /**
  * Multiplier contributed by the milestones reached at `count` units, at
- * milestone power `power` (the base game's GEN_MILESTONE_POWER unless the
- * Aetheric Lattice has been woven).
+ * milestone power `power` and threshold ratio `step`.
  */
-export function genMilestoneMultFor(count, power = C.GEN_MILESTONE_POWER) {
-  const steps = genMilestoneSteps(count);
+export function genMilestoneMultFor(
+  count,
+  power = C.GEN_MILESTONE_POWER,
+  step = C.GEN_MILESTONE_STEP
+) {
+  const steps = genMilestoneSteps(count, step);
   if (steps === 0) return Decimal.ONE;
-  const key = `${power}|${steps}`;
+  const key = `${step}|${power}|${steps}`;
   let mult = MILESTONE_MULT.get(key);
   if (!mult) {
     // A tampered save can ask for an unbounded number of distinct powers; the
@@ -144,15 +157,16 @@ export function genMilestoneMultFor(count, power = C.GEN_MILESTONE_POWER) {
 /** Multiplier contributed by tier `i`'s current unit count. */
 export function genMilestoneMult(state, i) {
   assertGenerator(i);
-  return genMilestoneMultFor(state.gens[i], milestonePower(state));
+  return genMilestoneMultFor(state.gens[i], milestonePower(state), milestoneStep(state));
 }
 
 /** Next count at which tier `i` gains another milestone (null once capped). */
 export function genNextMilestone(state, i) {
   assertGenerator(i);
-  const steps = genMilestoneSteps(state.gens[i]);
+  const step = milestoneStep(state);
+  const steps = genMilestoneSteps(state.gens[i], step);
   if (steps >= C.GEN_MILESTONE_MAX_STEPS) return null;
-  const next = Math.ceil(C.GEN_MILESTONE_FIRST * Math.pow(C.GEN_MILESTONE_STEP, steps));
+  const next = Math.ceil(C.GEN_MILESTONE_FIRST * Math.pow(step, steps));
   return next <= MAX_GEN_COUNT ? next : null;
 }
 
@@ -187,7 +201,7 @@ export function genMarginalAether(state, i) {
   return D(C.GENERATORS[i].aether)
     .mul(upgradePower(state).pow(state.upg[i]))
     .mul(conduitAetherMult(state, i))
-    .mul(genMilestoneMultFor(state.gens[i] + 1, milestonePower(state)));
+    .mul(genMilestoneMultFor(state.gens[i] + 1, milestonePower(state), milestoneStep(state)));
 }
 
 export function genBulkCost(state, i, k) {
@@ -389,7 +403,16 @@ const SHOP_DEFS = [
 
 const SHOP_BY_ID = Object.fromEntries(SHOP_DEFS.map((d) => [d.id, d]));
 
-/** The configured permanent shops, for rendering and data-driven tests. */
+/**
+ * Public shop metadata (id, banked currency, level field, track list) for the
+ * simulator and data-driven tests, derived directly from SHOP_DEFS so tooling
+ * cannot drift from the economy.
+ */
+export const SHOP_CATALOG = Object.freeze(
+  SHOP_DEFS.map((d) =>
+    Object.freeze({ id: d.id, currency: d.currency, levels: d.levels, tracks: d.tracks })
+  )
+);
 
 function shopDef(id) {
   const def = SHOP_BY_ID[id];
@@ -520,8 +543,9 @@ export const buyFirmamentEdict = (state, i) => buyShopLevel("firmamentEdict", st
 //
 // The Lattice is the one permanent layer that changes a rule instead of adding
 // another multiplier: it raises the base a generator count milestone pays. A
-// tier with `n` units has passed `s = floor(log2(n / 25)) + 1` milestones, so
-// its output carries `power^s`; weaving lifts `power` above the base 1.25.
+// tier with `n` units has passed `s = floor(log_step(n / 25)) + 1` milestones,
+// so its output carries `power^s`; weaving lifts `power` above the base 1.25 and
+// Cadence can tighten `step` without changing the exponential unit-price curve.
 //
 // It therefore rewards breadth and long runs at *every* stage instead of
 // nudging a single number, and it cannot run away: the unit price still grows
@@ -639,10 +663,99 @@ export function buyKeystone(state) {
   return { ok: true, cost };
 }
 
+// ---- Lattice Cadence (third rule-rewriting Lattice tier) -----------------
+//
+// Cadence is the Lattice's third rule rewrite: it compresses the threshold step
+// of the generator count-milestone ladder (see genMilestoneSteps). Weaves raise
+// the power each milestone pays, Keystones move the unit-price surcharge
+// threshold, and Cadence changes how often milestones arrive. It is earned by
+// setting the first Keystone and is paid in Aether and Resonance, like a weave.
+
+/** Cadence levels, tolerant of a short or tampered save. */
+export function cadencesOf(state) {
+  return Math.min(C.CADENCE_MAX_LEVELS, safeCounter(state.cadences));
+}
+
+/** Cadence opens once the first Keystone has been set. */
+export function cadencesUnlocked(state) {
+  return keystonesOf(state) >= C.CADENCE_UNLOCK_KEYSTONES;
+}
+
+// Precompute the bounded ladder once. Each Cadence level has its own factor so
+// the first upgrade changes early thresholds without making the final step too
+// close to 1 (which would exhaust the defensive milestone cap in normal play).
+const MILESTONE_STEPS = [C.GEN_MILESTONE_STEP];
+for (const mult of C.CADENCE_STEP_MULTS) {
+  MILESTONE_STEPS.push(MILESTONE_STEPS[MILESTONE_STEPS.length - 1] * mult);
+}
+
+/** Threshold ratio between successive generator count milestones. */
+export function milestoneStep(state) {
+  return MILESTONE_STEPS[cadencesOf(state)];
+}
+
+/**
+ * Aether and Resonance price of the next Cadence level, anchored to the next
+ * weave's price so it stays meaningful at any depth. Aether climbs geometrically
+ * much faster than Resonance, so both currencies are honest inputs and the
+ * primary currency stays sovereign.
+ */
+export function cadenceCost(state) {
+  const level = cadencesOf(state) + 1;
+  const weave = weaveCost(state);
+  return {
+    aether: weave.aether.mul(D(C.CADENCE_AETHER_PRICE_MULT).pow(level)),
+    resonance: weave.resonance.mul(D(C.CADENCE_RESONANCE_PRICE_MULT).pow(level)),
+  };
+}
+
+/** Convergences required in the current Axiom cycle for the next Cadence. */
+export function cadenceCycleReq(state) {
+  const last = safeCounter(state.cadenceCycle);
+  return last >= MAX_SAFE_INT ? MAX_SAFE_INT : last + 1;
+}
+
+/** Current Convergence progress toward that requirement, capped for display. */
+export function cadenceCycleProgress(state) {
+  return Math.min(safeCounter(state.conv), cadenceCycleReq(state));
+}
+
+/**
+ * One Cadence per Convergence. The persisted marker records the Convergence
+ * counter at the last purchase; unlike a level-based `>=` check, this prevents
+ * an already-ahead counter from sweeping every level in one cycle.
+ */
+export function cadenceCycleReady(state) {
+  return safeCounter(state.conv) > safeCounter(state.cadenceCycle);
+}
+
+export function canCadence(state) {
+  if (!cadencesUnlocked(state) || cadencesOf(state) >= C.CADENCE_MAX_LEVELS) return false;
+  if (!cadenceCycleReady(state)) return false;
+  const cost = cadenceCost(state);
+  return state.aether.gte(cost.aether) && state.resonance.gte(cost.resonance);
+}
+
+/** Buy one Cadence level. Atomic: both balances are checked before either is charged. */
+export function buyCadence(state) {
+  if (!cadencesUnlocked(state)) return { ok: false, reason: "locked" };
+  if (cadencesOf(state) >= C.CADENCE_MAX_LEVELS) return { ok: false, reason: "cap" };
+  if (!cadenceCycleReady(state)) return { ok: false, reason: "cycle" };
+  const cost = cadenceCost(state);
+  if (state.aether.lt(cost.aether) || state.resonance.lt(cost.resonance)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "resonance", cost.resonance);
+  state.cadences = cadencesOf(state) + 1;
+  state.cadenceCycle = safeCounter(state.conv);
+  return { ok: true, cost };
+}
+
 // ---- progressive disclosure ----------------------------------------------
 //
 // Advanced mechanics are hidden until they are earned, so a new player is not
-// handed nineteen reset layers and seventeen shops on the first frame. The
+// handed nineteen reset layers and sixteen shops on the first frame. The
 // predicates are deliberately cheap (counters and currency existence, never
 // requirement math) because `syncUnlocks` runs from the game loop, and the
 // resulting flags are saved: once a shop, currency or rung has been discovered,
@@ -668,6 +781,8 @@ const UNLOCK_RULES = [
     when: (s) => s.conv >= C.LATTICE_UNLOCK_CONVERGENCE || s.axiomTotal.gt(0) || s.axioms.gt(0) },
   { id: "keystones", label: "Lattice Keystones", need: `weave the Lattice ${C.KEYSTONE_UNLOCK_WEAVES} times`,
     when: (s) => keystonesUnlocked(s) || safeCounter(s.keystones) > 0 },
+  { id: "cadence", label: "Lattice Cadence", need: `set ${C.CADENCE_UNLOCK_KEYSTONES} Lattice Keystone`,
+    when: (s) => cadencesUnlocked(s) || safeCounter(s.cadences) > 0 },
   { id: "essence", label: "Essence", need: "Unbind once",
     when: (s) => s.unbind > 0 || s.essenceTotal.gt(0) || s.essence.gt(0) },
   { id: "vows", label: "Vows", need: "earn Essence", sameAs: "essence" },
@@ -1573,6 +1688,8 @@ export function createState(now = Date.now()) {
     relays: new Array(C.RELAYS.length).fill(0),
     weaves: 0,
     keystones: 0,
+    cadences: 0,
+    cadenceCycle: 0,
     unlocks: {},
     condenses: 0,
     surgeEnd: 0,
@@ -1583,6 +1700,12 @@ export function createState(now = Date.now()) {
     clicks: 0,
     playSeconds: 0,
   };
+}
+
+/** A deep reset starts a fresh Convergence cycle for Cadence purchases too. */
+function resetConvergenceCycle(state) {
+  state.conv = 0;
+  state.cadenceCycle = 0;
 }
 
 function resetRun(state) {
@@ -1684,7 +1807,7 @@ export function unbind(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   return { ok: true, gain };
 }
 
@@ -1715,7 +1838,7 @@ export function realize(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   return { ok: true, gain };
 }
@@ -1746,7 +1869,7 @@ export function confluence(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   state.realize = 0;
   return { ok: true, gain };
@@ -1780,7 +1903,7 @@ export function apotheosis(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   state.realize = 0;
   state.confluence = 0;
@@ -1816,7 +1939,7 @@ export function zenith(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   state.realize = 0;
   state.confluence = 0;
@@ -1856,7 +1979,7 @@ export function eternity(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   state.realize = 0;
   state.confluence = 0;
@@ -1899,7 +2022,7 @@ export function infinitude(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   state.realize = 0;
   state.confluence = 0;
@@ -1983,7 +2106,7 @@ export function paragon(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   state.realize = 0;
   state.confluence = 0;
@@ -2072,7 +2195,7 @@ export function apex(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   state.realize = 0;
   state.confluence = 0;
@@ -2163,7 +2286,7 @@ export function ultima(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   state.realize = 0;
   state.confluence = 0;
@@ -2257,7 +2380,7 @@ export function pinnacle(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   state.realize = 0;
   state.confluence = 0;
@@ -2354,7 +2477,7 @@ export function summit(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   state.realize = 0;
   state.confluence = 0;
@@ -2455,7 +2578,7 @@ export function horizon(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   state.realize = 0;
   state.confluence = 0;
@@ -2559,7 +2682,7 @@ export function eschaton(state) {
   state.asc = 0;
   state.sing = 0;
   state.trans = 0;
-  state.conv = 0;
+  resetConvergenceCycle(state);
   state.unbind = 0;
   state.realize = 0;
   state.confluence = 0;
@@ -2624,10 +2747,11 @@ export function firmament(state) {
     "horizonTotal", "eschatons", "eschatonTotal",
   ]) state[field] = D(0);
   for (const field of [
-    "asc", "sing", "trans", "conv", "unbind", "realize", "confluence",
+    "asc", "sing", "trans", "unbind", "realize", "confluence",
     "apotheosis", "zenith", "eternity", "infinitude", "paragon", "apex",
     "ultima", "pinnacle", "summit", "horizon", "eschaton",
   ]) state[field] = 0;
+  resetConvergenceCycle(state);
   return { ok: true, gain };
 }
 

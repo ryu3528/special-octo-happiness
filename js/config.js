@@ -39,6 +39,13 @@
  *    1e10x Aether and 4x Resonance per weave. Power grows linearly, the price
  *    grows geometrically, and the exponential unit cost still outruns every
  *    milestone power law, so the layer stagnates without ever snapping.
+ *  - Lattice Keystones move the deep-stack unit-price surcharge threshold by
+ *    1e12x per level for three levels, paid in Aether and Resonance.
+ *  - Lattice Cadence compresses the count-milestone threshold step through a
+ *    bounded sequence (2x -> 1.6x -> 1.44x -> 1.3248x). Milestones arrive more
+ *    often, but the unit price still grows exponentially while milestone output
+ *    is only a power law, and the price rises geometrically per level, so the
+ *    layer stagnates honestly.
  *  - Generator count milestones give x1.25 per doubling from 25 units, a power
  *    law that the x1.15 exponential unit price still outruns at every scale.
  *  - Relays are one-off purchases: they change *when* automation acts, never
@@ -82,10 +89,12 @@ export const GEN_MILESTONE_FIRST = 25;
 export const GEN_MILESTONE_STEP = 2;
 export const GEN_MILESTONE_POWER = 1.25;
 /**
- * Defensive cap on milestone steps. 25 * 2^39 is already past MAX_GEN_COUNT, so
- * the cap is unreachable in normal play and only guards a tampered count.
+ * Defensive cap on milestone steps. 25 * 2^39 is already past MAX_GEN_COUNT,
+ * and even the tightest Lattice Cadence step (1.3248) needs fewer than 90 steps
+ * to pass MAX_GEN_COUNT, so 96 is unreachable in normal play and only guards a
+ * tampered count.
  */
-export const GEN_MILESTONE_MAX_STEPS = 40;
+export const GEN_MILESTONE_MAX_STEPS = 96;
 
 export const GENERATORS = [
   { id: "spark",     name: "Spark Collector",  baseCost: 10,       aether: 0.5,     flux: 0.02, desc: "A tiny spark of aether, harvested by hand. Traces of flux cling to it." },
@@ -1012,8 +1021,36 @@ export const KEYSTONE_MAX_LEVELS = 3;
 /** Each Keystone level costs this many times the level below it (see the note above). */
 export const KEYSTONE_PRICE_MULT = 10;
 
+// ---- Lattice Cadence (third rule-rewriting Lattice tier) -------------------
+// Where weaves raise the *power* of every generator count milestone and
+// Keystones move the unit-price surcharge threshold, Cadence rewrites the
+// *spacing* of the milestone ladder itself. Each level applies its own bounded
+// factor: 2x -> 1.6x -> 1.44x -> 1.3248x. At level 1 the first thresholds are
+// 25, 40, 64, ...; at level 3 they are 25, 34, 44, 59, ... instead of 25, 50,
+// 100, 200, ... . The sequence stays above 1 and below the defensive step cap.
+//
+// Why this keeps the increment law:
+//  - Milestone output is still a power law in the unit count, while unit price
+//    still grows GEN_COST_MULT^n (exponential). Tightening the step raises the
+//    power-law exponent from ln(power)/ln(2) to ln(power)/ln(1.3248), but the
+//    exponential price still wins at every scale.
+//  - Effect is bounded: three levels, each step strictly above 1 (no runaway
+//    infinite milestones at any count).
+//  - Price rises geometrically per level in Aether and Resonance, both of which
+//    are spent by the same pass that buys weaves, so the primary currency stays
+//    sovereign and one level is available per Convergence cycle. Aether rises
+//    much faster than Resonance so Resonance remains the honest throttle.
+//  - Earned in sequence: setting the first Keystone opens Cadence.
+export const CADENCE_UNLOCK_KEYSTONES = 1;
+export const CADENCE_STEP_MULTS = Object.freeze([0.8, 0.9, 0.92]);
+export const CADENCE_MAX_LEVELS = CADENCE_STEP_MULTS.length;
+/** Aether price of level k is (next weave) * CADENCE_AETHER_PRICE_MULT^(k+1). */
+export const CADENCE_AETHER_PRICE_MULT = 1e2;
+/** Resonance price of level k is (next weave) * CADENCE_RESONANCE_PRICE_MULT^(k+1). */
+export const CADENCE_RESONANCE_PRICE_MULT = 4;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 22;
+export const SAVE_VERSION = 23;
 export const AUTOSAVE_SECONDS = 10;

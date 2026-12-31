@@ -5,7 +5,7 @@
  *
  * The panels are data-driven: every permanent shop, every reset rung and every
  * relay group is a row in a table below. Writing each of the nineteen rungs and
- * seventeen shops out by hand is what made the previous expansions drift apart;
+ * sixteen shops out by hand is what made the previous expansions drift apart;
  * one renderer per shape keeps the copy, the prices and the gating consistent.
  */
 
@@ -30,7 +30,7 @@ const EXPANSIONS = [
   { name: "Event Horizon", tag: "Deep production", desc: "Event Horizon and Paradox Engine extend every run." },
   { name: "Resonance", tag: "Permanent growth", desc: "Harmony, Conduits and Attunements turn every secondary currency back into aether." },
   { name: "Convergence", tag: "Axiom cycle", desc: "Convergence grants Axioms; Aether Laws spend Axioms and aether together." },
-  { name: "Aetheric Lattice", tag: "Milestone power", desc: "Weaves raise what every generator count milestone pays, permanently." },
+  { name: "Aetheric Lattice", tag: "Milestone power", desc: "Weaves raise milestone power; Keystones and Cadence reshape the generator curve." },
   { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence." },
   { name: "Equilibrium", tag: "Nova cycle", desc: "Vows spend banked Essence; Realization restarts every ladder for Novae." },
   { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth." },
@@ -100,7 +100,8 @@ const HEADER_FIELDS = [
   { key: "firmaments", node: "firmaments", group: "res-firmaments", unlock: "firmaments", value: (s) => fmt(s.firmaments) },
   { key: "firmamentSub", node: "firmamentSub", group: "res-firmaments", unlock: "firmaments", value: (s) => `lifetime ${fmt(s.firmamentTotal)}` },
   { key: "lattice", node: "lattice", group: "res-lattice", unlock: "lattice", value: (s) => `×${fmt(E.milestonePower(s))}` },
-  { key: "latticeSub", node: "latticeSub", group: "res-lattice", unlock: "lattice", value: (s) => `${fmtInt(E.weavesOf(s))} weaves` },
+  { key: "latticeSub", node: "latticeSub", group: "res-lattice", unlock: "lattice", value: (s) =>
+    `${fmtInt(E.weavesOf(s))} weaves${E.cadencesOf(s) > 0 ? ` · ${fmtInt(E.cadencesOf(s))} cadence` : ""}` },
 ];
 
 // ---- permanent shops -------------------------------------------------------
@@ -251,8 +252,8 @@ const SHOP_BY_SECTION = Object.fromEntries(SHOPS.map((def) => [def.section, def]
  */
 const LADDER = [
   {
-    section: "asc", action: "ascend", title: "Ascension", verb: "Ascend",
-    counter: "asc", grant: "Stardust", banked: "stardust", bankLabel: "Stardust",
+    action: "ascend", title: "Ascension", verb: "Ascend",
+    counter: "asc", grant: "Stardust",
     total: "stardust", totalLabel: "current bonus", multOf: (s) => D(1).add(s.stardust).pow(C.ASC_MULT_EXP),
     req: E.ascensionReq, gain: E.ascensionGain, can: E.canAscend,
     current: (s) => s.runAether, needLabel: "aether earned this run",
@@ -261,8 +262,8 @@ const LADDER = [
     hint: "Ascension resets this run — aether, flux, generators, upgrades, amplifiers — and grants Stardust, which permanently multiplies all Aether production.",
   },
   {
-    section: "sing", action: "singularity", title: "Singularity", verb: "Collapse",
-    counter: "sing", grant: "Cores", banked: "cores", bankLabel: "Cores",
+    action: "singularity", title: "Singularity", verb: "Collapse",
+    counter: "sing", grant: "Cores",
     total: "cores", totalLabel: "current bonus", multOf: (s) => D(1).add(s.cores).pow(C.SING_MULT_EXP),
     req: E.singularityReq, gain: E.singularityGain, can: E.canSingularity,
     current: (s) => s.runAether, needLabel: "aether earned this run",
@@ -272,8 +273,8 @@ const LADDER = [
     hint: "Singularity also wipes Stardust, but grants Cores, which multiply Aether production far harder.",
   },
   {
-    section: "trans", action: "transcend", title: "Transcendence", verb: "Transcend",
-    counter: "trans", grant: "Echoes", banked: "echoes", bankLabel: "Echoes",
+    action: "transcend", title: "Transcendence", verb: "Transcend",
+    counter: "trans", grant: "Echoes",
     total: "echoTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.echoTotal).pow(C.TRANSCEND_MULT_EXP),
     req: E.transcendenceReq, gain: E.transcendenceGain, can: E.canTranscend,
     current: (s) => s.runAether, needLabel: "aether earned this run",
@@ -283,8 +284,8 @@ const LADDER = [
     hint: "Transcendence wipes the run, Stardust and Cores; Resonance, Harmony, Conduits and the Aetheric Lattice are kept.",
   },
   {
-    section: "conv", action: "converge", title: "Convergence", verb: "Converge",
-    counter: "conv", grant: "Axioms", banked: "axioms", bankLabel: "Axioms",
+    action: "converge", title: "Convergence", verb: "Converge",
+    counter: "conv", grant: "Axioms",
     total: "axiomTotal", totalLabel: "this cycle", multOf: (s) => D(1).add(s.axiomTotal).pow(C.CONVERGE_MULT_EXP),
     req: E.convergenceReq, gain: E.convergenceGain, can: E.canConverge,
     current: (s) => s.echoTotal, needLabel: "lifetime Echoes",
@@ -293,8 +294,8 @@ const LADDER = [
     hint: "Convergence wipes the Transcendence ladder — run, Stardust, Cores and every Echo — and grants Axioms. Lifetime Axioms keep multiplying Aether even after banked Axioms are spent on Aether Laws.",
   },
   {
-    section: "unbind", action: "unbind", title: "Unbinding", verb: "Unbind",
-    counter: "unbind", grant: "Essence", banked: "essence", bankLabel: "Essence",
+    action: "unbind", title: "Unbinding", verb: "Unbind",
+    counter: "unbind", grant: "Essence",
     total: "essenceTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.essenceTotal).pow(C.UNBIND_MULT_EXP),
     req: E.unbindingReq, gain: E.unbindingGain, can: E.canUnbind,
     current: (s) => s.axiomTotal, needLabel: "lifetime Axioms this cycle",
@@ -303,8 +304,8 @@ const LADDER = [
     hint: "Unbinding restarts every lower reset ladder, including Axioms, and grants permanent Essence. Aether Laws, Conduits, Attunements, Relays, Resonance and Harmony survive.",
   },
   {
-    section: "realize", action: "realize", title: "Realization", verb: "Realize",
-    counter: "realize", grant: "Novae", banked: "novae", bankLabel: "Novae",
+    action: "realize", title: "Realization", verb: "Realize",
+    counter: "realize", grant: "Novae",
     total: "novaTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.novaTotal).pow(C.REALIZE_MULT_EXP),
     req: E.realizationReq, gain: E.realizationGain, can: E.canRealize,
     current: (s) => s.essenceTotal, needLabel: "lifetime Essence",
@@ -313,8 +314,8 @@ const LADDER = [
     hint: "Realization restarts every lower ladder — including banked and lifetime Essence — and grants permanent Novae, which multiply Aether forever. Vows and every permanent shop survive.",
   },
   {
-    section: "confluence", action: "confluence", title: "Confluence", verb: "Confluence",
-    counter: "confluence", grant: "Aeons", banked: "aeons", bankLabel: "Aeons",
+    action: "confluence", title: "Confluence", verb: "Confluence",
+    counter: "confluence", grant: "Aeons",
     total: "aeonTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.aeonTotal).pow(C.CONFLUENCE_MULT_EXP),
     req: E.confluenceReq, gain: E.confluenceGain, can: E.canConfluence,
     current: (s) => s.novaTotal, needLabel: "lifetime Novae",
@@ -323,8 +324,8 @@ const LADDER = [
     hint: "Confluence restarts every lower ladder, including the whole Nova cycle, and grants permanent Aeons. Edicts spend Aether and Aeons for permanent growth.",
   },
   {
-    section: "apotheosis", action: "apotheosis", title: "Apotheosis", verb: "Apotheosis",
-    counter: "apotheosis", grant: "Luminaries", banked: "luminaries", bankLabel: "Luminaries",
+    action: "apotheosis", title: "Apotheosis", verb: "Apotheosis",
+    counter: "apotheosis", grant: "Luminaries",
     total: "luminaryTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.luminaryTotal).pow(C.APOTHEOSIS_MULT_EXP),
     req: E.apotheosisReq, gain: E.apotheosisGain, can: E.canApotheosis,
     current: (s) => s.aeonTotal, needLabel: "lifetime Aeons",
@@ -333,8 +334,8 @@ const LADDER = [
     hint: "Apotheosis restarts every lower ladder, including the whole Aeon cycle, and grants permanent Luminaries. Accords spend Aether and Luminaries for permanent growth.",
   },
   {
-    section: "zenith", action: "zenith", title: "Zenith", verb: "Reach Zenith",
-    counter: "zenith", grant: "Zeniths", banked: "zeniths", bankLabel: "Zeniths",
+    action: "zenith", title: "Zenith", verb: "Reach Zenith",
+    counter: "zenith", grant: "Zeniths",
     total: "zenithTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.zenithTotal).pow(C.ZENITH_MULT_EXP),
     req: E.zenithReq, gain: E.zenithGain, can: E.canZenith,
     current: (s) => s.luminaryTotal, needLabel: "lifetime Luminaries",
@@ -343,8 +344,8 @@ const LADDER = [
     hint: "Zenith restarts every lower ladder, including the whole Luminary cycle, and grants permanent Zeniths, which multiply Aether to the tenth power. Decrees spend Aether and Zeniths.",
   },
   {
-    section: "eternity", action: "eternity", title: "Eternity", verb: "Reach Eternity",
-    counter: "eternity", grant: "Eternities", banked: "eternities", bankLabel: "Eternities",
+    action: "eternity", title: "Eternity", verb: "Reach Eternity",
+    counter: "eternity", grant: "Eternities",
     total: "eternityTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.eternityTotal).pow(C.ETERNITY_MULT_EXP),
     req: E.eternityReq, gain: E.eternityGain, can: E.canEternity,
     current: (s) => s.zenithTotal, needLabel: "lifetime Zeniths",
@@ -353,8 +354,8 @@ const LADDER = [
     hint: "Eternity restarts every lower ladder, including the whole Zenith cycle, and grants permanent Eternities, which multiply Aether to the eleventh power. Doctrines spend Aether and Eternities.",
   },
   {
-    section: "infinitude", action: "infinitude", title: "Infinitude", verb: "Reach Infinitude",
-    counter: "infinitude", grant: "Infinitudes", banked: "infinitudes", bankLabel: "Infinitudes",
+    action: "infinitude", title: "Infinitude", verb: "Reach Infinitude",
+    counter: "infinitude", grant: "Infinitudes",
     total: "infinitudeTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.infinitudeTotal).pow(C.INFINITUDE_MULT_EXP),
     req: E.infinitudeReq, gain: E.infinitudeGain, can: E.canInfinitude,
     current: (s) => s.eternityTotal, needLabel: "lifetime Eternities",
@@ -363,8 +364,8 @@ const LADDER = [
     hint: "Infinitude restarts every lower ladder, including the whole Eternity cycle, and grants permanent Infinitudes, which multiply Aether to the twelfth power. Tenets spend Aether and Infinitudes.",
   },
   {
-    section: "paragon", action: "paragon", title: "Paragon", verb: "Reach Paragon",
-    counter: "paragon", grant: "Paragons", banked: "paragons", bankLabel: "Paragons",
+    action: "paragon", title: "Paragon", verb: "Reach Paragon",
+    counter: "paragon", grant: "Paragons",
     total: "paragonTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.paragonTotal).pow(C.PARAGON_MULT_EXP),
     req: E.paragonReq, gain: E.paragonGain, can: E.canParagon,
     current: (s) => s.infinitudeTotal, needLabel: "lifetime Infinitudes",
@@ -373,8 +374,8 @@ const LADDER = [
     hint: "Paragon restarts every lower ladder, including the whole Infinitude cycle, and grants permanent Paragons, which multiply Aether to the thirteenth power. Sigils spend Aether and Paragons.",
   },
   {
-    section: "apex", action: "apex", title: "Apex", verb: "Reach Apex",
-    counter: "apex", grant: "Apexes", banked: "apexes", bankLabel: "Apexes",
+    action: "apex", title: "Apex", verb: "Reach Apex",
+    counter: "apex", grant: "Apexes",
     total: "apexTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.apexTotal).pow(C.APEX_MULT_EXP),
     req: E.apexReq, gain: E.apexGain, can: E.canApex,
     current: (s) => s.paragonTotal, needLabel: "lifetime Paragons",
@@ -383,8 +384,8 @@ const LADDER = [
     hint: "Apex restarts every lower ladder, including the whole Paragon cycle, and grants permanent Apexes, which multiply Aether to the fourteenth power. Seals spend Aether and Apexes.",
   },
   {
-    section: "ultima", action: "ultima", title: "Ultima", verb: "Reach Ultima",
-    counter: "ultima", grant: "Ultimates", banked: "ultimates", bankLabel: "Ultimates",
+    action: "ultima", title: "Ultima", verb: "Reach Ultima",
+    counter: "ultima", grant: "Ultimates",
     total: "ultimaTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.ultimaTotal).pow(C.ULTIMA_MULT_EXP),
     req: E.ultimaReq, gain: E.ultimaGain, can: E.canUltima,
     current: (s) => s.apexTotal, needLabel: "lifetime Apexes",
@@ -393,8 +394,8 @@ const LADDER = [
     hint: "Ultima restarts every lower ladder, including the whole Apex cycle, and grants permanent Ultimates, which multiply Aether to the fifteenth power. Mandates spend Aether and Ultimates.",
   },
   {
-    section: "pinnacle", action: "pinnacle", title: "Pinnacle", verb: "Reach Pinnacle",
-    counter: "pinnacle", grant: "Pinnacles", banked: "pinnacles", bankLabel: "Pinnacles",
+    action: "pinnacle", title: "Pinnacle", verb: "Reach Pinnacle",
+    counter: "pinnacle", grant: "Pinnacles",
     total: "pinnacleTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.pinnacleTotal).pow(C.PINNACLE_MULT_EXP),
     req: E.pinnacleReq, gain: E.pinnacleGain, can: E.canPinnacle,
     current: (s) => s.ultimaTotal, needLabel: "lifetime Ultimates",
@@ -403,8 +404,8 @@ const LADDER = [
     hint: "Pinnacle restarts every lower ladder, including the whole Ultima cycle, and grants permanent Pinnacles, which multiply Aether to the sixteenth power. Crests spend Aether and Pinnacles.",
   },
   {
-    section: "summit", action: "summit", title: "Summit", verb: "Reach Summit",
-    counter: "summit", grant: "Summits", banked: "summits", bankLabel: "Summits",
+    action: "summit", title: "Summit", verb: "Reach Summit",
+    counter: "summit", grant: "Summits",
     total: "summitTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.summitTotal).pow(C.SUMMIT_MULT_EXP),
     req: E.summitReq, gain: E.summitGain, can: E.canSummit,
     current: (s) => s.pinnacleTotal, needLabel: "lifetime Pinnacles",
@@ -413,8 +414,8 @@ const LADDER = [
     hint: "Summit restarts every lower ladder, including the whole Pinnacle cycle, and grants permanent Summits, which multiply Aether to the seventeenth power. Crowns spend Aether and Summits.",
   },
   {
-    section: "horizon", action: "horizon", title: "Horizon", verb: "Reach Horizon",
-    counter: "horizon", grant: "Horizons", banked: "horizons", bankLabel: "Horizons",
+    action: "horizon", title: "Horizon", verb: "Reach Horizon",
+    counter: "horizon", grant: "Horizons",
     total: "horizonTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.horizonTotal).pow(C.HORIZON_MULT_EXP),
     req: E.horizonReq, gain: E.horizonGain, can: E.canHorizon,
     current: (s) => s.summitTotal, needLabel: "lifetime Summits",
@@ -423,8 +424,8 @@ const LADDER = [
     hint: "Horizon restarts every lower ladder, including the whole Summit cycle, and grants permanent Horizons, which multiply Aether to the eighteenth power. Mirrors spend Aether and Horizons.",
   },
   {
-    section: "eschaton", action: "eschaton", title: "Eschaton", verb: "Reach Eschaton",
-    counter: "eschaton", grant: "Eschatons", banked: "eschatons", bankLabel: "Eschatons",
+    action: "eschaton", title: "Eschaton", verb: "Reach Eschaton",
+    counter: "eschaton", grant: "Eschatons",
     total: "eschatonTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.eschatonTotal).pow(C.ESCHATON_MULT_EXP),
     req: E.eschatonReq, gain: E.eschatonGain, can: E.canEschaton,
     current: (s) => s.horizonTotal, needLabel: "lifetime Horizons",
@@ -433,8 +434,8 @@ const LADDER = [
     hint: "Eschaton restarts every lower ladder, including the whole Horizon cycle, and grants permanent Eschatons, which multiply Aether to the nineteenth power. Verdicts spend Aether and Eschatons.",
   },
   {
-    section: "firmament", action: "firmament", title: "Firmament", verb: "Reach Firmament",
-    counter: "firmament", grant: "Firmaments", banked: "firmaments", bankLabel: "Firmaments",
+    action: "firmament", title: "Firmament", verb: "Reach Firmament",
+    counter: "firmament", grant: "Firmaments",
     total: "firmamentTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.firmamentTotal).pow(C.FIRMAMENT_MULT_EXP),
     req: E.firmamentReq, gain: E.firmamentGain, can: E.canFirmament,
     current: (s) => s.eschatonTotal, needLabel: "lifetime Eschatons",
@@ -836,7 +837,7 @@ export class UI {
   _sectionBadge(group, id) {
     const s = this.state;
     if (group !== "permanent") return "";
-    if (id === "lattice") return E.canWeave(s) || E.canKeystone(s) ? "1" : "";
+    if (id === "lattice") return E.canWeave(s) || E.canKeystone(s) || E.canCadence(s) ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -880,10 +881,12 @@ export class UI {
   _gens(now) {
     const s = this.state;
     const power = E.milestonePower(s);
+    const step = E.milestoneStep(s);
     const weaves = E.weavesOf(s);
-    let h = `<h2>Generators</h2><p class="hint">Buy generators with aether. They produce aether and a little flux every second. Every ${C.GEN_MILESTONE_FIRST} units doubles the count threshold: each milestone reached multiplies that tier's output x${fmt(power)}, and the price of the next unit still grows ${C.GEN_COST_MULT}x.${
+    const cadences = E.cadencesOf(s);
+    let h = `<h2>Generators</h2><p class="hint">Buy generators with aether. They produce aether and a little flux every second. Milestones begin at ${C.GEN_MILESTONE_FIRST} units and then every ×${fmt(step)} units: each milestone reached multiplies that tier's output x${fmt(power)}, and the price of the next unit still grows ${C.GEN_COST_MULT}x.${
       weaves > 0 ? ` Your Aetheric Lattice has raised that milestone from x${C.GEN_MILESTONE_POWER} across ${fmtInt(weaves)} weaves.` : ""
-    }</p>`;
+    }${cadences > 0 ? ` ${fmtInt(cadences)} cadence level${cadences === 1 ? "" : "s"} tighten the spacing from ×${C.GEN_MILESTONE_STEP}.` : ""}</p>`;
     h += this._deeperTierNote();
     for (let i = 0; i < C.GEN_COUNT; i++) {
       const g = C.GENERATORS[i];
@@ -891,7 +894,7 @@ export class UI {
       const afford = s.aether.gte(cost);
       const out = E.genAetherOutput(s, i);
       const fluxOut = E.genFluxOutput(s, i);
-      const steps = E.genMilestoneSteps(s.gens[i]);
+      const steps = E.genMilestoneSteps(s.gens[i], step);
       const next = E.genNextMilestone(s, i);
       const milestone = steps > 0
         ? ` · ${steps} milestone${steps === 1 ? "" : "s"} x${fmt(E.genMilestoneMult(s, i))}`
@@ -1074,16 +1077,17 @@ export class UI {
       if (s.gens[i] > 0) bestIndex = i;
     }
     const count = bestIndex >= 0 ? s.gens[bestIndex] : 0;
-    const steps = E.genMilestoneSteps(count);
-    const nowMult = E.genMilestoneMultFor(count, power);
-    const nextMult = E.genMilestoneMultFor(count, nextPower);
+    const step = E.milestoneStep(s);
+    const steps = E.genMilestoneSteps(count, step);
+    const nowMult = E.genMilestoneMultFor(count, power, step);
+    const nextMult = E.genMilestoneMultFor(count, nextPower, step);
     const tier = bestIndex >= 0 ? C.GENERATORS[bestIndex].name : "your first tier";
     const preview = count > 0
       ? `At <strong>${tier}</strong> (${fmtInt(count)} units, ${steps} milestone${steps === 1 ? "" : "s"}) this pays x${fmt(nowMult)}; one more weave pays x${fmt(nextMult)} at the same count.`
       : `Buy generators to see what the current power is worth.`;
 
     return `<h2>Aetheric Lattice</h2>
-      <p class="hint">The Lattice changes a rule instead of stacking another multiplier: it raises the <strong>base</strong> that every generator count milestone pays. A tier with <em>n</em> units has passed ${C.GEN_MILESTONE_FIRST}, ${C.GEN_MILESTONE_FIRST * 2}, ${C.GEN_MILESTONE_FIRST * 4}… and is multiplied once per milestone, so a deeper lattice makes every unit you already own worth more.</p>
+      <p class="hint">The Lattice changes rules instead of stacking another multiplier: weaves raise the <strong>base</strong> every generator count milestone pays, Keystones relax the unit-price surcharge, and Cadence tightens the spacing between milestones. A tier with <em>n</em> units crosses ${C.GEN_MILESTONE_FIRST}, ${C.GEN_MILESTONE_FIRST * C.GEN_MILESTONE_STEP}, ${C.GEN_MILESTONE_FIRST * C.GEN_MILESTONE_STEP ** 2}… at first, and is multiplied once per milestone, so a deeper lattice makes every unit you already own worth more.</p>
       ${row({
         title: "Milestone power",
         count: `x${fmt(power)}`,
@@ -1102,7 +1106,8 @@ export class UI {
         afford,
         actions: `<button data-action="buy-weave" ${afford ? "" : "disabled"}>Weave</button>`,
       })}
-      ${this._keystoneRow(weaves)}`;
+      ${this._keystoneRow(weaves)}
+      ${this._cadenceRow()}`;
   }
 
   /**
@@ -1143,6 +1148,56 @@ export class UI {
       afford,
       actions: max ? "" : `<button data-action="buy-keystone" ${afford ? "" : "disabled"}>Set keystone</button>`,
       parts: { layer: "keystone" },
+    });
+  }
+
+  /**
+   * The third Lattice rule. Locked, it shows only progress toward the first
+   * Keystone; unlocked, it shows the milestone threshold ladder it compresses
+   * and the price of the next level.
+   */
+  _cadenceRow() {
+    const s = this.state;
+    // Keystone is the preceding locked milestone. Do not stack a second
+    // locked teaser in front of it; Cadence is disclosed once Keystone opens.
+    if (!this._unlocked("keystones")) return "";
+    if (!this._unlocked("cadence")) {
+      return row({
+        title: "Lattice Cadence",
+        count: "Locked",
+        desc: `Opens once ${C.CADENCE_UNLOCK_KEYSTONES} Lattice Keystone is set.`,
+        subs: [`Progress · ${fmtInt(Math.min(E.keystonesOf(s), C.CADENCE_UNLOCK_KEYSTONES))}/${C.CADENCE_UNLOCK_KEYSTONES} keystone`],
+        locked: true,
+        parts: { layer: "cadence" },
+      });
+    }
+    const level = E.cadencesOf(s);
+    const max = level >= C.CADENCE_MAX_LEVELS;
+    const step = E.milestoneStep(s);
+    const nextStep = max ? step : step * C.CADENCE_STEP_MULTS[level];
+    const cost = E.cadenceCost(s);
+    const afford = E.canCadence(s);
+    const cycleReady = E.cadenceCycleReady(s);
+    const cycleReq = E.cadenceCycleReq(s);
+    const cycleProgress = E.cadenceCycleProgress(s);
+    return row({
+      title: "Lattice Cadence",
+      count: `Lv ${fmtInt(level)}/${C.CADENCE_MAX_LEVELS}`,
+      desc: max
+        ? `The milestone threshold step is at its tightest of ×${fmt(step)}.`
+        : `Compresses the count-milestone step from ×${fmt(step)} to ×${fmt(nextStep)}, so every generator reaches more milestones at the same unit count.`,
+      subs: max
+        ? ["Every cadence is set."]
+        : [
+            `Cost: ${fmt(cost.aether)} aether + ${fmt(cost.resonance)} Resonance`,
+            cycleReady
+              ? "Convergence cycle ready."
+              : `Next tightening requires Convergence ${fmtInt(cycleReq)} · current ${fmtInt(cycleProgress)}/${fmtInt(cycleReq)}`,
+            "Output per milestone and unit prices are unchanged; only the threshold spacing moves.",
+          ],
+      afford,
+      actions: max ? "" : `<button data-action="buy-cadence" ${afford ? "" : "disabled"}>Tighten cadence</button>`,
+      parts: { layer: "cadence" },
     });
   }
 
@@ -1329,7 +1384,10 @@ export class UI {
     if (this._unlocked("lattice")) {
       h += row({
         title: "Aetheric Lattice",
-        subs: [`${fmtInt(E.weavesOf(s))} weaves · milestone power x${fmt(E.milestonePower(s))}`],
+        subs: [
+          `${fmtInt(E.weavesOf(s))} weaves · milestone power x${fmt(E.milestonePower(s))} · step x${fmt(E.milestoneStep(s))}`,
+          `${fmtInt(E.keystonesOf(s))}/${C.KEYSTONE_MAX_LEVELS} keystones · ${fmtInt(E.cadencesOf(s))}/${C.CADENCE_MAX_LEVELS} cadence`,
+        ],
       });
     }
     for (const [field, label, unlock] of currencies) {
@@ -1345,7 +1403,7 @@ export class UI {
     }
     h += row({
       title: "Generator milestones",
-      subs: [`${fmtInt(s.gens.reduce((a, b) => a + E.genMilestoneSteps(b), 0))} reached`],
+      subs: [`${fmtInt(s.gens.reduce((a, b) => a + E.genMilestoneSteps(b, E.milestoneStep(s)), 0))} reached`],
     });
     h += `<div class="row"><div class="row-actions">
         <button data-action="hard-reset">Hard reset</button>
