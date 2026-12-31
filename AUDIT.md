@@ -2121,3 +2121,43 @@ Keystones persist through every reset. The Lattice panel teases the mechanic wit
 ## Open items
 
 - **DOM rebuilds.** The panel-string guard in `ui.js` predates this expansion. It skips `innerHTML` when the HTML is unchanged, but the HTML is still regenerated every 400 ms. Produce-tab numbers change on most ticks, so no measured reduction was delivered in this expansion. This is a known gap, not a completed item.
+
+---
+
+## Expansion 24 audit (Lattice Anchor, save v24)
+
+### Pre-implementation sweep
+- Export/DOM/CSS scan: no unreferenced exports, DOM ids, CSS classes, or missing `data-action` handlers. The header, panels, badges, and readiness chip all resolve through the existing tables.
+- One dead duplicate was found and excised: `tools/simulate.mjs` noted "first loader number engine" twice in `trackGenerators` (a stranded copy-paste line). Removed; nothing else referenced it.
+- Frame budget reconfirmed: the panel HTML diff guard in `renderView` remains the only DOM-rebuild guard; this expansion adds no per-frame allocation to the hot path (the anchored first threshold is a precomputed frozen array lookup, exactly like `keystoneThreshold`).
+
+### New mechanic: Lattice Anchor
+A fourth Lattice rule layer. It rewrites the *origin* of the generator count-milestone ladder — the first threshold — which no earlier tier touched (weaves = power, Keystones = surcharge threshold, Cadence = spacing).
+
+| Constant | Value | Role |
+|---|---|---|
+| `ANCHOR_UNLOCK_CADENCES` | 1 | Unlock after the first Cadence level |
+| `ANCHOR_FIRSTS` | [25, 18, 12, 8] | First milestone threshold per level |
+| `ANCHOR_MAX_LEVELS` | 3 | Level cap |
+| `ANCHOR_AETHER_PRICE_MULT` | 1e3 | Aether price is the next weave's price × 1000^k |
+| `ANCHOR_RESONANCE_PRICE_MULT` | 10 | Resonance price is the next weave's price × 10^k |
+
+- `genMilestoneSteps(count, step, first)`, `genMilestoneMultFor(count, power, step, first)`, `genMilestoneMult`, `genNextMilestone`, and `genMarginalAether` now carry the first threshold; the multiplier cache key is `first|step|power|steps`. Default arguments preserve every legacy call site and test.
+- Bounded effect: a constant-factor shift of the ladder (≤ ⌈log_step(25/8)⌉ extra milestones at any count, ≤ 4 at the tightest Cadence step). Milestone output stays a power law; the ×1.15 exponential unit price still outruns it. The simulator probe `anchor value per level falls: true` confirms value-per-aether declines with weave depth at every level.
+- One Anchor per Convergence via the persisted `anchorCycle` marker, separate from Cadence's. Unbinding and deeper resets rebuild both cycles (`resetConvergenceCycle`); shallow resets preserve the marker.
+
+### Save migration
+- **v23 → v24** adds `anchors: 0, anchorCycle: 0`. `serialize` writes both. `deserialize` keeps levels only when `anchorsUnlocked` (≥1 Cadence) is true and clamps the marker to the current Convergence counter, mirroring Cadence. Unknown unlock keys continue to be pruned by `safeUnlocks` against `UNLOCK_IDS` (now 41 ids).
+- `SAVE_VERSION` is 24.
+
+### Verification
+- `test/expansion24.test.js`: 24 tests — gating and persisted disclosure, the `[25, 18, 12, 8]` ladder, exact geometric boundaries at base and tightest Cadence steps, the generator-cap bound, output-up/price-unchanged, cache-key isolation across firsts, geometric prices, atomicity, the one-per-Convergence anti-sweep gate, locked/cap no-charge, value-falls stagnation, hostile counters, reset persistence/cycle rebuild, round-trip, the v23 → v24 migration, tampered markers and unearned claims, and the five Lattice-panel / Generators-panel disclosure states.
+- `npm test`: 548 pass, 0 fail (524 baseline + 24 new).
+- Six hours, Anchor on: anchors bought at 1 h 36 m and 4 h 23 m (2/3), Cadence 3/3, 107 Convergences, lifetime `2.753e3700`. Six hours, Anchor off (`SIM_ANCHOR=0`): reproduces the shipped Cadence build exactly — lifetime `1.057e3686`, 105 Convergences, Cadence 2/3 — differing only in the new unlock flag (14/41 vs 13/40). No NaN or Infinity in either run.
+- Twenty-four hours, Anchor on (exit 0): 835 Convergences, 353 weaves, Keystones 3/3, Cadences 3/3, Anchors 2/3 (first milestone at 12 units), lifetime `9.737e7419`, unlock flags 19/41, all 30 generator tiers used, every stagnation probe finite (`anchor value per level falls: true`). Deep-reset counts are unchanged (5 Unbindings, 2 Realizations, 1 Confluence, 1 Apotheosis); only their timing moves minutes earlier.
+
+### Balance decision
+Retain the shipped prices (next weave ×`1000^k` Aether / ×`10^k` Resonance, one level per Convergence). The matched six-hour control is bit-identical to the previous build with Anchor off, so every measured delta is Anchor's own effect: earlier Unbindings (3 h 58 m / 5 h 35 m vs 4 h 02 m / 5 h 39 m), two extra Convergences, and the third Cadence reached — with Convergence cadence still bounded by the 60-second relay floor and the exponent-scaled ladder, so the larger lifetime figure is a bigger-number effect, not a pacing break.
+
+### Open items
+- **DOM rebuilds.** Unchanged from Expansion 23: the panel-string guard skips `innerHTML` when the HTML is unchanged, but the HTML is still regenerated every 400 ms. Known gap, not a completed item.

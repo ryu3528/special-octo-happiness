@@ -12,6 +12,7 @@
  *      SIM_KEYSTONE=0 npm run simulate       (measures the run without the
  *                                             Lattice Keystones)
  *      SIM_CADENCE=0 npm run simulate        (measures the run without Cadence)
+ *      SIM_ANCHOR=0 npm run simulate         (measures the run without Anchor)
  */
 
 import * as C from "../js/config.js";
@@ -27,8 +28,10 @@ const TICKS_PER_STEP = 10; // preserve the ten-Hz automation cadence of live pla
 const WEAVE = process.env.SIM_WEAVE !== "0"; // SIM_WEAVE=0 measures the run without the Lattice
 const KEYSTONE = process.env.SIM_KEYSTONE !== "0"; // SIM_KEYSTONE=0 measures the run without Keystones
 const CADENCE = process.env.SIM_CADENCE !== "0"; // SIM_CADENCE=0 measures the run without Cadence
+const ANCHOR = process.env.SIM_ANCHOR !== "0"; // SIM_ANCHOR=0 measures the run without Anchor
 const keystoneTimes = [];
 const cadenceTimes = [];
+const anchorTimes = [];
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -92,7 +95,6 @@ function trackGenerators(s, t) {
   if (s.gens[27] > 0) note("first loader number engine", t, s);
   if (s.gens[28] > 0) note("first fish number engine", t, s);
   if (s.gens[29] > 0) note("first xi function reactor", t, s);
-  if (s.gens[27] > 0) note("first loader number engine", t, s);
 }
 
 function bestGenerator(s) {
@@ -258,6 +260,15 @@ function manualPurchases(s, t) {
       if (E.canCadence(s) && E.buyCadence(s).ok) {
         cadenceTimes.push(t);
         if (levels === 0) note("first cadence", t, s);
+      }
+    }
+    // Anchor has its own one-per-Convergence gate, so the bot likewise
+    // cannot sweep several levels in one cycle.
+    if (ANCHOR && CADENCE && E.anchorsUnlocked(s)) {
+      const levels = E.anchorsOf(s);
+      if (E.canAnchor(s) && E.buyAnchor(s).ok) {
+        anchorTimes.push(t);
+        if (levels === 0) note("first anchor", t, s);
       }
     }
     if (E.canFirmament(s)) {
@@ -574,7 +585,7 @@ while (t < MAX_SECONDS) {
   if (s.eschatonTotal.gt(0)) note("first Eschatons", t, s);
   if (s.verdicts.some((x) => x > 0)) note("first Eschaton Verdict", t, s);
   const step = E.milestoneStep(s);
-  if (s.gens.some((n) => E.genMilestoneSteps(n, step) > 0)) note("first tier milestone", t, s);
+  if (s.gens.some((n) => E.genMilestoneSteps(n, step, E.milestoneFirst(s)) > 0)) note("first tier milestone", t, s);
 }
 
 const fmt = (sec) => {
@@ -613,10 +624,11 @@ console.log("  horizons      ", s.horizons.toString(), "(lifetime", s.horizonTot
 console.log("  eschatons     ", s.eschatons.toString(), "(lifetime", s.eschatonTotal.toString() + ")");
 {
   const step = E.milestoneStep(s);
-  const steps = s.gens.reduce((a, n) => a + E.genMilestoneSteps(n, step), 0);
-  const peak = s.gens.reduce((a, n) => Math.max(a, E.genMilestoneSteps(n, step)), 0);
-  const previewCount = Math.ceil(C.GEN_MILESTONE_FIRST * Math.pow(step, Math.max(0, peak - 1)));
-  console.log("  generator milestones", steps, "(deepest tier", peak, "steps, threshold step x" + step.toFixed(3) + ", x", E.genMilestoneMultFor(previewCount, E.milestonePower(s).toNumber(), step).toString() + ")");
+  const first = E.milestoneFirst(s);
+  const steps = s.gens.reduce((a, n) => a + E.genMilestoneSteps(n, step, first), 0);
+  const peak = s.gens.reduce((a, n) => Math.max(a, E.genMilestoneSteps(n, step, first)), 0);
+  const previewCount = Math.ceil(first * Math.pow(step, Math.max(0, peak - 1)));
+  console.log("  generator milestones", steps, "(deepest tier", peak, "steps, first at " + first + ", threshold step x" + step.toFixed(3) + ", x", E.genMilestoneMultFor(previewCount, E.milestonePower(s).toNumber(), step, first).toString() + ")");
 }
 console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex/ultima/pinnacle/summit/horizon/eschaton", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex, "/", s.ultima, "/", s.pinnacle, "/", s.summit, "/", s.horizon, "/", s.eschaton);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
@@ -640,6 +652,7 @@ console.log("  relays        ", s.relays.join(""));
 console.log("  lattice weaves", E.weavesOf(s), "milestone power x" + E.milestonePower(s).toString());
 console.log("  keystones     ", E.keystonesOf(s) + "/" + C.KEYSTONE_MAX_LEVELS, "surcharge threshold " + E.keystoneThreshold(s).toString());
 console.log("  cadences      ", E.cadencesOf(s) + "/" + C.CADENCE_MAX_LEVELS, "milestone step x" + E.milestoneStep(s).toFixed(3));
+console.log("  anchors       ", E.anchorsOf(s) + "/" + C.ANCHOR_MAX_LEVELS, "first milestone at " + E.milestoneFirst(s) + " units");
 console.log("  unlock flags  ", E.UNLOCK_IDS.filter((id) => E.isUnlocked(s, id)).length, "/", E.UNLOCK_IDS.length);
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -723,6 +736,10 @@ if (weaveTimes.length) {
 if (cadenceTimes.length) {
   const shown = cadenceTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   console.log(`  cadences bought (${cadenceTimes.length}): ${shown}`);
+}
+if (anchorTimes.length) {
+  const shown = anchorTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log(`  anchors bought (${anchorTimes.length}): ${shown}`);
 }
 
 // Stagnation checks: each cost curve must outrun its own payoff.
@@ -850,6 +867,44 @@ for (const check of STAGNATION_SHOPS) {
     }
   }
   console.log("  cadence value per level falls:", cadenceFalling);
+}
+
+// Anchor only shifts the ladder's origin by a bounded factor, but its price
+// is anchored to the exponentially growing weave curve. Measure the best
+// incremental multiplier across several stacks as weave depth increases: the
+// benefit must fall faster than the price instead of becoming a free
+// late-game multiplier.
+{
+  const COUNTS = [1e5, 1e6, 1e7];
+  const valueAt = (weaves, level) => {
+    const state = E.createState(0);
+    state.conv = C.LATTICE_UNLOCK_CONVERGENCE;
+    state.weaves = weaves;
+    state.keystones = C.CADENCE_UNLOCK_KEYSTONES;
+    state.cadences = C.ANCHOR_UNLOCK_CADENCES;
+    state.anchors = level;
+    const next = { ...state, anchors: level + 1 };
+    const power = E.milestonePower(state).toNumber();
+    const step = E.milestoneStep(state);
+    let best = D(0);
+    for (const count of COUNTS) {
+      const before = E.genMilestoneMultFor(count, power, step, E.milestoneFirst(state));
+      const after = E.genMilestoneMultFor(count, power, step, E.milestoneFirst(next));
+      const gain = after.div(before).sub(1);
+      if (gain.gt(best)) best = gain;
+    }
+    return best.div(E.anchorCost(state).aether);
+  };
+  let anchorFalling = true;
+  for (let level = 0; level < C.ANCHOR_MAX_LEVELS; level++) {
+    let previous = null;
+    for (const weaves of [25, 50, 100, 200, 400, 800]) {
+      const value = valueAt(weaves, level);
+      if (previous !== null && value.gte(previous)) anchorFalling = false;
+      previous = value;
+    }
+  }
+  console.log("  anchor value per level falls:", anchorFalling);
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;

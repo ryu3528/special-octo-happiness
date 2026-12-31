@@ -15,7 +15,7 @@ The game saves to `localStorage` every ten seconds and on `beforeunload`. Return
 The main navigation is deliberately limited to five workspaces:
 
 - **Produce** — Generators, Upgrades, Amplifier, and Flux sections.
-- **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice with Keystones and Cadence, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, and Firmament Edicts.
+- **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice with Keystones, Cadence and Anchor, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, and Firmament Edicts.
 - **Automation** — every Relay in one place.
 - **Resets** — the complete reset ladder, shallowest to deepest.
 - **Records** — statistics, save, and hard reset.
@@ -31,7 +31,7 @@ Produce and Permanent use a second scrollable section bar instead of adding more
 **Aether remains central.**
 
 - Thirty **Generators** produce Aether and Flux. Their unit costs grow ×1.15 against linear unit output.
-- Every 25 units of a tier doubles that tier's **count milestone** threshold (25, 50, 100, …), and each milestone reached multiplies that tier's output ×1.25. The exponential unit price still outruns the milestone power law, so the marginal value of a unit keeps falling. The **Aetheric Lattice** (below) rewrites this rule instead of adding another multiplier; Cadence also tightens its threshold spacing.
+- Every 25 units of a tier doubles that tier's **count milestone** threshold (25, 50, 100, …), and each milestone reached multiplies that tier's output ×1.25. The exponential unit price still outruns the milestone power law, so the marginal value of a unit keeps falling. The **Aetheric Lattice** (below) rewrites this rule instead of adding another multiplier; Cadence also tightens its threshold spacing, and Anchor lowers where the ladder starts.
 - **Upgrades** triple a tier for a price that grows ×10.
 - **Amplifiers** spend both Aether and Flux to double all Aether.
 - **Condense** converts Flux directly into 30 seconds of Aether production. Its Flux price grows ×1.5 after every use in a run, so stockpiles buy only logarithmically many conversions.
@@ -65,9 +65,10 @@ The cap is not decoration: the Upgrade step can never reach the ×10 Upgrade **p
 - Aether cost grows ×1e10 per weave and Resonance cost grows ×4, so each weave is an order of magnitude further away than the last; the Lattice can never be swept in one sitting.
 - The Lattice is discovered by the first Convergence and is kept by every reset, including Transcendence (which is the layer that wipes Echoes and the shops above it).
 - The Lattice Relay weaves automatically, but only out of reserve (a weave must cost at most 1% of the Aether bank and 5% of the Resonance bank) and at most twice per pass, so it can never drain a run into one weave or empty a Resonance bank in a catch-up frame.
-- Milestone values are memoised on `step|power|steps`, so a woven or tightened Lattice costs the render loop nothing extra.
+- Milestone values are memoised on `first|step|power|steps`, so a woven, tightened or anchored Lattice costs the render loop nothing extra.
 - Keystones (below) add a second rule layer that rewrites the deep-stack surcharge threshold, bought with the same weave curve.
 - Cadence (below) adds a third rule layer that tightens the count-milestone spacing without changing unit-price growth.
+- Anchor (below) adds a fourth rule layer that lowers the first count-milestone threshold without changing milestone power, spacing or unit prices.
 
 ## Lattice Keystones
 
@@ -89,6 +90,16 @@ Cadence is the Lattice's third rule rewrite. It compresses the geometric spacing
 - **Price and gate.** For level `k` (1–3), the cost is the next weave's price times `100^k` Aether and `4^k` Resonance, paid atomically in both currencies. A persisted Convergence purchase marker permits one Cadence per new Convergence after the last purchase, including one catch-up purchase when the counter is already ahead; it cannot be swept in one cycle.
 - **Persistence.** Cadence levels survive ordinary run resets. Unbinding and every deeper reset rebuild the Convergence cycle and its purchase marker. Saves migrate from v22 with zero Cadence, and claims without a Keystone are sanitized away.
 - **Not automated.** The player tightens Cadence; the Lattice Relay continues to weave.
+
+## Lattice Anchor
+
+Anchor is the Lattice's fourth rule rewrite. Where weaves raise the power each milestone pays, Keystones move the unit-price surcharge threshold, and Cadence compresses the spacing between milestones, Anchor moves the *origin* of the ladder — the count at which the first milestone lands:
+
+- **Unlock and disclosure.** Setting the first Cadence level opens Anchor. Before that, the Lattice panel shows only the next Cadence milestone; once open, the row shows the current first threshold, the next one, cost, and Convergence progress.
+- **Bounded ladder.** Three levels lower the first threshold from 25 to 18, 12, and 8 units, so every threshold of the geometric ladder sits proportionally earlier (at Cadence level 0: 8, 16, 32, … instead of 25, 50, 100, …). The shift is a constant factor — at any count a tier gains at most a few extra milestones — while milestone output stays a power law and the unit price keeps growing exponentially, so the price curve still wins at every scale.
+- **Price and gate.** For level `k` (1–3), the cost is the next weave's price times `1000^k` Aether and `10^k` Resonance, paid atomically in both currencies. A persisted Convergence purchase marker (separate from Cadence's) permits one Anchor per new Convergence after the last purchase; it cannot be swept in one cycle.
+- **Persistence.** Anchor levels survive ordinary run resets. Unbinding and every deeper reset rebuild the Convergence cycle and its purchase marker. Saves migrate from v23 with zero Anchor, and claims without a Cadence level are sanitized away.
+- **Not automated.** The player lowers Anchor; the Lattice Relay continues to weave.
 
 See [FIELD_REPORT.md](FIELD_REPORT.md) for the current audit and simulation results.
 
@@ -343,6 +354,7 @@ These invariants live in `js/config.js` and are exercised by tests:
 - Aetheric Lattice: ×1e10 Aether and ×4 Resonance costs against a +0.15 milestone-base step and a +0.05 Upgrade-step step (capped at 100 weaves, so the Upgrade step stays below the ×10 Upgrade price). The value of a weave never rises.
 - Lattice Keystones: ×10 per level over the next weave's price, against a ×1e12 surcharge-threshold step capped at three levels. Keystones never touch output, so they cannot outrun the economy they serve.
 - Lattice Cadence: level `k` costs the next weave's price ×`100^k` Aether and ×`4^k` Resonance, against a bounded three-step threshold contraction. Its value-per-cost probe falls as weave depth increases, and the exponential unit-price curve still outruns milestone output.
+- Lattice Anchor: level `k` costs the next weave's price ×`1000^k` Aether and ×`10^k` Resonance, against a bounded three-step lowering of the first milestone threshold (25 → 18 → 12 → 8 units). It shifts the ladder by a constant factor only, its value-per-cost probe falls as weave depth increases, and the exponential unit-price curve still outruns milestone output.
 - Condense: ×1.5 Flux cost after every conversion in a run.
 - Reset requirements: ×8, ×1000, ×1e8, ×1e6, ×1e60, ×1e36, ×1e36, ×1e36, ×1e48, ×1e60, ×1e72, ×1e96, ×1e120, ×1e144, ×1e168, ×1e192, ×1e216, ×1e240, and ×1e264 across the nineteen ladders.
 
@@ -350,7 +362,7 @@ A mantissa-plus-nested-exponent `Decimal` carries the economy beyond ordinary sc
 
 ## Measured pacing
 
-The figures in this section are historical pre-Cadence baselines. Current Cadence outcomes and the final default 24-hour run are recorded in [FIELD_REPORT.md](FIELD_REPORT.md).
+The figures in this section are historical pre-Anchor baselines. Current Anchor outcomes and the final default 24-hour run are recorded in [FIELD_REPORT.md](FIELD_REPORT.md).
 
 A 24-hour `tools/simulate.mjs` run uses the real economy and automation loops with an active greedy purchasing policy:
 
@@ -418,13 +430,14 @@ Finite-budget stagnation probes remain bounded: 1e14 Aether buys 56 Upgrade leve
 ## Development
 
 ```bash
-npm test                         # 524 unit, migration, UI, and wiring tests
+npm test                         # 548 unit, migration, UI, and wiring tests
 npm run simulate                 # one simulated day (intentionally intensive)
 SIM_SECONDS=21600 npm run simulate   # six simulated hours
 TRACE=1 SIM_SECONDS=21600 npm run simulate
 SIM_WEAVE=0 SIM_SECONDS=21600 npm run simulate   # same run, Lattice weaving off
 SIM_KEYSTONE=0 SIM_SECONDS=21600 npm run simulate # same run, Keystones off
 SIM_CADENCE=0 SIM_SECONDS=21600 npm run simulate # same run, Cadence off
+SIM_ANCHOR=0 SIM_SECONDS=21600 npm run simulate  # same run, Anchor off
 ```
 
 The engine (`js/engine.js`) is DOM-free; `js/ui.js` renders; `js/main.js` wires actions and timers. All balance constants are in `js/config.js`. See [AUDIT.md](AUDIT.md) for the complete pre/post implementation audit history.

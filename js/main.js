@@ -244,6 +244,14 @@ const ui = new UI(state, {
     else if (r.reason === "cycle") ui.toast("Earn the next Convergence before tightening again");
     else ui.toast("Need both aether and Resonance");
   },
+  "buy-anchor": () => {
+    const r = E.buyAnchor(state);
+    if (r.ok) ui.toast(`Anchor lowered: first milestone at ${E.milestoneFirst(state)} units`);
+    else if (r.reason === "locked") ui.toast("Anchor opens after the first Cadence");
+    else if (r.reason === "cap") ui.toast("Every anchor is set");
+    else if (r.reason === "cycle") ui.toast("Earn the next Convergence before lowering again");
+    else ui.toast("Need both aether and Resonance");
+  },
   surge: () => E.surge(state),
   "hard-reset": () => {
     if (!confirm("Hard reset? All progress will be lost.")) return;

@@ -104,45 +104,58 @@ export function genUnitCost(state, i) {
  * GEN_MILESTONE_* block in config.js). The result is clamped to
  * GEN_MILESTONE_MAX_STEPS so a tampered count cannot produce an unbounded step.
  */
-export function genMilestoneSteps(count, step = C.GEN_MILESTONE_STEP) {
+export function genMilestoneSteps(
+  count,
+  step = C.GEN_MILESTONE_STEP,
+  first = C.GEN_MILESTONE_FIRST
+) {
   const n = Number(count);
-  if (!Number.isFinite(n) || n < C.GEN_MILESTONE_FIRST) return 0;
+  if (!Number.isFinite(n)) return 0;
   if (!(step > 1) || !Number.isFinite(step)) step = C.GEN_MILESTONE_STEP;
+  // The Anchor lowers the ladder's origin. A tampered or fractional origin
+  // falls back to the base first threshold rather than probing a ladder that
+  // starts below one unit.
+  let base = Number(first);
+  if (!Number.isFinite(base) || base < 1) base = C.GEN_MILESTONE_FIRST;
+  base = Math.max(1, Math.floor(base));
+  if (n < base) return 0;
   const estimated =
-    Math.floor(Math.log(n / C.GEN_MILESTONE_FIRST) / Math.log(step) + 1e-9) + 1;
+    Math.floor(Math.log(n / base) / Math.log(step) + 1e-9) + 1;
   let steps = Math.max(0, Math.min(C.GEN_MILESTONE_MAX_STEPS, estimated));
   // Logarithms are only an estimate: at a fractional Cadence step an exact
   // threshold can land on either side of a floating-point boundary. Correct the
   // estimate against the actual geometric thresholds, with at most the defensive
   // cap iterations and no unbounded walk on a tampered input.
   while (steps < C.GEN_MILESTONE_MAX_STEPS &&
-         n >= C.GEN_MILESTONE_FIRST * Math.pow(step, steps)) steps++;
-  while (steps > 0 && n < C.GEN_MILESTONE_FIRST * Math.pow(step, steps - 1)) steps--;
+         n >= base * Math.pow(step, steps)) steps++;
+  while (steps > 0 && n < base * Math.pow(step, steps - 1)) steps--;
   return steps;
 }
 
 /**
- * Cached milestone multipliers, keyed by `step|power|steps`. Decimals are
+ * Cached milestone multipliers, keyed by `first|step|power|steps`. Decimals are
  * immutable, so one instance per triple can be shared by every tier and every
  * call site: this keeps the production hot path free of a `pow` per tier per
- * frame. The key includes the power and step because the Aetheric Lattice
- * raises the power and Cadence compresses the spacing permanently.
+ * frame. The key includes the power, step and first threshold because the
+ * Aetheric Lattice raises the power, Cadence compresses the spacing, and
+ * Anchor lowers the origin permanently.
  */
 const MILESTONE_MULT = new Map();
 const MILESTONE_CACHE_LIMIT = 1024;
 
 /**
  * Multiplier contributed by the milestones reached at `count` units, at
- * milestone power `power` and threshold ratio `step`.
+ * milestone power `power`, threshold ratio `step`, and first threshold `first`.
  */
 export function genMilestoneMultFor(
   count,
   power = C.GEN_MILESTONE_POWER,
-  step = C.GEN_MILESTONE_STEP
+  step = C.GEN_MILESTONE_STEP,
+  first = C.GEN_MILESTONE_FIRST
 ) {
-  const steps = genMilestoneSteps(count, step);
+  const steps = genMilestoneSteps(count, step, first);
   if (steps === 0) return Decimal.ONE;
-  const key = `${step}|${power}|${steps}`;
+  const key = `${first}|${step}|${power}|${steps}`;
   let mult = MILESTONE_MULT.get(key);
   if (!mult) {
     // A tampered save can ask for an unbounded number of distinct powers; the
@@ -157,16 +170,19 @@ export function genMilestoneMultFor(
 /** Multiplier contributed by tier `i`'s current unit count. */
 export function genMilestoneMult(state, i) {
   assertGenerator(i);
-  return genMilestoneMultFor(state.gens[i], milestonePower(state), milestoneStep(state));
+  return genMilestoneMultFor(
+    state.gens[i], milestonePower(state), milestoneStep(state), milestoneFirst(state)
+  );
 }
 
 /** Next count at which tier `i` gains another milestone (null once capped). */
 export function genNextMilestone(state, i) {
   assertGenerator(i);
   const step = milestoneStep(state);
-  const steps = genMilestoneSteps(state.gens[i], step);
+  const first = milestoneFirst(state);
+  const steps = genMilestoneSteps(state.gens[i], step, first);
   if (steps >= C.GEN_MILESTONE_MAX_STEPS) return null;
-  const next = Math.ceil(C.GEN_MILESTONE_FIRST * Math.pow(step, steps));
+  const next = Math.ceil(first * Math.pow(step, steps));
   return next <= MAX_GEN_COUNT ? next : null;
 }
 
@@ -201,7 +217,9 @@ export function genMarginalAether(state, i) {
   return D(C.GENERATORS[i].aether)
     .mul(upgradePower(state).pow(state.upg[i]))
     .mul(conduitAetherMult(state, i))
-    .mul(genMilestoneMultFor(state.gens[i] + 1, milestonePower(state), milestoneStep(state)));
+    .mul(genMilestoneMultFor(
+      state.gens[i] + 1, milestonePower(state), milestoneStep(state), milestoneFirst(state)
+    ));
 }
 
 export function genBulkCost(state, i, k) {
@@ -752,6 +770,88 @@ export function buyCadence(state) {
   return { ok: true, cost };
 }
 
+// ---- Lattice Anchor (fourth rule-rewriting Lattice tier) -----------------
+//
+// Anchor is the Lattice's fourth rule rewrite: it moves the *origin* of the
+// generator count-milestone ladder (see genMilestoneSteps). Weaves raise the
+// power each milestone pays, Keystones move the unit-price surcharge
+// threshold, Cadence compresses the threshold spacing, and Anchor lowers
+// the first threshold itself. It is earned by setting the first Cadence
+// level and is paid in Aether and Resonance, like a weave.
+
+/** Anchor levels, tolerant of a short or tampered save. */
+export function anchorsOf(state) {
+  return Math.min(C.ANCHOR_MAX_LEVELS, safeCounter(state.anchors));
+}
+
+/** Anchor opens once the first Cadence level has been set. */
+export function anchorsUnlocked(state) {
+  return cadencesOf(state) >= C.ANCHOR_UNLOCK_CADENCES;
+}
+
+/** First count threshold of the milestone ladder at the current Anchor level. */
+export function milestoneFirst(state) {
+  return C.ANCHOR_FIRSTS[anchorsOf(state)];
+}
+
+/**
+ * Aether and Resonance price of the next Anchor level, anchored to the next
+ * weave's price so it stays meaningful at any depth. Aether climbs much
+ * faster than Resonance, so both currencies are honest inputs and the
+ * primary currency stays sovereign.
+ */
+export function anchorCost(state) {
+  const level = anchorsOf(state) + 1;
+  const weave = weaveCost(state);
+  return {
+    aether: weave.aether.mul(D(C.ANCHOR_AETHER_PRICE_MULT).pow(level)),
+    resonance: weave.resonance.mul(D(C.ANCHOR_RESONANCE_PRICE_MULT).pow(level)),
+  };
+}
+
+/** Convergences required in the current Axiom cycle for the next Anchor. */
+export function anchorCycleReq(state) {
+  const last = safeCounter(state.anchorCycle);
+  return last >= MAX_SAFE_INT ? MAX_SAFE_INT : last + 1;
+}
+
+/** Current Convergence progress toward that requirement, capped for display. */
+export function anchorCycleProgress(state) {
+  return Math.min(safeCounter(state.conv), anchorCycleReq(state));
+}
+
+/**
+ * One Anchor per Convergence, with its own persisted marker (separate from
+ * Cadence's, so the two tiers cannot be swept together in one cycle). Deep
+ * resets rebuild the cycle exactly as they do for Cadence.
+ */
+export function anchorCycleReady(state) {
+  return safeCounter(state.conv) > safeCounter(state.anchorCycle);
+}
+
+export function canAnchor(state) {
+  if (!anchorsUnlocked(state) || anchorsOf(state) >= C.ANCHOR_MAX_LEVELS) return false;
+  if (!anchorCycleReady(state)) return false;
+  const cost = anchorCost(state);
+  return state.aether.gte(cost.aether) && state.resonance.gte(cost.resonance);
+}
+
+/** Buy one Anchor level. Atomic: both balances are checked before either is charged. */
+export function buyAnchor(state) {
+  if (!anchorsUnlocked(state)) return { ok: false, reason: "locked" };
+  if (anchorsOf(state) >= C.ANCHOR_MAX_LEVELS) return { ok: false, reason: "cap" };
+  if (!anchorCycleReady(state)) return { ok: false, reason: "cycle" };
+  const cost = anchorCost(state);
+  if (state.aether.lt(cost.aether) || state.resonance.lt(cost.resonance)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "resonance", cost.resonance);
+  state.anchors = anchorsOf(state) + 1;
+  state.anchorCycle = safeCounter(state.conv);
+  return { ok: true, cost };
+}
+
 // ---- progressive disclosure ----------------------------------------------
 //
 // Advanced mechanics are hidden until they are earned, so a new player is not
@@ -783,6 +883,8 @@ const UNLOCK_RULES = [
     when: (s) => keystonesUnlocked(s) || safeCounter(s.keystones) > 0 },
   { id: "cadence", label: "Lattice Cadence", need: `set ${C.CADENCE_UNLOCK_KEYSTONES} Lattice Keystone`,
     when: (s) => cadencesUnlocked(s) || safeCounter(s.cadences) > 0 },
+  { id: "anchor", label: "Lattice Anchor", need: `set ${C.ANCHOR_UNLOCK_CADENCES} Lattice Cadence`,
+    when: (s) => anchorsUnlocked(s) || safeCounter(s.anchors) > 0 },
   { id: "essence", label: "Essence", need: "Unbind once",
     when: (s) => s.unbind > 0 || s.essenceTotal.gt(0) || s.essence.gt(0) },
   { id: "vows", label: "Vows", need: "earn Essence", sameAs: "essence" },
@@ -1690,6 +1792,8 @@ export function createState(now = Date.now()) {
     keystones: 0,
     cadences: 0,
     cadenceCycle: 0,
+    anchors: 0,
+    anchorCycle: 0,
     unlocks: {},
     condenses: 0,
     surgeEnd: 0,
@@ -1706,6 +1810,7 @@ export function createState(now = Date.now()) {
 function resetConvergenceCycle(state) {
   state.conv = 0;
   state.cadenceCycle = 0;
+  state.anchorCycle = 0;
 }
 
 function resetRun(state) {
