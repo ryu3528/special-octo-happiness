@@ -85,6 +85,10 @@
  *  - v22 adds Lattice Keystones (`keystones`, a second Lattice rule that moves
  *    the deep-stack surcharge threshold). Older saves start at zero keystones.
  *    Keystone levels are only accepted when the Lattice has earned them.
+ *  - v23 adds Lattice Cadence (`cadences`, a third Lattice rule that compresses
+ *    the generator count-milestone spacing) and its persisted `cadenceCycle`
+ *    purchase marker. Older saves start at zero cadence levels and marker;
+ *    claimed levels are only accepted once the first Keystone is set.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -94,7 +98,7 @@
 
 import { Decimal, D } from "./decimal.js";
 import * as C from "./config.js";
-import { createState, keystonesUnlocked, syncUnlocks, UNLOCK_IDS } from "./engine.js";
+import { cadencesUnlocked, createState, keystonesUnlocked, syncUnlocks, UNLOCK_IDS } from "./engine.js";
 
 function safeDec(v, fallback = D(0)) {
   try {
@@ -509,18 +513,23 @@ function migrateV21(o) {
   return { ...o, v: 22, keystones: 0 };
 }
 
+/** v22 -> v23: add Lattice Cadence. Existing saves start with none. */
+function migrateV22(o) {
+  return { ...o, v: 23, cadences: 0, cadenceCycle: 0 };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
- * C.SAVE_VERSION. A single table replaces the twenty hand-written version
- * checks that used to be repeated in both the loader and the test helper.
+ * C.SAVE_VERSION. A single table replaces hand-written version checks that
+ * used to be repeated in both the loader and the test helper.
  */
 const MIGRATIONS = Object.freeze({
   1: migrateV1, 2: migrateV2, 3: migrateV3, 4: migrateV4, 5: migrateV5,
   6: migrateV6, 7: migrateV7, 8: migrateV8, 9: migrateV9, 10: migrateV10,
   11: migrateV11, 12: migrateV12, 13: migrateV13, 14: migrateV14, 15: migrateV15,
   16: migrateV16, 17: migrateV17, 18: migrateV18, 19: migrateV19, 20: migrateV20,
-  21: migrateV21,
+  21: migrateV21, 22: migrateV22,
 });
 
 /**
@@ -628,6 +637,8 @@ export function serialize(state) {
     relays: state.relays.slice(),
     weaves: state.weaves,
     keystones: state.keystones,
+    cadences: state.cadences,
+    cadenceCycle: state.cadenceCycle,
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -757,6 +768,15 @@ export function deserialize(raw) {
   // Keystone levels are earned from the Lattice: a payload claiming them without
   // the weaves to justify them is tampered, so its levels are dropped.
   s.keystones = keystonesUnlocked(s) ? safeInt(o.keystones, C.KEYSTONE_MAX_LEVELS) : 0;
+  // Cadence levels are earned by setting a Keystone: a payload claiming them
+  // without one is tampered, so its levels are dropped.
+  s.cadences = cadencesUnlocked(s) ? safeInt(o.cadences, C.CADENCE_MAX_LEVELS) : 0;
+  // The purchase marker is bounded by the current Convergence counter. A deep
+  // reset normally clears it; clamping also handles older or hand-edited v23
+  // payloads without allowing a fabricated marker to lock purchases forever.
+  s.cadenceCycle = cadencesUnlocked(s)
+    ? Math.min(safeInt(o.cadenceCycle, Number.MAX_SAFE_INTEGER), s.conv)
+    : 0;
   // Unknown unlock keys from an older or hand-edited payload are dropped here:
   // the map is rebuilt from the registry so it can never accumulate rot.
   s.unlocks = safeUnlocks(o.unlocks, UNLOCK_IDS);
