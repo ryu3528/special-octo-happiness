@@ -1034,6 +1034,30 @@ and the simulator. The baseline was 242/242 passing tests.
   window. The simulator log is retained outside the repository at
   `/tmp/aetherbound-sim.log` for this session's inspection.
 
+# Expansion 12 — Code Audit (reconstructed)
+
+No audit section was written for this expansion, so the number was skipped in this
+log. The entry is rebuilt from the save-format notes in `js/state.js` (save v12)
+and the configuration. The number is inferred from the save version, not from a
+recorded label.
+
+## Content
+
+1. **Infinitude layer (eleventh reset rung).** Requires `1e24` lifetime Eternities,
+   scaled by `1e72` per level. Gain exponent `1/12` against multiplier exponent `12`,
+   so the two cancel and the overshoot gain is the same as in the layers below.
+2. **Infinitude Tenets.** Five tracks (Abundance, Current, Harmony, Return,
+   Recurrence). Each level costs `1e48×` Aether and `1e30×` Infinitudes, against
+   effects of at most ×2, so the price curves eventually dominate and the layer has
+   a soft stagnation point.
+3. **Infinitude Relay.** Inserted immediately before the Eternity relay, using the
+   historical seventeen-entry layout, so every legacy relay flag keeps its meaning.
+4. **Save v12.** `migrateV11` carries every field forward. Infinitudes and Tenet
+   levels start at zero.
+
+No dedicated test file exists. The layer is exercised by `test/expansion11.test.js`
+and `test/expansion13.test.js`, which both reference Infinitude.
+
 # Expansion 13 — Code Audit
 
 This iteration added **Paragon**, the twelfth reset layer, the permanent Paragon
@@ -1652,6 +1676,34 @@ tests.
   buys 11 Crown levels, which is bounded. The measured pacing table in the
   README was refreshed from this run.
 
+# Expansion 18 — Code Audit (reconstructed)
+
+No audit section was written for this expansion, but it shipped with
+`test/expansion18.test.js` (18 tests). This entry is rebuilt from the code, the save
+notes (save v18) and that file.
+
+## Content
+
+1. **Horizon layer (seventeenth reset rung).** Requires `1e24` lifetime Summits,
+   scaled by `1e216` per level. Gain exponent `1/18` against multiplier exponent
+   `18`. Horizon uses lifetime Summits rather than banked ones.
+2. **Horizon Mirrors.** Six tracks: Origin, Current, Harmony, Return, Recurrence,
+   and the Summit track. Each level costs `1e84×` Aether (`MIRROR_AETHER_COST_MULT`)
+   and `1e66×` Horizons (`MIRROR_HORIZON_COST_MULT`).
+3. **Two generator tiers and two Resonator tiers.** `safeArr` pads the per-tier
+   arrays to the configured length, so no explicit padding was needed.
+4. **Horizon Relay and save v18.** The relay is inserted immediately before Summit,
+   using the historical twenty-three-entry layout. Legacy relay flags keep their
+   meaning, and every Horizon field is serialized and sanitized.
+
+## Verification
+
+`test/expansion18.test.js` covers the threshold and multiplier invariant, the
+lifetime-Summit source, overshoot immunity, the wipe that keeps investments,
+failed-reset atomicity, lifetime-Horizon multipliers, Mirror atomicity and cost
+curves, finite paired budgets, the Summit feed, the v17 migration with its relay
+slot, and tamper repair.
+
 # Expansion 19 — Code Audit
 
 This iteration added **Eschaton**, the eighteenth reset layer, the permanent
@@ -2005,3 +2057,67 @@ the tier value chain, v19 migration, tamper repair, and save round-trip.
   milestone power, unlock coverage, and proves that the value of a weave falls
   monotonically from the first to the sixty-fourth while the price at the cap
   stays finite (`1.0e10000006` Aether, `9.8e602060` Resonance).
+
+# Expansion 22 — Code Audit (Lattice Keystones)
+
+## Pre-implementation findings
+
+- Baseline before any edit: `npm test` 474 pass / 0 fail. The README and this log said 472 at Expansion 21, a two-test drift that the README now reconciles.
+- Six-hour baseline (`/tmp/sim/base6h.txt`): 103 Convergences, 191 weaves, lifetime `1.382e3682`, 11 of 38 unlock flags.
+- Dead-code sweep: 18 `*Mods` helpers were exported only for `engine.js`. `res-flux` was the only DOM id in `index.html` with no reader. No CSS class was unused.
+- Save-format sweep: `deserialize` and `migrateForTest` each repeated a 20-line `if (v === n)` chain.
+
+## Orphan and redundancy cleanup
+
+- The 18 `*Mods` helpers, `relayCost` and `buyShopLevel` are no longer exported. They stay internal.
+- `genStackMult` is removed. `genStackCostMult` reads the Keystone threshold directly, so there is one surcharge path.
+- `weaveCostAt` is internal. The Lattice price is read through `weaveCost`.
+- `res-flux` is removed from `index.html` and nothing references it.
+- The two hand-written migration chains are replaced by one `MIGRATIONS` table, keyed by the version each step upgrades from. Both the loader and `migrateForTest` use it.
+
+## Numerical hygiene and a defect found in this pass
+
+- Keystone prices stay finite and monotone past the googology wall (test 5). Hostile Keystone counts are clamped (test 10).
+- **Defect, fixed.** The table lookup resolved `"v": "constructor"` to `Object.prototype.constructor`. That returned the payload unchanged, so `deserialize` looped forever on a hand-edited save. The table now only accepts own integer keys, and each step must strictly advance the version. The regression test covers `constructor`, `__proto__`, `toString`, `"1"`, `1.5`, negatives, `null`, arrays and objects.
+
+## Save migration
+
+- **v21 → v22** adds `keystones: 0`. Every other field is carried over.
+- `serialize` writes `keystones`. `deserialize` keeps levels only when `keystonesUnlocked` is true, so a save that claims Keystones without the weaves is repaired to zero.
+- `SAVE_VERSION` is 22.
+
+## New mechanic: Lattice Keystones
+
+A second Lattice rule layer. It rewrites the deep-stack unit-price surcharge threshold and does not touch output.
+
+| Constant | Value | Role |
+|---|---|---|
+| `KEYSTONE_UNLOCK_WEAVES` | 25 | Unlock after the 25th weave |
+| `GEN_STACK_FREE_MULT` | 1e12 | Base threshold, reached at level 0 |
+| `KEYSTONE_THRESHOLD_MULT` | 1e12 | Threshold step per level (thresholds 1e12, 1e24, 1e36, 1e48) |
+| `KEYSTONE_MAX_LEVELS` | 3 | Level cap |
+| `KEYSTONE_PRICE_MULT` | 10 | Price is the next weave's price × 10^(level+1), in Aether and Resonance |
+
+Keystones persist through every reset. The Lattice panel teases the mechanic with progress until the 25th weave, then offers it and badges an affordable purchase. At the cap the row stops being offered.
+
+### Tuning record
+
+- A fixed 1e280 Aether price never bought a Keystone in a full run. Aether was drained by Lattice and other purchases first.
+- A price of 1e2× or 1e4× over the next weave also bought none. The relay's buy window does not admit it. Only ×10 bought Keystones.
+- Threshold step 1e3, eight levels (`k6h_f`): no measurable effect, because the surcharge sat far above the threshold.
+- Step 1e6 (`k6h_g`): three of three bought, but lifetime was unchanged from baseline. The surcharge did not bind, so the mechanic was inert.
+- Step 1e100 (`k6h_h`): one of three bought, lifetime fell and unbinding slipped to 4 h 06 m. Rejected.
+- **Chosen: step 1e12, three levels.** The only tested setting that is both measurable and bounded.
+- Decision on the old eight-level question: three levels is final. The cap is reached at 14 h 47 m in the 24-hour run, so the cap is the binding limit and raising it is not needed.
+
+## Verification
+
+- `test/expansion22.test.js`: 28 tests across unlock gating, price and atomicity, cap and clamping, the surcharge invariant, output invariance, reset persistence, relay exclusion, save round trip and tampering, the v21 → v22 migration, the full v20 walk, future and garbage versions, dead helpers, DOM-id wiring, and the three Lattice panel states (teased, opened and badged, capped).
+- `npm test`: 502 pass, 0 fail.
+- Six hours, Keystones on (`k6h_i.txt`): 2 of 3 bought at 1 h 31 m and 1 h 36 m. Convergence #10 at 3 h 15 m and #50 at 5 h 30 m are unchanged. Unbinding #2 at 5 h 41 m is unchanged. Lifetime is `5.173e3687`, about 3.7×10⁵ times the baseline.
+- Six hours, Keystones off (`k6h_off.txt`): matches `base6h.txt` on lifetime, weaves and milestone times. The only difference is the new unlock flag.
+- Twenty-four hours (`k24h.txt`, exit 0): 831 Convergences, 353 weaves, five unbindings, two Realizations, one Confluence and one Apotheosis. All three Keystones are bought (the third at 14 h 47 m). Lifetime `1.963e7408`, about eight times the pre-Keystone `2.454e7407`. No NaN, Infinity or runaway values. The 24-hour run predates the `constructor` guard, which only changes how hostile saves load.
+
+## Open items
+
+- **DOM rebuilds.** The panel-string guard in `ui.js` predates this expansion. It skips `innerHTML` when the HTML is unchanged, but the HTML is still regenerated every 400 ms. Produce-tab numbers change on most ticks, so no measured reduction was delivered in this expansion. This is a known gap, not a completed item.

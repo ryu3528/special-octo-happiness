@@ -976,8 +976,44 @@ export const LATTICE_UPGRADE_CAP = 100;
 /** Tamper guard: 1e6 weaves would already be far past any reachable price. */
 export const LATTICE_MAX_WEAVES = 1e6;
 
+// ---- Lattice Keystones (second rule-rewriting Lattice tier) -----------------
+// A Keystone rewrites the one *pricing* rule the Lattice has never touched: the
+// deep-stack surcharge. Every tier's future units are priced up by
+// stack / threshold once a tier's upgrade-and-conduit stack passes that
+// threshold, which stops one deeply upgraded tier from dominating the economy.
+// Level k moves the threshold to GEN_STACK_FREE_MULT * KEYSTONE_THRESHOLD_MULT^k,
+// i.e. each Keystone adds one more "free stack" of headroom (1e12). It never
+// changes output, milestone power, or the Upgrade step.
+//
+// Why the step is 1e12: conduit stacks reach ~1e1200 in a deep run, so a
+// smaller step is invisible against the surcharge it is meant to relieve.
+//
+// Balance:
+//  - Effect is bounded: at most KEYSTONE_MAX_LEVELS levels, so the threshold
+//    tops out at GEN_STACK_FREE_MULT * KEYSTONE_THRESHOLD_MULT^MAX.
+//  - Price is read off the Lattice's own weave curve: level k costs
+//    KEYSTONE_PRICE_MULT^(k+1) times the next weave, in both currencies. The
+//    Lattice Relay only weaves out of a 1% reserve (100 weaves' worth of bank),
+//    which leaves a window in which the first Keystones are affordable. A deeper
+//    level sits above that window and is reached only when the relay is late.
+//  - Unit prices still grow GEN_COST_MULT^n per unit, so the unit price curve
+//    keeps its exponential wall; Keystones only lower the surcharge multiplier.
+//  - Price is paid in Aether and Resonance, both ever-growing and both spent by
+//    the same pass that buys Weaves, so the primary currency stays central.
+export const KEYSTONE_UNLOCK_WEAVES = 25;
+export const KEYSTONE_THRESHOLD_MULT = 1e12;
+/**
+ * Three levels. The price of level k is 10^(k+1) weaves' worth, so a fourth
+ * level would sit at 10^4x the next weave, far beyond the relay's window, and
+ * could not be reached in practice. Measured: two or three levels are bought
+ * in a six-hour run, depending on when the relay weaves.
+ */
+export const KEYSTONE_MAX_LEVELS = 3;
+/** Each Keystone level costs this many times the level below it (see the note above). */
+export const KEYSTONE_PRICE_MULT = 10;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 21;
+export const SAVE_VERSION = 22;
 export const AUTOSAVE_SECONDS = 10;

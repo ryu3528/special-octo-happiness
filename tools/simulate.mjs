@@ -9,6 +9,8 @@
  *      TRACE=1 npm run simulate              (per-Convergence trace)
  *      SIM_WEAVE=0 npm run simulate          (measures the run without the
  *                                             Aetheric Lattice weaving)
+ *      SIM_KEYSTONE=0 npm run simulate       (measures the run without the
+ *                                             Lattice Keystones)
  */
 
 import * as C from "../js/config.js";
@@ -22,6 +24,8 @@ const STEP = Number(process.env.SIM_STEP || 10);
 const MAX_SECONDS = Number(process.env.SIM_SECONDS || 60 * 60 * 24);
 const TICKS_PER_STEP = 10; // preserve the ten-Hz automation cadence of live play
 const WEAVE = process.env.SIM_WEAVE !== "0"; // SIM_WEAVE=0 measures the run without the Lattice
+const KEYSTONE = process.env.SIM_KEYSTONE !== "0"; // SIM_KEYSTONE=0 measures the run without Keystones
+const keystoneTimes = [];
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -496,6 +500,17 @@ function cheapestTenet(s) {
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    // Keystones are priced above the Lattice Relay's reserve, so the bot buys
+    // one as soon as the bank can pay for it. They are checked before generators
+    // and upgrades spend the bank, otherwise the run is drained by the time a
+    // Keystone could be afforded.
+    if (KEYSTONE) {
+      const levels = E.keystonesOf(s);
+      if (E.keystonesUnlocked(s) && E.canKeystone(s) && E.buyKeystone(s).ok) {
+        keystoneTimes.push(t);
+        if (levels === 0) note("first keystone", t, s);
+      }
+    }
     if (E.canFirmament(s)) {
       firmamentTimes.push(t);
       E.firmament(s);
@@ -950,6 +965,7 @@ console.log("  Horizon Mirrors", s.mirrors.join(","));
 console.log("  Eschaton Verdicts", s.verdicts.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lattice weaves", E.weavesOf(s), "milestone power x" + E.milestonePower(s).toString());
+console.log("  keystones     ", E.keystonesOf(s) + "/" + C.KEYSTONE_MAX_LEVELS, "surcharge threshold " + E.keystoneThreshold(s).toString());
 console.log("  unlock flags  ", E.UNLOCK_IDS.filter((id) => E.isUnlocked(s, id)).length, "/", E.UNLOCK_IDS.length);
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -1022,6 +1038,10 @@ if (apexTimes.length) {
   console.log(`  apexes (${apexTimes.length}): ${shown}`);
 }
 
+if (keystoneTimes.length) {
+  const shown = keystoneTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log(`  keystones bought (${keystoneTimes.length}): ${shown}`);
+}
 if (weaveTimes.length) {
   const shown = weaveTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   console.log(`  manual weaves (${weaveTimes.length}): ${shown}`);

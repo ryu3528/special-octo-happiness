@@ -82,6 +82,9 @@
  *    twenty-six-entry layout. Older saves therefore keep every relay flag at
  *    the index it had, and `weaves` starts at zero, which is its correct
  *    initial value.
+ *  - v22 adds Lattice Keystones (`keystones`, a second Lattice rule that moves
+ *    the deep-stack surcharge threshold). Older saves start at zero keystones.
+ *    Keystone levels are only accepted when the Lattice has earned them.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -91,7 +94,7 @@
 
 import { Decimal, D } from "./decimal.js";
 import * as C from "./config.js";
-import { createState, syncUnlocks, UNLOCK_IDS } from "./engine.js";
+import { createState, keystonesUnlocked, syncUnlocks, UNLOCK_IDS } from "./engine.js";
 
 function safeDec(v, fallback = D(0)) {
   try {
@@ -501,6 +504,34 @@ function migrateV20(o) {
   return { ...o, v: 21, weaves: 0, unlocks: {}, relays };
 }
 
+/** v21 -> v22: add Lattice Keystones. Existing saves start with none. */
+function migrateV21(o) {
+  return { ...o, v: 22, keystones: 0 };
+}
+
+/**
+ * Every save migration, keyed by the version it upgrades *from*. Each step
+ * returns the next version, so a payload is walked forward until it reaches
+ * C.SAVE_VERSION. A single table replaces the twenty hand-written version
+ * checks that used to be repeated in both the loader and the test helper.
+ */
+const MIGRATIONS = Object.freeze({
+  1: migrateV1, 2: migrateV2, 3: migrateV3, 4: migrateV4, 5: migrateV5,
+  6: migrateV6, 7: migrateV7, 8: migrateV8, 9: migrateV9, 10: migrateV10,
+  11: migrateV11, 12: migrateV12, 13: migrateV13, 14: migrateV14, 15: migrateV15,
+  16: migrateV16, 17: migrateV17, 18: migrateV18, 19: migrateV19, 20: migrateV20,
+  21: migrateV21,
+});
+
+/**
+ * The migration that upgrades a payload at version `v`, or null. Only own
+ * integer keys qualify: a hostile `"v": "constructor"` must not reach
+ * Object.prototype, which would return the payload unchanged and never end.
+ */
+function migrationFor(v) {
+  return Number.isInteger(v) && Object.hasOwn(MIGRATIONS, v) ? MIGRATIONS[v] : null;
+}
+
 /** Repair an unlock map: known ids only, booleans only, no orphan keys. */
 function safeUnlocks(v, ids) {
   const out = {};
@@ -596,6 +627,7 @@ export function serialize(state) {
     firmamentEdicts: state.firmamentEdicts.slice(),
     relays: state.relays.slice(),
     weaves: state.weaves,
+    keystones: state.keystones,
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -608,30 +640,10 @@ export function serialize(state) {
   });
 }
 
-/** Migrate a payload without validation, for focused save-format tests. */
+/** Apply exactly one migration step to a payload (test hook); null when there is none. */
 export function migrateForTest(o) {
-  const next = { ...o };
-  if (next.v === 1) return migrateV1(next);
-  if (next.v === 2) return migrateV2(next);
-  if (next.v === 3) return migrateV3(next);
-  if (next.v === 4) return migrateV4(next);
-  if (next.v === 5) return migrateV5(next);
-  if (next.v === 6) return migrateV6(next);
-  if (next.v === 7) return migrateV7(next);
-  if (next.v === 8) return migrateV8(next);
-  if (next.v === 9) return migrateV9(next);
-  if (next.v === 10) return migrateV10(next);
-  if (next.v === 11) return migrateV11(next);
-  if (next.v === 12) return migrateV12(next);
-  if (next.v === 13) return migrateV13(next);
-  if (next.v === 14) return migrateV14(next);
-  if (next.v === 15) return migrateV15(next);
-  if (next.v === 16) return migrateV16(next);
-  if (next.v === 17) return migrateV17(next);
-  if (next.v === 18) return migrateV18(next);
-  if (next.v === 19) return migrateV19(next);
-  if (next.v === 20) return migrateV20(next);
-  return null;
+  const step = migrationFor(o && o.v);
+  return step ? step({ ...o }) : null;
 }
 
 /** Returns a validated state, or null when the payload is unusable. */
@@ -644,27 +656,14 @@ export function deserialize(raw) {
   }
   if (!o || typeof o !== "object") return null;
 
-  // Migrate older payloads forward one version at a time.
-  if (o.v === 1) o = migrateV1(o);
-  if (o.v === 2) o = migrateV2(o);
-  if (o.v === 3) o = migrateV3(o);
-  if (o.v === 4) o = migrateV4(o);
-  if (o.v === 5) o = migrateV5(o);
-  if (o.v === 6) o = migrateV6(o);
-  if (o.v === 7) o = migrateV7(o);
-  if (o.v === 8) o = migrateV8(o);
-  if (o.v === 9) o = migrateV9(o);
-  if (o.v === 10) o = migrateV10(o);
-  if (o.v === 11) o = migrateV11(o);
-  if (o.v === 12) o = migrateV12(o);
-  if (o.v === 13) o = migrateV13(o);
-  if (o.v === 14) o = migrateV14(o);
-  if (o.v === 15) o = migrateV15(o);
-  if (o.v === 16) o = migrateV16(o);
-  if (o.v === 17) o = migrateV17(o);
-  if (o.v === 18) o = migrateV18(o);
-  if (o.v === 19) o = migrateV19(o);
-  if (o.v === 20) o = migrateV20(o);
+  // Migrate older payloads forward one version at a time until they reach the
+  // current format. Unknown or future versions fall through and are rejected.
+  // Each step must strictly advance the version, so no table entry can loop.
+  for (let step = migrationFor(o.v); step && o.v !== C.SAVE_VERSION; step = migrationFor(o.v)) {
+    const next = step(o);
+    if (!next || !(next.v > o.v)) return null;
+    o = next;
+  }
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());
@@ -755,6 +754,9 @@ export function deserialize(raw) {
   s.firmament = safeInt(o.firmament);
   s.firmamentEdicts = safeArr(o.firmamentEdicts, C.FIRMAMENT_EDICTS.length);
   s.weaves = safeInt(o.weaves, C.LATTICE_MAX_WEAVES);
+  // Keystone levels are earned from the Lattice: a payload claiming them without
+  // the weaves to justify them is tampered, so its levels are dropped.
+  s.keystones = keystonesUnlocked(s) ? safeInt(o.keystones, C.KEYSTONE_MAX_LEVELS) : 0;
   // Unknown unlock keys from an older or hand-edited payload are dropped here:
   // the map is rebuilt from the registry so it can never accumulate rot.
   s.unlocks = safeUnlocks(o.unlocks, UNLOCK_IDS);

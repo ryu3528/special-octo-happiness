@@ -15,7 +15,7 @@ The game saves to `localStorage` every ten seconds and on `beforeunload`. Return
 The main navigation is deliberately limited to five workspaces:
 
 - **Produce** — Generators, Upgrades, Amplifier, and Flux sections.
-- **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, and Firmament Edicts.
+- **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice and its Keystones, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, and Firmament Edicts.
 - **Automation** — every Relay in one place.
 - **Resets** — the complete reset ladder, shallowest to deepest.
 - **Records** — statistics, save, and hard reset.
@@ -66,6 +66,18 @@ The cap is not decoration: the Upgrade step can never reach the ×10 Upgrade **p
 - The Lattice is discovered by the first Convergence and is kept by every reset, including Transcendence (which is the layer that wipes Echoes and the shops above it).
 - The Lattice Relay weaves automatically, but only out of reserve (a weave must cost at most 1% of the Aether bank and 5% of the Resonance bank) and at most twice per pass, so it can never drain a run into one weave or empty a Resonance bank in a catch-up frame.
 - Milestone values are memoised on `power|steps`, so a woven Lattice costs the render loop nothing extra.
+- Keystones (below) add a second rule layer that rewrites the deep-stack surcharge threshold, bought with the same weave curve.
+
+## Lattice Keystones
+
+Keystones are a second rule layer on top of the Lattice. Where a weave rewrites the milestone and Upgrade curves, a Keystone rewrites the **deep-stack unit-price surcharge**: the point where a tier's unit price starts to climb faster as its count grows.
+
+- **Unlock.** Keystones appear after the 25th weave. Before that the Lattice panel shows only progress toward them, so the mechanic is teased and never reached early.
+- **Effect.** Each level raises the surcharge threshold by ×1e12. The threshold starts at the free stack (1e12 units of the price base) and reaches 1e48 at the third level, so a deep stack is no longer priced as harshly. Shallow stacks are untouched because they never reach the threshold.
+- **Price.** A Keystone costs the next weave's price multiplied by ×10 per level, paid in Aether **and** Resonance. Both currencies are required and the purchase is atomic: a short second currency charges neither.
+- **Cap and persistence.** There are three levels. Levels persist through every reset, like weaves. A save that claims Keystones without the weaves to earn them is repaired to zero.
+- **No output change.** A Keystone never changes production, milestone power or the Upgrade step. It only moves the surcharge threshold, so it cannot be a free multiplier.
+- **Not automated.** The Lattice Relay weaves; the player sets Keystones.
 
 ## Secondary currencies feed Aether
 
@@ -316,6 +328,7 @@ These invariants live in `js/config.js` and are exercised by tests:
 - Eschaton Verdicts: ×1e90 Aether and ×1e72 Eschaton costs against effects no larger than ×2.
 - Firmament Edicts: ×1e96 Aether and ×1e78 Firmament costs against effects no larger than ×2.
 - Aetheric Lattice: ×1e10 Aether and ×4 Resonance costs against a +0.15 milestone-base step and a +0.05 Upgrade-step step (capped at 100 weaves, so the Upgrade step stays below the ×10 Upgrade price). The value of a weave never rises.
+- Lattice Keystones: ×10 per level over the next weave's price, against a ×1e12 surcharge-threshold step capped at three levels. Keystones never touch output, so they cannot outrun the economy they serve.
 - Condense: ×1.5 Flux cost after every conversion in a run.
 - Reset requirements: ×8, ×1000, ×1e8, ×1e6, ×1e60, ×1e36, ×1e36, ×1e36, ×1e48, ×1e60, ×1e72, ×1e96, ×1e120, ×1e144, ×1e168, ×1e192, ×1e216, ×1e240, and ×1e264 across the nineteen ladders.
 
@@ -384,14 +397,17 @@ The first Convergence gap is 18 minutes; later gaps settle to a two-minute media
 
 Finite-budget stagnation probes remain bounded: 1e14 Aether buys 56 Upgrade levels without a measurable production ratio change in the configured probe, 1e30 Aether buys 217 Conduit levels, paired 1e1000 Aether/Axiom budgets buy 143 Aether Law levels, a 1e1000 Essence budget buys 2,996 Vow levels across the six tracks, paired 1e1000 Aether/Aeon budgets buy 181 Aeon Edict levels, paired 1e1000 Aether/Luminary budgets buy 179 Luminary Accord levels, paired 1e1000 Aether/Zenith budgets buy 135 Zenith Decree levels, paired 1e1000 Aether/Eternity budgets buy 105 Eternity Doctrine levels after the overflow repair, and paired 1e1000 Aether/Infinitude budgets buy 77 Infinitude Tenet levels, paired 1e1000 Aether/Paragon budgets buy 53 Paragon Sigil levels, paired 1e1000 Aether/Apex budgets buy 38 Apex Seal levels, paired 1e1000 Aether/Ultima budgets buy 26 Ultima Mandate levels, and paired 1e1000 Aether/Pinnacle budgets buy 16 Pinnacle Crest levels, paired 1e1000 Aether/Summit budgets buy 11 Summit Crown levels, paired 1e1000 Aether/Horizon budgets buy 6 Horizon Mirror levels, paired 1e1200 Aether/Eschaton budgets buy 14 Eschaton Verdict levels, and paired 1e1400 Aether/Firmament budgets buy 20 Firmament Edict levels. The milestone curve is bounded the same way: from 1 unit to a trillion, the aether-per-price value of one more unit of a tier never stops falling, and the Lattice curve is probed identically — the aether value of one more weave falls monotonically from the first weave to the sixty-fourth, while the price at the cap stays finite (`1.000e10000006` Aether and `9.802e602060` Resonance).
 
+**Keystones are measured on their own.** With Keystones off (`SIM_KEYSTONE=0`) a six-hour run matches the pre-Keystone baseline to the second: lifetime `1.382e3682` Aether, 191 weaves, Convergence #10 at 3 h 15 m, Convergence #50 at 5 h 30 m and unbinding #2 at 5 h 41 m. The only difference is the new Keystone unlock flag (12 of 39 flags, against 11 of 38). With Keystones on, the first two are bought at 1 h 31 m and 1 h 36 m, and the six-hour lifetime rises to `5.173e3687`, about 3.7×10⁵ times the baseline. Convergence and unbinding pacing is unchanged. Over 24 hours all three levels are bought (the third at 14 h 47 m). The run reaches 831 Convergences, 353 weaves, five unbindings, two Realizations, one Confluence and one Apotheosis, the same counts and milestone times as the pre-Keystone 24-hour run. Lifetime Aether is `1.963e7408`, about eight times the pre-Keystone `2.454e7407`, because the Keystones lift the deep-stack surcharge. The run finishes with the threshold at 1e48 and no NaN, Infinity or runaway values.
+
 ## Development
 
 ```bash
-npm test                         # 472 unit, migration, UI, and wiring tests
+npm test                         # 502 unit, migration, UI, and wiring tests
 npm run simulate                 # one simulated day (intentionally intensive)
 SIM_SECONDS=21600 npm run simulate   # six simulated hours
 TRACE=1 SIM_SECONDS=21600 npm run simulate
 SIM_WEAVE=0 SIM_SECONDS=21600 npm run simulate   # same run, Lattice weaving off
+SIM_KEYSTONE=0 SIM_SECONDS=21600 npm run simulate # same run, Keystones off
 ```
 
 The engine (`js/engine.js`) is DOM-free; `js/ui.js` renders; `js/main.js` wires actions and timers. All balance constants are in `js/config.js`. See [AUDIT.md](AUDIT.md) for the complete pre/post implementation audit history.
