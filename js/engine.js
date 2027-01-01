@@ -36,7 +36,6 @@ function cachedPow(cache, limit, key, base, exponent) {
 const GEN_DEPTH_POW = new Map();
 const CONDUIT_STACK_CACHE = new Map();
 const GENERATOR_STACK_CACHE = new Map();
-const MODS_CACHE = new Map();
 
 function safeDuration(value) {
   const n = Number(value);
@@ -77,6 +76,41 @@ function assertGenerator(i) {
   if (!Number.isInteger(i) || i < 0 || i >= C.GEN_COUNT) {
     throw new RangeError(`generator index ${i}`);
   }
+}
+
+/**
+ * Harmonic Order: the sum over tiers of `Capacitor level × (1 + that tier's
+ * count-milestone steps)`. This is the shared field that Resonance Harmonics
+ * turn into a global Aether multiplier.
+ */
+export function harmonicOrder(state) {
+  if (!harmonicsUnlocked(state)) return 0;
+  const step = milestoneStep(state);
+  const first = milestoneFirst(state);
+  let order = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    const level = safeCounter(state.capacitors[i]);
+    if (level === 0) continue;
+    order += level * (1 + genMilestoneSteps(state.gens[i], step, first));
+  }
+  return order;
+}
+
+/** Total installed Resonance Harmonic levels across the three tracks. */
+export function harmonicLevels(state) {
+  const levels = state.harmonics;
+  if (!Array.isArray(levels)) return 0;
+  let total = 0;
+  for (let i = 0; i < C.HARMONICS.length; i++) total += safeCounter(levels[i]);
+  return total;
+}
+
+/** Global Aether multiplier from the shared Capacitor field. */
+export function harmonicMult(state) {
+  const order = harmonicOrder(state);
+  const levels = harmonicLevels(state);
+  if (order === 0 || levels === 0) return D(1);
+  return D(1).add(D(C.HARMONIC_POWER * order * levels));
 }
 
 /**
@@ -253,6 +287,8 @@ export function genFluxOutput(state, i) {
  * crosses a threshold is valued at its true marginal worth. It also includes
  * the induced next-tier Tether gain when that unit crosses a predecessor
  * milestone; purchases within one milestone interval add no phantom coupling.
+ * The tier's Capacitor multiplier is included so a charged tier is ranked at
+ * its true worth, matching `genAetherOutput`.
  */
 export function genMarginalAether(state, i) {
   assertGenerator(i);
@@ -263,7 +299,12 @@ export function genMarginalAether(state, i) {
       state.gens[i] + 1, milestonePower(state), milestoneStep(state), milestoneFirst(state)
     ))
     .mul(tetherMult(state, i));
-  return own.add(tetherCrossMarginalAether(state, i));
+  // One more unit also inherits this tier's Capacitor multiplier, so the
+  // marginal must include it: a charged tier is worth far more per unit than
+  // an uncharged one, and ranking generators without it mis-routes both the
+  // relays and the simulator's purchases.
+  return own.mul(capacitorMult(state, i))
+    .add(tetherCrossMarginalAether(state, i));
 }
 
 export function genBulkCost(state, i, k) {
@@ -618,8 +659,9 @@ export const buyLoomEdict = (state, i) => buyShopLevel("loomEdict", state, i);
 //
 // Each tier has a Capacitor level that multiplies that tier's Aether output.
 // The cost is dual: Aether grows 1e12x and Flux grows 1e6x per level, while
-// the effect grows linearly. Stagnation is guaranteed because milestones are
-// logarithmic in unit count and capped at GEN_MILESTONE_MAX_STEPS.
+// the effect grows linearly in both level and real milestone steps. Stagnation
+// is guaranteed because milestones are logarithmic in unit count and capped at
+// GEN_MILESTONE_MAX_STEPS.
 //
 // The unlock is 25 weaves of the Aetheric Lattice (same milestone as Keystones).
 // A save without the weave prerequisite cannot claim levels (enforced in state.js).
@@ -629,13 +671,17 @@ export function capacitanceUnlocked(state) {
   return state.weaves >= C.CAPACITANCE_UNLOCK_WEAVES;
 }
 
+/** Number of generator count milestones reached on tier `i`. */
+function capacitorSteps(state, i) {
+  return genMilestoneSteps(state.gens[i], milestoneStep(state), milestoneFirst(state));
+}
+
 /** Current per-tier multiplier from Capacitance on tier i. */
 export function capacitorMult(state, i) {
   assertGenerator(i);
   if (!capacitanceUnlocked(state)) return D(1);
   const level = safeCounter(state.capacitors[i]);
-  const steps = genMilestoneMult(state, i).eq(1) ? 0 : 1;
-  return D(1).add(D(C.CAP_POWER * level * (1 + steps)));
+  return D(1).add(D(C.CAP_POWER * level * (1 + capacitorSteps(state, i))));
 }
 
 /** Dual cost: Aether and Flux, both growing geometrically per level. */
@@ -658,8 +704,8 @@ export function buyCapacitor(state, i) {
   if (state.aether.lt(cost.aether) || state.flux.lt(cost.flux)) {
     return { ok: false, reason: "cost" };
   }
-  state.aether = state.aether.sub(cost.aether);
-  state.flux = state.flux.sub(cost.flux);
+  charge(state, "aether", cost.aether);
+  charge(state, "flux", cost.flux);
   state.capacitors[i] = safeCounter(state.capacitors[i]) + 1;
   return { ok: true };
 }
@@ -671,6 +717,44 @@ export function capacitorLevels(state) {
     total += safeCounter(state.capacitors[i]);
   }
   return total;
+}
+
+// ---- Aetheric Harmonics (global field from installed Capacitors) -----------
+//
+// Harmonics turns the per-tier Capacitor levels into one permanent, global
+// Aether multiplier. Every Capacitor level weighted by (1 + milestone steps)
+// adds to the Harmonic Order; three Resonance Harmonic tracks tune how much
+// Aether each point of Order produces. Both currencies are paid atomically, and
+// the 1e15x Aether / 1e5x Resonance price per level outruns the linear field.
+
+/** Harmonics opens once the first Capacitor level has been charged. */
+export function harmonicsUnlocked(state) {
+  return capacitorLevels(state) >= C.HARMONICS_UNLOCK_CAPACITORS;
+}
+
+/** Dual price of one Harmonic track level. */
+export function harmonicCost(state, i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.HARMONICS.length) {
+    throw new RangeError(`harmonic index ${i}`);
+  }
+  const level = safeCounter(state.harmonics && state.harmonics[i]);
+  return {
+    aether: D(C.HARMONIC_AETHER_BASE).mul(D(C.HARMONIC_AETHER_MULT).pow(level)),
+    resonance: D(C.HARMONIC_RESONANCE_BASE).mul(D(C.HARMONIC_RESONANCE_MULT).pow(level)),
+  };
+}
+
+/** Buy one level of a Harmonic track, paying both currencies atomically. */
+export function buyHarmonic(state, i) {
+  if (!harmonicsUnlocked(state)) return { ok: false, reason: "locked" };
+  const cost = harmonicCost(state, i);
+  if (state.aether.lt(cost.aether) || state.resonance.lt(cost.resonance)) {
+    return { ok: false, reason: "cost" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "resonance", cost.resonance);
+  state.harmonics[i] = safeCounter(state.harmonics[i]) + 1;
+  return { ok: true };
 }
 
 // ---- Aetheric Lattice (permanent, rule-changing) --------------------------
@@ -1264,6 +1348,8 @@ const UNLOCK_RULES = [
   { id: "loomEdicts", label: "Loom Edicts", need: "earn Loomshards", sameAs: "loomshards" },
   { id: "capacitance", label: "Aetheric Capacitance", need: "weave 25 rules",
     when: (s) => s.weaves >= C.CAPACITANCE_UNLOCK_WEAVES },
+  { id: "harmonics", label: "Aetheric Harmonics", need: "charge your first Capacitor",
+    when: (s) => capacitorLevels(s) >= C.HARMONICS_UNLOCK_CAPACITORS },
 ];
 
 const UNLOCK_BY_ID = Object.fromEntries(UNLOCK_RULES.map((r) => [r.id, r]));
@@ -1432,6 +1518,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(loomshardMult)
     .mul(ampMult)
     .mul(surge)
+    .mul(harmonicMult(state))
     .mul(res.aether)
     .mul(attu.aether)
     .mul(laws.aether)
@@ -2146,6 +2233,7 @@ export function createState(now = Date.now()) {
     firmamentEdicts: new Array(C.FIRMAMENT_EDICTS.length).fill(0),
     loomEdicts: new Array(C.LOOM_EDICTS.length).fill(0),
     capacitors: new Array(C.GEN_COUNT).fill(0),
+    harmonics: new Array(C.HARMONICS.length).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     weaves: 0,
     keystones: 0,
@@ -3585,6 +3673,33 @@ export function runAutomation(state, now = Date.now(), options = {}) {
       if (cost.resonance.mul(C.LATTICE_RELAY_RESONANCE_RESERVE).gt(state.resonance)) break;
       if (!buyWeave(state).ok) break;
       actions++;
+    }
+  }
+
+  // The Harmonics Relay charges one affordable Capacitor and tunes one
+  // affordable Resonance Harmonic per pass, out of reserve, so neither purchase
+  // can drain the Aether and Resonance banks that generators and weaves need.
+  if (owned("harmonic") && capacitanceUnlocked(state)) {
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      if (!state.gens[i]) continue;
+      const cost = capacitorCost(state, i);
+      if (cost.aether.mul(C.HARMONIC_RELAY_AETHER_RESERVE).gt(state.aether)) continue;
+      if (cost.flux.mul(C.HARMONIC_RELAY_FLUX_RESERVE).gt(state.flux)) continue;
+      if (buyCapacitor(state, i).ok) {
+        actions++;
+        break;
+      }
+    }
+    if (harmonicsUnlocked(state)) {
+      for (let i = 0; i < C.HARMONICS.length; i++) {
+        const cost = harmonicCost(state, i);
+        if (cost.aether.mul(C.HARMONIC_RELAY_AETHER_RESERVE).gt(state.aether)) continue;
+        if (cost.resonance.mul(C.HARMONIC_RELAY_RESONANCE_RESERVE).gt(state.resonance)) continue;
+        if (buyHarmonic(state, i).ok) {
+          actions++;
+          break;
+        }
+      }
     }
   }
 

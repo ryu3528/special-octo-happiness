@@ -468,12 +468,14 @@ test("tier output helpers agree with the simulator-facing marginal helper", () =
     .mul(40)
     .mul(D(C.UPG_POWER).pow(3))
     .mul(E.conduitAetherMult(s, 2))
-    .mul(E.genMilestoneMult(s, 2));
+    .mul(E.genMilestoneMult(s, 2))
+    .mul(E.capacitorMult(s, 2));
   assert.equal(E.genAetherOutput(s, 2).toString(), expected.toString());
   const marginal = D(C.GENERATORS[2].aether)
     .mul(D(C.UPG_POWER).pow(3))
     .mul(E.conduitAetherMult(s, 2))
-    .mul(E.genMilestoneMultFor(41));
+    .mul(E.genMilestoneMultFor(41))
+    .mul(E.capacitorMult(s, 2));
   assert.equal(E.genMarginalAether(s, 2).toString(), marginal.toString());
   assert.equal(E.genNextMilestone(s, 2), 50);
 });

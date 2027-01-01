@@ -41,6 +41,11 @@
  *    Aether, and per-tier Capacitor levels multiply that tier's Aether by
  *    1 + CAP_POWER x level x (1 + milestones). Aether cost grows 1e12x and Flux
  *    cost grows 1e6x per level while the effect grows linearly -> stagnate.
+ *  - Aetheric Harmonics gathers the installed Capacitor levels into a global
+ *    Harmonic Order shared by every tier and multiplies all Aether production by
+ *    1 + HARMONIC_POWER x Harmonic Order x sum of Harmonic levels. Resonance
+ *    Harmonics cost 1e15x Aether and 1e5x Resonance per level, so their
+ *    geometric price outruns the linear field forever.
  *  - The Aetheric Lattice raises the count-milestone base by 0.15 per weave for
  *    1e10x Aether and 4x Resonance per weave. Power grows linearly, the price
  *    grows geometrically, and the exponential unit cost still outruns every
@@ -375,6 +380,10 @@ export const ATTUNEMENT_COST_MULT = 8;
 // by hand, so idle and active play follow the same economy.
 export const RELAYS = [
   { id: "prime",    name: "Priming Relay",      currency: "resonance", cost: 800,   desc: "Harvests automatically while a run has no generators, so a reset can never leave the automation stuck at zero income." },
+  // Sits at the head of the Resonance purchase group. It is *not* appended:
+  // Loom must stay the final slot and Realization the final legacy slot, so
+  // this relay is inserted and v27 remaps every flag by identity.
+  { id: "harmonic", name: "Harmonics Relay",    currency: "resonance", cost: 1.5e6, desc: "Charges the cheapest affordable Capacitor and tunes one affordable Resonance Harmonic per pass, out of reserve." },
   { id: "gen",      name: "Fabrication Relay",  currency: "resonance", cost: 2.5e3, desc: "Buys the best-value generator automatically." },
   { id: "resonator", name: "Resonator Relay",   currency: "resonance", cost: 1.2e4, desc: "Buys the best-value resonator automatically." },
   { id: "upgrade",  name: "Upgrade Relay",      currency: "resonance", cost: 2e4,  desc: "Buys the cheapest affordable generator upgrade." },
@@ -1183,11 +1192,11 @@ export const TETHER_RELAY_RESONANCE_RESERVE = 20;
 // capped at GEN_MILESTONE_MAX_STEPS.
 //
 // Balance:
-//  - Aether price is anchored to the tier's current unit price x CAP_AETHER_BASE
-//    and grows CAP_AETHER_MULT^level; Flux price is anchored to the tier's current
-//    milestone-lifted Flux output x CAP_FLUX_BASE and grows CAP_FLUX_MULT^level.
-//    Both are paid atomically, so the primary currency stays sovereign and the
-//    tier's own exponential unit-price curve still bounds the whole layer.
+//  - Aether price is CAP_AETHER_BASE x CAP_AETHER_MULT^level and Flux price is
+//    CAP_FLUX_BASE x CAP_FLUX_MULT^level, identical on every tier. The flat
+//    price keeps the layer readable and lets the *effect* (which is weighted by
+//    each tier's own milestone depth) decide where a level is worth the most.
+//    Both are paid atomically, so the primary currency stays sovereign.
 //  - At fixed generator state, the effect is linear in level while both prices
 //    grow geometrically (1e12x Aether, 1e6x Flux), so value per price falls
 //    monotonically at every level and every weave depth. Levels are unbounded.
@@ -1201,8 +1210,44 @@ export const CAP_AETHER_MULT = 1e12;
 export const CAP_FLUX_BASE = 30;
 export const CAP_FLUX_MULT = 1e6;
 
+// ---- Aetheric Harmonics (global field from installed Capacitors) -----------
+// Capacitance gave every tier its own Flux-fed Aether multiplier; Harmonics is
+// the layer above it. Every installed Capacitor level contributes to a global
+// Harmonic Order across all thirty tiers, and Resonance Harmonics tune how much
+// Aether each point of Order produces. Flux -> Capacitors -> Harmonic Order ->
+// Aether is therefore a real, auditable progression chain: neither Flux nor
+// Resonance produces Aether on its own, and every Harmonic price is dual with
+// Aether as the sovereign half.
+//
+//  - Harmonic Order = sum of Capacitor levels across tiers, each weighted by
+//    (1 + that tier's count milestone steps), so Lattice depth and Capacitance
+//    compound into the shared field.
+//  - Global Aether multiplier = 1 + HARMONIC_POWER x Order x sum(Harmonic lvls).
+//    The effect is linear in both Order and Harmonic levels, so its value per
+//    price falls at every level and every weave depth.
+//  - Resonance Harmonics cost HARMONIC_AETHER_BASE x HARMONIC_AETHER_MULT^level
+//    Aether and HARMONIC_RESONANCE_BASE x HARMONIC_RESONANCE_MULT^level
+//    Resonance; three independent tracks (Chord, Overtone, Cadenza) each raise
+//    the same shared field, and each track's own price outruns its contribution.
+//  - Earned in sequence: the first Capacitor charge reveals Harmonics. A save
+//    with no Capacitor levels cannot claim Harmonic levels (enforced in state.js).
+export const HARMONICS_UNLOCK_CAPACITORS = 1;
+export const HARMONIC_POWER = 0.1;
+export const HARMONIC_AETHER_BASE = "1e12";
+export const HARMONIC_AETHER_MULT = 1e15;
+export const HARMONIC_RESONANCE_BASE = "1e4";
+export const HARMONIC_RESONANCE_MULT = 1e5;
+export const HARMONIC_RELAY_AETHER_RESERVE = 10;
+export const HARMONIC_RELAY_FLUX_RESERVE = 10;
+export const HARMONIC_RELAY_RESONANCE_RESERVE = 10;
+export const HARMONICS = [
+  { id: "chord", name: "Harmonic Chord", desc: "Tunes the shared field of installed Capacitors into all Aether production." },
+  { id: "overtone", name: "Harmonic Overtone", desc: "Raises the field's reach across every charged tier." },
+  { id: "cadenza", name: "Harmonic Cadenza", desc: "Resonates the whole Capacitor ladder into global Aether." },
+];
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 27;
+export const SAVE_VERSION = 28;
 export const AUTOSAVE_SECONDS = 10;

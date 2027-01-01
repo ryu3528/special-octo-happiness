@@ -231,6 +231,16 @@ const ui = new UI(state, {
     const r = E.buyLoomEdict(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Loomshards");
   },
+  "buy-harmonic": (d) => {
+    const i = Number(d.i);
+    const r = E.buyHarmonic(state, i);
+    if (!r.ok) {
+      if (r.reason === "locked") ui.toast("Harmonics open after your first Capacitor level");
+      else ui.toast("Need both aether and Resonance");
+    } else {
+      ui.toast(`Tuned: ${C.HARMONICS[i].name} → all Aether ×${fmt(E.harmonicMult(state))}`);
+    }
+  },
   "buy-capacitor": (d) => {
     const i = Number(d.i);
     const r = E.buyCapacitor(state, i);

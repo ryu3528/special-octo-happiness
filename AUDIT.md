@@ -1,6 +1,110 @@
 # Aetherbound code audit
 
-## Expansion 27 — Aetheric Capacitance (current)
+## Expansion 28 — Aetheric Harmonics (current)
+
+### Read before wiring
+
+Re-inspected `package.json`, `ARCHITECTURE.md`, `README.md`, `AUDIT.md`,
+`FIELD_REPORT.md`, `js/decimal.js`, `js/format.js`, `tools/serve.mjs`,
+`index.html`, `js/main.js`, `js/config.js`, `js/state.js`, `js/engine.js`,
+`js/ui.js`, `css/style.css`, `tools/simulate.mjs`, `test/boot.test.js`,
+`test/expansion27.test.js`, `test/ui.test.js`, and the relay/shop fixtures in the
+earlier expansion tests. The server's `fileURLToPath`, `0.0.0.0` binding and
+localhost logging were left untouched.
+
+### Findings and fixes
+
+1. **Orphan sweep.** A full export/DOM/CSS/action scan found no unreferenced
+   exports, no stranded CSS selectors, no unused DOM IDs and no `data-action`
+   missing from `main.js`. The one genuinely dead symbol left from Expansion 27
+   (`MODS_CACHE`, a cache object that nothing ever read or wrote) was excised.
+2. **Expansion 27 root mismatches repaired.**
+   - `capacitorMult` used a binary `steps = milestoneMult === 1 ? 0 : 1`; it now
+     uses the real `genMilestoneSteps`, so the documented
+     `1 + CAP_POWER × level × (1 + steps)` is exact at every count.
+   - `buyCapacitor` subtracted both currencies directly; it now goes through the
+     shared `charge` path like every other dual-currency purchase.
+   - `genMarginalAether` omitted the tier's Capacitor multiplier while
+     `genAetherOutput` included it, so the relays and the simulator mis-ranked
+     generators on charged tiers. The marginal now inherits `capacitorMult` and
+     matches `genAetherOutput`.
+   - The Capacitance panel printed a bogus `levels / (GEN_COUNT ×
+     GEN_MILESTONE_MAX_STEPS)` denominator for an unbounded track; it now prints
+     the installed level count.
+   - The Capacitance balance comment claimed tier-anchored prices; the engine's
+     flat `CAP_AETHER_BASE / CAP_FLUX_BASE` geometric prices are the shipped
+     behaviour, so the comment now describes them.
+3. **Relay placement.** The Harmonics Relay is inserted at the head of the
+   Resonance purchase group. Loom must stay the final slot and Realization the
+   final legacy slot, so appending was not an option; `migrateV27` remaps the
+   frozen 28-ID v27 layout by identity instead of trusting shifted indices.
+
+### New mechanic: Aetheric Harmonics
+
+A global field layered above Capacitance. Every installed Capacitor level
+raises a **Harmonic Order** (`Σ level × (1 + that tier's milestone steps)`);
+three Resonance tracks (Chord, Overtone, Cadenza) multiply *all* Aether by
+`1 + HARMONIC_POWER × Order × Σ harmonic levels`.
+
+| Constant | Value | Role |
+|---|---|---|
+| `HARMONICS_UNLOCK_CAPACITORS` | 1 | Revealed by the first charged Capacitor |
+| `HARMONIC_POWER` | 0.1 | Field strength per Order per Harmonic level |
+| `HARMONIC_AETHER_BASE / _MULT` | `1e12` / `1e15` | Aether price per track level |
+| `HARMONIC_RESONANCE_BASE / _MULT` | `1e4` / `1e5` | Resonance price per track level |
+| `HARMONIC_RELAY_*_RESERVE` | 10 | Aether / Flux / Resonance reserve for the relay |
+
+- Pure number growth: the field is linear in Order and in Harmonic levels, so
+  value per price falls monotonically at every level and every weave depth. No
+  softcap is introduced; levels are unbounded.
+- Flux → Capacitors → Harmonic Order → Aether is a real, auditable chain. The
+  Harmonics Relay charges the cheapest affordable Capacitor and tunes one
+  affordable Harmonic per pass, always out of reserve.
+- Gated by `capacitorLevels >= 1`; the deserializer clears Harmonic levels and
+  relay ownership on a save with no Capacitor levels.
+
+### Save migration
+
+- **v27 → v28** adds `harmonics` (length `C.HARMONICS.length`, zero by default)
+  and the Harmonics Relay. `serialize` writes both. `SAVE_VERSION` is 28.
+- The v27 relay layout is frozen as 28 explicit IDs; `migrateV27` maps flags by
+  identity so Loom stays final and Realization stays the final legacy slot.
+
+### Verification
+
+- `test/expansion28.test.js`: 11 tests — unlock gating and persisted disclosure,
+  exact Order/level arithmetic, the global multiplier and its presence in
+  `globalMult`, atomic dual-currency purchases, geometric price growth,
+  relay placement invariants, the relay's charge-then-tune reserve behaviour,
+  the v27 → v28 migration, save round-trip and anti-tamper pruning, and
+  googology-scale finiteness.
+- `npm test`: **611 passed, 0 failed, 0 skipped** (599 baseline + 11 new + 1 UI
+  disclosure test).
+- Default 24-hour run: exit 0 in ~9 m 30 s wall-clock. First Capacitor and first
+  Harmonic both at **1 h 37 m**; final `harmonics 43,43,43`, `order 2652`,
+  `mult ×34211.8`; 2652 Capacitor levels; 834 Convergences; 30/30 generator
+  tiers; lifetime `1.349e7429`; unlock flags `21/46`; every stagnation probe
+  `true`, including the new `harmonic value per level falls: true`. No `NaN`,
+  `Infinity` or negative balances.
+
+### Balance decision
+
+No curve retuning and no bot-policy change were needed: the first Capacitor
+lands at 1 h 37 m under the existing policy, so Harmonics opens immediately
+after and is actively tuned for the remaining ~22 hours. The 24h lifetime
+mantissa (`1.349e7429` vs Expansion 27's `2.074e7429`) is the same exponent with
+a slightly smaller mantissa — the harmonic sink competes with generator
+spending, which is the intended trade-off, not a pacing break.
+
+### Open items
+
+- **DOM rebuilds.** Unchanged from Expansion 24: the panel-string guard skips
+  `innerHTML` when the HTML is unchanged, but the HTML is still regenerated
+  every 400 ms. Known gap, not a completed item.
+
+---
+
+## Expansion 27 — Aetheric Capacitance (previous)
 
 ### Read before wiring
 

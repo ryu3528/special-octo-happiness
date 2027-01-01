@@ -38,6 +38,7 @@ const EXPANSIONS = [
   { name: "Convergence", tag: "Axiom cycle", desc: "Convergence grants Axioms; Aether Laws spend Axioms and aether together.", unlock: "axioms" },
   { name: "Aetheric Lattice", tag: "Milestone power", desc: "Weaves, Keystones, Cadence and Anchor reshape the generator curve.", unlock: "lattice" },
   { name: "Aetheric Tethers", tag: "Cross-tier coupling", desc: "Predecessor milestones multiply the tier above, linking the whole generator ladder.", unlock: "tethers" },
+  { name: "Aetheric Harmonics", tag: "Resonance field", desc: "Every Capacitor level raises the Harmonic Order; three Resonance tracks multiply all Aether.", unlock: "harmonics" },
   { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence.", unlock: "essence" },
   { name: "Equilibrium", tag: "Nova cycle", desc: "Vows spend banked Essence; Realization restarts every ladder for Novae.", unlock: "novae" },
   { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth.", unlock: "aeons" },
@@ -747,6 +748,7 @@ export class UI {
       lattice: () => this._lattice(now),
       tethers: () => this._tethers(),
       capacitance: () => this._capacitance(),
+      harmonics: () => this._harmonics(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -889,6 +891,7 @@ export class UI {
       { id: "lattice", label: "Lattice", unlock: "lattice" },
       { id: "tethers", label: "Tethers", unlock: "tethers" },
       { id: "capacitance", label: "Capacitance", unlock: "capacitance" },
+      { id: "harmonics", label: "Harmonics", unlock: "harmonics" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -924,6 +927,13 @@ export class UI {
       for (let i = 0; i < C.GEN_COUNT; i++) {
         const cost = E.capacitorCost(s, i);
         if (s.aether.gte(cost.aether) && s.flux.gte(cost.flux)) return "1";
+      }
+      return "";
+    }
+    if (id === "harmonics") {
+      for (let i = 0; i < C.HARMONICS.length; i++) {
+        const cost = E.harmonicCost(s, i);
+        if (s.aether.gte(cost.aether) && s.resonance.gte(cost.resonance)) return "1";
       }
       return "";
     }
@@ -963,6 +973,7 @@ export class UI {
     if (section === "lattice") return nav + this._lattice(now);
     if (section === "tethers") return nav + this._tethers();
     if (section === "capacitance") return nav + this._capacitance();
+    if (section === "harmonics") return nav + this._harmonics();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -1442,7 +1453,7 @@ export class UI {
       const need = `weave ${C.CAPACITANCE_UNLOCK_WEAVES} Lattice rules`;
       return `<h2>Aetheric Capacitance</h2><p class="hint">Couple Flux to Aether on every tier. Need ${need}. You have ${fmtInt(s.weaves)}.</p>`;
     }
-    let h = `<h2>Aetheric Capacitance <span class="count">${fmtInt(E.capacitorLevels(s))}/${fmtInt(C.GEN_COUNT * C.GEN_MILESTONE_MAX_STEPS)}</span></h2>
+    let h = `<h2>Aetheric Capacitance <span class="count">${fmtInt(E.capacitorLevels(s))} levels</span></h2>
       <p class="hint">Capacitors let Flux become Aether. Each level on a tier multiplies that tier's Aether output by <strong>1 + ${C.CAP_POWER}×level×(1 + milestone steps)</strong>. Costs grow 1e12× in Aether and 1e6× in Flux per level, while the effect grows linearly — so the value per price falls at every level and every weave depth.</p>`;
     let totalLevels = 0;
     for (let i = 0; i < C.GEN_COUNT; i++) {
@@ -1458,6 +1469,36 @@ export class UI {
         subs: [`Cost: ${fmt(cost.aether)} aether + ${fmt(cost.flux)} flux`],
         afford,
         actions: `<button data-action="buy-capacitor" data-i="${i}" ${afford ? "" : "disabled"}>Charge</button>`,
+      });
+    }
+    return h;
+  }
+
+  // ---- Aetheric Harmonics --------------------------------------------------
+
+  _harmonics() {
+    const s = this.state;
+    const unlocked = E.harmonicsUnlocked(s);
+    if (!unlocked) {
+      const need = `charge ${C.HARMONICS_UNLOCK_CAPACITORS} Capacitor`;
+      return `<h2>Aetheric Harmonics</h2><p class="hint">Every Capacitor level feeds one shared field that multiplies all Aether. Need ${need}. You have ${fmtInt(E.capacitorLevels(s))}.</p>`;
+    }
+    const order = E.harmonicOrder(s);
+    const levels = E.harmonicLevels(s);
+    let h = `<h2>Aetheric Harmonics <span class="count">×${fmt(E.harmonicMult(s))}</span></h2>
+      <p class="hint">Every Capacitor level weighted by (1 + milestone steps) raises the <strong>Harmonic Order</strong> (${fmt(order)}). Each Resonance Harmonic level multiplies all Aether by <strong>1 + ${C.HARMONIC_POWER} × Order × Harmonic levels</strong> (currently ${fmt(levels)} levels). Costs grow 1e15× in Aether and 1e5× in Resonance per level while the field grows linearly — value per price falls at every level and every Order depth.</p>`;
+    for (let i = 0; i < C.HARMONICS.length; i++) {
+      const track = C.HARMONICS[i];
+      const level = s.harmonics[i] || 0;
+      const cost = E.harmonicCost(s, i);
+      const afford = s.aether.gte(cost.aether) && s.resonance.gte(cost.resonance);
+      h += row({
+        title: track.name,
+        count: `Lv ${fmtInt(level)}`,
+        desc: track.desc,
+        subs: [`Cost: ${fmt(cost.aether)} aether + ${fmt(cost.resonance)} resonance`],
+        afford,
+        actions: `<button data-action="buy-harmonic" data-i="${i}" ${afford ? "" : "disabled"}>Tune</button>`,
       });
     }
     return h;
@@ -1689,6 +1730,7 @@ export class UI {
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
   "res", "conduits", "attune", "laws", "lattice", "tethers", "capacitance",
+  "harmonics",
   "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
   "seals", "mandates", "crests", "crowns", "mirrors", "verdicts",
   "firmamentEdicts", "loomEdicts",
