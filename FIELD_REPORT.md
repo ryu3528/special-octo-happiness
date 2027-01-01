@@ -1,6 +1,82 @@
 # Aetherbound expansion field report
 
-## Expansion 36 — Aetheric Vigil + Zenith entry-gate root retune (current)
+## Expansion 37 — Aetheric Constellation (breadth pattern) (current)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion37.test.js`).**
+
+### Design thesis
+
+1. **Fantasy:** the firmament is a *pattern*, not a ladder. Every generator tier is a star, and a star burns only while its unit count stays inside one band of the brightest running tier.
+2. **Loop delta:** purchase routing gains a *shape* target. Instead of feeding the single best-value tier forever, the player lifts the dim tail into the band; every lit star contributes its tier index plus one, times one plus its own Upgrade/Conduit stack depth, to a star weight that multiplies all Aether.
+3. **Neutral bottleneck addressed:** the starved dead-zone that opens after every deep reset. Once a run is being rebuilt under Aetheric Seeds and Convection there was exactly one legible action — buy the best-value tier — and no way to see or steer the *shape* of the ladder. The pattern gives that shape a name, a readout and a price, and it is the first permanent layer whose payoff is shaped by where the player spends rather than by how much.
+4. **Risk/reward:** lifting the dim tail spends the bank the head wanted, and pouring units into the brightest tier raises the band bar over stars the tail already earned. The Deep-field Lens widens the band for Aether alone, so a player can buy relief — but never a star.
+5. **Visual/narrative motif:** a 30-chip star rail under a violet-blue constellation tile; lit stars carry a composited glow, dim stars state their distance, unlit tiers stay dark.
+
+### (a) Files read and documentation delta
+
+Read: repo tree and file sizes + `package.json`, `ARCHITECTURE.md` (full), `FIELD_REPORT.md` (head through Expansion 33, open items), `AUDIT.md` (head), `README.md` (interface, number-growth loop, development controls), `js/config.js` (reset/gain ladders, shop curves, Vigil block, `SAVE_VERSION`), `js/engine.js` (production helpers, `genMilestoneSteps`/`genMilestoneMult`, `genAetherOutput`/`genMarginalAether`, `globalMult`, `aetherPS`, `tick`, `createState`, `resetRun`, the deep gain/action pairs, `UNLOCK_RULES`, `RESET_LADDER`, `runAutomation`, Vigil/Convection/Overdrive blocks), `js/state.js` (version history, migrations v35–v36, serialize, deserialize/sanitize), `js/decimal.js` + `js/format.js` (surface), `js/ui.js` (registries, `_permanentSections`, `_gens`, `_vigil`, section badges, header rail, row/gauge helpers), `js/main.js` (action map), `index.html`, `css/style.css`, `tools/simulate.mjs` (controls, `manualPurchases`, report, probes), `test/expansion7.test.js`, `test/expansion36.test.js`, `test/ui.test.js`. `AUDIT.md` was updated as a *second view of the same findings*; `FIELD_REPORT.md` remains the single canonical ledger, so there is no AUDIT split.
+
+`ARCHITECTURE.md` updated: `SAVE_VERSION` 37, the full Constellation paragraph (banding rule, star weight, `globalMult` carriage, Lens rules, the marginal's two-sided pricing, frame-budget fast path), the v36→v37 migration note, the UI registry entry, and the `SIM_CONSTELLATION=0` control plus the four new simulation invariants. `README.md` gained the Permanent-nav entry, the number-growth bullet, a dedicated **Aetheric Constellation** section and the new control.
+
+### (b) Bottleneck audit (taxonomy, root fix vs policy, control delta)
+
+| Class | Item | Before | Fix | Control delta |
+| --- | --- | --- | --- | --- |
+| Starvation dead-zone | Post-reset rebuild routing | One legible action per pass (best-value tier); the ladder's *shape* was invisible and unpriced | The pattern prices shape: `starWeight` over the band, carried into `globalMult`, with per-row star state and a "dim star" row that names the next affordable star | `SIM_CONSTELLATION=0` (policy ablated) ends at the **same** `aether/s` `1.849e6904`, so the gain is the engine's pattern, not a bot trick |
+| Hidden global feedback | Marginal purchase value ignored the pattern | `genMarginalAether` priced a unit's own tier only, so a purchase that dimmed the tail looked free | `constellationMarginal` multiplies the marginal: neutral inside a lit band on a non-brightest tier, negative when the unit lifts the bar over a lit star | Base-commit control `7997cb4` prints `aether/s` `8.390e6899`; this build prints `1.849e6904` (+4.4 orders) with identical deep milestones |
+| Observability drag | The layer's own trade-offs | Nothing showed band width, star count, weight, the next star or the Lens price | Header tile, Permanent panel, star rail, generator-row star lines, Records-free by design, four simulation probes | Same rows at `SIM_CONSTELLATION=0` render no delta; probes print `false` if any invariant breaks |
+| Ledger drift | Expansion 36's 24-hour **lifetime** column | Claimed `1.661e8020` (default), `8.299e8019`, `3.817e7784` for its arms | The same commit re-run here (`--` base-commit control) prints `3.319e8019` for the default arm while reproducing its `aether/s` `8.390e6899` exactly, so the earlier column was off by ≈×5 | Recorded here as a correction; no code path changed to produce it |
+
+No softcap was added anywhere: no requirement curve, price or exponent was softened, and the newest layer adds no reset rung, currency or relay.
+
+### (c) Bugs squashed and curves tuned
+
+- **Marginal cost, not marginal correctness (frame budget):** the first `constellationMarginal` implementation summed the star weight twice for every tier on every automation pass (60 log-space terms × 30 tiers at 10 Hz). It now returns `1` immediately for a unit that lands inside an already-lit band on a tier that is not the brightest, which is provably weight-neutral, so the relay hot path pays one bounded scan instead of two sums.
+- **A forged disclosure flag could buy Lens levels.** The first sanitizer reused `constellationUnlocked`, which accepts the persisted flag itself as evidence. Sanitization now requires the Confluence counter, the lifetime Aeon record or a live Aeon balance — the flag alone is not evidence — and `test/expansion37.test.js` pins it.
+- **Test isolation for a global multiplier:** `test/expansion7.test.js` compared two `aetherPS` values while only one arm had an Aeon record, which now also unlocks the Constellation. The fixture pins the layer on both arms so the assertion stays about the Aeon factor instead of quietly folding two layers into one ratio.
+- **Volatile Lens ladder:** `serialize`/`deserialize` clamp `lenses` to `CONSTELLATION_MAX_LENSES` in both directions, so a hand-edited `1e6` cannot widen the band past the shipped ladder.
+- The Lens's own value curve is the tuning: `+5` band width per level against `×1e15` Aether, so value per lens falls monotonically at every level (`constellation value per lens falls: true`); the probe also proves a wider band can never *remove* a star.
+
+### (d) New mechanic and gating
+
+**Aetheric Constellation**, revealed by the first Confluence (`confluence ≥ 1`, `aeonTotal > 0` or the persisted `constellation` flag; never re-locked by a deeper reset).
+
+- `band = 10 + 5 × lensLevels`; tier `i` is lit while `count_i > 0` and `count_i × band ≥ brightest`.
+- `starWeight = Σ_lit (i + 1) × (1 + depth_i)`, `depth_i = convectionDepth(state, i)`; `globalMult` carries `1 + 0.004 × starWeight`; Flux and Resonance are untouched.
+- Nothing about the pattern is stored. Stars are recomputed from live counts, so every reset darkens the sky, Aetheric Seeds return already inside the band, and Convection deepens a star without changing its count.
+- `constellationMarginal(state, i)` prices one more unit against the whole pattern and is multiplied into `genMarginalAether`, so relays, generator rows and the simulator rank a star-lighting unit at its true worth and a bar-raising unit at its true cost.
+- **Deep-field Lens:** five levels of `+5` band width, `1e24 × 1e15^level` Aether, charged atomically from the primary currency only. A Lens never writes a count, a star or a multiplier.
+- `SAVE_VERSION` **37**: `lenses` is the only persisted field; `migrateV36` adds it at zero and relay ownership is untouched.
+
+### (e) Visual craft, disclosure and navigation
+
+- New tokens `--constellation`, `--constellation-deep`, `--constellation-dim`; `.row[data-layer="constellation"]` gets a left border and surface gradient, `data-full="1"` adds an inset glow, and the header tile gains an `is-full` tint toggled once per frame (never a rebuild).
+- `.star-rail` is a responsive grid of 30 composited chips with `is-lit` / `is-dim` / `is-dark` states; a complete firmament animates a 3.2 s opacity/translate keyframe on the chip cores only — no `width`/`height`/`top`/`left` animation anywhere.
+- `@media (prefers-reduced-motion: reduce)` disables the star keyframe, the chip transition and the full-tile gradient (static tint instead).
+- Flavor is short and diegetic: "Empty firmament → First light → Wanderers → Trine → Corona → Crown of stars → Whole firmament", "★ dim · N units short of the M-unit band", "The firmament is a pattern, not a ladder."
+- Progressive disclosure: before the first Confluence the panel is a locked teaser printing `0/1 Confluence`; the section chip, header tile and expansion strip appear only after discovery, and the section badge lights only for an actionable state (a star one or two affordable units away, or a chargeable Lens).
+- Zero-hunt navigation: generator rows carry their own star state once the layer is earned, so routing for the pattern never needs a second panel.
+
+### (f) Verification
+
+- `npm test`: **742 passed, 0 failed, 0 skipped**. New suite `test/expansion37.test.js` (24 tests) covers v36→v37 migration, inert defaults, forged-flag repair, Lens clamping and atomicity, the banding rule and band widening, the exact star-weight/multiplier relation, reset darkening, both directions of the marginal, tampered/negative and googology-scale inputs, Aether-only carriage (Flux identity control), generator-ranking carriage, UI lock/earned/capped states, googology rendering and codename hygiene.
+- `node --check` on every changed JS/MJS file and `git diff --check`: clean.
+- `npm run simulate -- --fast` (900 s): exit 0, four new invariants `true`, no `NaN`/`Infinity`.
+- **Default 24-hour run** (final build, `npm run simulate`): exit 0. Zenith #1 at **16 h 09 m** (identical to the base commit), Unbinding ×5 (first 2 h 51 m), Realization ×2, Confluence ×1, Apotheosis #1 and Zenith #1 at 16 h 09 m, 879 Convergences, 30/30 generator tiers, 353 weaves, 87/87 Tethers, 2,078 Tides, 431 Prisms, 102 Breaches, 18 Imprint conversions, 5/5 Lenses, **30/30 stars**, band ×35, star weight `691K`, all Aether **×2.77K**, final `aether/s` **`1.849e6904`**, lifetime `3.319e8019`, 31/55 unlock flags.
+- **Matched policy control** `SIM_CONSTELLATION=0`: exit 0, identical deep milestones and identical final `aether/s` `1.849e6904`, band ×10, 30/30 stars, `lenses charged 0`. The layer's contribution is therefore the engine's pattern, not the bot's star-chasing: the shipped chase policy only buys a star block when its Aether/s per Aether beats the best generator purchase this pass, and it changed nothing at the 24-hour horizon.
+- **Matched base-commit control** (`7997cb4`, same command, separate worktree): exit 0, identical deep milestones and the same lifetime `3.319e8019`, final `aether/s` `8.390e6899`. The newest layer therefore adds **+4.4 orders of current Aether rate** and costs no reachability.
+- The newest layer is genuinely exercised: first star and first Lens both at **16 h 09 m** (the Confluence that reveals it), peak 30/30 stars, ×2.77K carried through `globalMult`, five real Lens charges through the real `buyLens` action. Its four invariants print `true` in every arm; no `NaN`, `Infinity` or `undefined` appears in any log.
+
+### (g) Open items
+
+- **Lens pacing at the unlock depth.** At the first Confluence the Aether bank (`~1e6952`) dwarfs the whole `1e24…1e84` Lens ladder, so all five levels are charged in the same moment. The ladder is honest (geometric price, falling value per level, no softcap) but it is not a paced decision at that depth. The *earned* part of the layer — membership and stack depth — is unaffected. Re-tune at the **Expansion 40** structural boundary together with the deep-ladder gates; do not paper over it with a price wall that a mid-game player could never reach.
+- **Eternity and deeper remain beyond 24 h, and this is a matched-control result.** (1) Controls: the base commit and both Expansion-37 arms all end with the identical Zenith record (`115030655708719000000` banked, `178030655708719000000` lifetime) and **zero** Eternities. (2) Shortfall math: Eternity #1 requires `1e24` lifetime Zeniths, i.e. **×5.62e3** more than the single Zenith the ladder pays in 24 h; Zenith #2 requires `1e69` lifetime Luminaries against a record the Zenith reset returns to zero, i.e. **48 orders** beyond the `1.78e20` the first Apotheosis produced. (3) Pulling it inside 24 h would need a Thunder-equivalent ceiling of ~5.6e3 on light-bearing payouts (the multiplier would stop being consumed by the payout, breaking Earned Stagnation) or a compressed requirement jump — a structural change reserved for Expansion 40. (4) Extended-horizon proof: the exact Zenith→Loom engine suites (each rung's price, threshold-derived reward and `(1/n) × n = 1` invariant) still pass unchanged. (5) Sunset: **Expansion 40**.
+- **The constellation control is a policy ablation, not an engine switch.** The star multiplier is derived from live counts, so `SIM_CONSTELLATION=0` cannot zero it without falsifying the engine; the report line says so (`policy ablated, passive stars remain`) rather than implying a clean A/B.
+- The inherited simulator DOM-rebuild and deep-route preparation items remain open and are not claimed closed here.
+
+---
+
+## Expansion 36 — Aetheric Vigil + Zenith entry-gate root retune
 
 **Internal codename only; never rendered in the game UI (guarded by `test/expansion36.test.js`).**
 

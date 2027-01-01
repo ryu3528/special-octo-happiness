@@ -17,6 +17,9 @@
   --breach: #7ce6d8;
   --vigil: #a78bfa;
   --vigil-dark: #463a6b;
+  --constellation: #8fd0ff;
+  --constellation-deep: #1f3b57;
+  --constellation-dim: #3d4c5e;
   --loom: #ff9fdf;
   --warn: #ffb86b;
   --disabled: #3a4451;
@@ -77,6 +80,9 @@ header {
 .res.vigil .res-rate { color: var(--muted); }
 .res.vigil.is-dark { background: linear-gradient(160deg, rgba(167, 139, 250, 0.16), transparent 70%); border-radius: 8px; }
 .res.vigil.is-dark .res-value { text-shadow: 0 0 10px rgba(167, 139, 250, 0.55); }
+.res.constellation .res-value { color: var(--constellation); }
+.res.constellation .res-rate { color: var(--muted); }
+.res.constellation.is-full { background: linear-gradient(160deg, rgba(143, 208, 255, 0.14), transparent 70%); border-radius: 8px; }
 .res.imprints .res-value { color: var(--imprint); }
 .res.imprints .res-rate { color: var(--imprint); opacity: 0.8; }
 #res-loomshards .res-value { color: var(--loom); }
@@ -272,6 +278,61 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   animation: vigil-shimmer 2.4s ease-in-out infinite;
 }
 
+.row[data-layer="constellation"] {
+  border-left: 3px solid var(--constellation);
+  background: linear-gradient(120deg, rgba(143, 208, 255, 0.06), transparent 55%), var(--panel);
+}
+.row[data-layer="constellation"] .count { color: var(--constellation); font-variant-numeric: tabular-nums; }
+.row[data-layer="constellation"][data-dim="1"] {
+  border-color: rgba(143, 208, 255, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(143, 208, 255, 0.12);
+}
+.row[data-layer="constellation"][data-full="1"] {
+  border-color: rgba(143, 208, 255, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(143, 208, 255, 0.2), inset 0 0 26px rgba(31, 59, 87, 0.45);
+}
+
+/* The star rail is the layer's whole readout: one composited chip per tier. */
+.star-rail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22px, 1fr));
+  gap: 4px;
+  margin-top: 10px;
+}
+.star {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 0 2px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.02);
+  transition: background 160ms ease, opacity 160ms ease;
+}
+.star > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #1a2130;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.star > b { font-size: 9px; font-weight: 600; color: var(--muted); opacity: 0.75; }
+.star.is-dim > i { background: var(--constellation-dim); }
+.star.is-lit { background: linear-gradient(180deg, rgba(143, 208, 255, 0.14), transparent 80%); }
+.star.is-lit > i {
+  background: var(--constellation);
+  box-shadow: 0 0 6px rgba(143, 208, 255, 0.65);
+}
+.star.is-lit > b { color: var(--constellation); opacity: 1; }
+.row[data-layer="constellation"][data-full="1"] .star.is-lit > i {
+  animation: star-rise 3.2s ease-in-out infinite;
+}
+
+@keyframes star-rise {
+  0%, 100% { opacity: 0.7; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-1px); }
+}
+
 @keyframes vigil-shimmer {
   0%, 100% { opacity: 0.65; }
   50% { opacity: 1; }
@@ -303,6 +364,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   .row[data-layer="vigil"] .gauge.full > i { animation: none; }
   .res.vigil.is-dark { background: rgba(167, 139, 250, 0.12); }
+  .row[data-layer="constellation"][data-full="1"] .star.is-lit > i { animation: none; }
+  .star { transition: none; }
+  .res.constellation.is-full { background: rgba(143, 208, 255, 0.1); }
   .gauge > i { transition: none; }
   .toast { transition: none; }
 }

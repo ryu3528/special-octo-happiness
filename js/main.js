@@ -348,6 +348,13 @@ const ui = new UI(state, {
     const r = E.breakVigil(state);
     if (r.ok) ui.toast("Vigil broken — the watch is fading");
   },
+  "buy-lens": () => {
+    const r = E.buyLens(state);
+    if (r.ok) ui.toast(`Deep-field lens charged: band ×${fmtInt(E.constellationBand(state))}, ${E.constellationStars(state)}/${C.GEN_COUNT} stars lit`);
+    else if (r.reason === "locked") ui.toast("The Constellation opens at your first Confluence");
+    else if (r.reason === "max") ui.toast("The lens ladder is complete");
+    else ui.toast("Need more aether");
+  },
   "route-prism": (d) => {
     const i = Number(d.i);
     const r = E.routePrism(state, i);

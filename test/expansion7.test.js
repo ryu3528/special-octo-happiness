@@ -115,6 +115,10 @@ test("a failed Confluence leaves every balance untouched", () => {
 test("lifetime Aeons multiply Aether and spending never weakens that multiplier", () => {
   const s = fresh();
   s.gens[0] = 10;
+  // The Aetheric Constellation multiplies all Aether from live unit counts, so
+  // it is already active on both arms of this comparison; the assertion stays
+  // about the Aeon factor alone instead of folding two layers into one ratio.
+  s.confluence = 1;
   const base = E.aetherPS(s, 1000);
   s.aeons = D(1);
   s.aeonTotal = D(1);

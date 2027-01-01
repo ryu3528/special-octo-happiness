@@ -1581,8 +1581,38 @@ export const VIGIL_TIER_SECONDS = 600;
 /** Tamper guard: the ladder is logarithmic, so this is unreachable in play. */
 export const VIGIL_MAX_TIER = 32;
 
+// ---- Aetheric Constellation (permanent breadth-pattern layer) --------------
+// The firmament is a pattern, not a ladder. Every generator tier is a star, and
+// a star burns only while its unit count stays inside one decade band of the
+// brightest running tier: `count_i x band >= brightest`. Each lit star adds
+// `(i + 1) x (1 + depth_i)` to the star weight, where `depth_i` is the same
+// log-space Upgrade/Conduit stack depth that already prices Aetheric
+// Convection, and all Aether is multiplied by `1 + POWER x weight`.
+//
+// Balance (the increment law):
+//  - Only the Lens is bought directly. A star's real price is the generator
+//    curve it sits on: crossing a band threshold costs a geometric run of units
+//    at that tier's base cost x GEN_COST_MULT^count.
+//  - The reward is linear in membership and stack depth, never in unit count, so
+//    a star pays once and its marginal value per price falls at every tier. The
+//    weight is bounded by GEN_COUNT x depth and depth itself grows in log space,
+//    so the layer climbs forever without printing a reset.
+//  - The pattern has teeth in both directions: raising the brightest tier raises
+//    the band bar and dims the tail, while lifting the tail spends the bank the
+//    head wanted. The engine's marginal helpers price both moves.
+//  - Aetheric Seeds come back inside the band after a reset and Convection
+//    deepens a star without touching its count, so older layers change what a
+//    good purchase is. No older price curve, requirement or exponent is softened.
+export const CONSTELLATION_UNLOCK_CONFLUENCE = 1;
+export const CONSTELLATION_BAND = 10;
+export const CONSTELLATION_BAND_STEP = 5;
+export const CONSTELLATION_MAX_LENSES = 5;
+export const CONSTELLATION_POWER = 0.004;
+export const LENS_AETHER_BASE = "1e24";
+export const LENS_AETHER_MULT = 1e15;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 36;
+export const SAVE_VERSION = 37;
 export const AUTOSAVE_SECONDS = 10;

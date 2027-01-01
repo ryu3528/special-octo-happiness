@@ -48,6 +48,7 @@ const EXPANSIONS = [
   { name: "Aetheric Convection", tag: "Stack-depth output", desc: "Every Convection level multiplies a tier by the depth of its own Upgrade and Conduit stack.", unlock: "convection" },
   { name: "Aetheric Prisms", tag: "Cross-tier routing", desc: "Route one source tier's Flux into the next tier as Aether; switching routes changes the whole economy.", unlock: "prisms" },
   { name: "Aetheric Vigil", tag: "Dark watch", desc: "Keep a dark watch: Aether dims while the kept seconds raise the Thunder that Apotheosis and every rung above it pays.", unlock: "vigil" },
+  { name: "Aetheric Constellation", tag: "Breadth pattern", desc: "Every tier that stays inside one band of the brightest running tier is a star; lit stars are weighted by tier and stack depth and multiply all Aether.", unlock: "constellation" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
   { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth.", unlock: "aeons" },
   { name: "Apotheosis", tag: "Luminary cycle", desc: "This reset grants Luminaries; Accords spend Aether and Luminaries for permanent growth.", unlock: "luminaries" },
@@ -155,6 +156,10 @@ const HEADER_FIELDS = [
     `×${fmt(E.vigilThunder(s))}` },
   { key: "vigilSub", node: "vigilSub", group: "res-vigil", unlock: "vigil", value: (s) =>
     `${fmtInt(Math.floor(E.watchOf(s)))}s/${fmtInt(C.VIGIL_WATCH_CAP)}s · ${E.vigilLit(s) ? "dark" : "bright"}` },
+  { key: "constellation", node: "constellation", group: "res-constellation", unlock: "constellation", value: (s) =>
+    `×${fmt(E.constellationMult(s))}` },
+  { key: "constellationSub", node: "constellationSub", group: "res-constellation", unlock: "constellation", value: (s) =>
+    `${fmtInt(E.constellationStars(s))}/${C.GEN_COUNT} stars` },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -633,6 +638,7 @@ export class UI {
       surgeLabel: byId("surgeLabel"),
       readiness: byId("readiness"),
       vigilTile: byId("res-vigil"),
+      constellationTile: byId("res-constellation"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -758,6 +764,13 @@ export class UI {
     // The rail tile itself carries the dark state: one class toggle per frame,
     // never a rebuild, so the lit vigil never costs a layout pass.
     if (this.el.vigilTile) this.el.vigilTile.classList.toggle("is-dark", E.vigilLit(s));
+    // Same rule for the constellation tile: a whole firmament gets the tint,
+    // a partial pattern stays plain, and neither costs a rebuild.
+    if (this.el.constellationTile) {
+      this.el.constellationTile.classList.toggle(
+        "is-full", E.constellationStars(s) === C.GEN_COUNT
+      );
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -813,6 +826,7 @@ export class UI {
       prisms: () => this._prisms(),
       breach: () => this._breach(),
       vigil: () => this._vigil(),
+      constellation: () => this._constellation(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1010,6 +1024,7 @@ export class UI {
       { id: "prisms", label: "Prisms", unlock: "prisms" },
       { id: "breach", label: "Breach", unlock: "breach" },
       { id: "vigil", label: "Vigil", unlock: "vigil" },
+      { id: "constellation", label: "Constellation", unlock: "constellation" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1064,6 +1079,16 @@ export class UI {
     // The Vigil badge lights when a full dark watch is waiting to be spent: that
     // is the one moment the layer needs a decision from the player.
     if (id === "vigil") return E.vigilUnlocked(s) && E.vigilWatchFrac(s) >= 1 ? "1" : "";
+    // The Constellation badge lights on the two actionable states: a star one
+    // affordable purchase away, or a chargeable Lens.
+    if (id === "constellation") {
+      if (E.canLens(s)) return "1";
+      for (let i = 0; i < C.GEN_COUNT; i++) {
+        const need = E.constellationUnitsNeeded(s, i);
+        if (need > 0 && need <= 2 && s.aether.gte(E.genUnitCost(s, i))) return "1";
+      }
+      return "";
+    }
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1108,6 +1133,7 @@ export class UI {
     if (section === "prisms") return nav + this._prisms();
     if (section === "breach") return nav + this._breach();
     if (section === "vigil") return nav + this._vigil();
+    if (section === "constellation") return nav + this._constellation();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -1126,6 +1152,16 @@ export class UI {
       weaves > 0 ? ` Your Aetheric Lattice has raised that milestone from x${C.GEN_MILESTONE_POWER} across ${fmtInt(weaves)} weaves.` : ""
     }${cadences > 0 ? ` ${fmtInt(cadences)} cadence level${cadences === 1 ? "" : "s"} tighten the spacing from ×${C.GEN_MILESTONE_STEP}.` : ""}${anchors > 0 ? ` ${fmtInt(anchors)} anchor level${anchors === 1 ? "" : "s"} lower the first milestone from ${C.GEN_MILESTONE_FIRST} units.` : ""}${this._unlocked("overdrive") ? ` Aetheric Overdrive: buying units, upgrades or conduits heats that tier (up to ×${fmt(1 + C.HEAT_POWER * Math.sqrt(C.HEAT_MAX))} aether at full heat); heat cools every second and dies on any reset, so feed one tier or let it cool.` : ""}</p>`;
     h += this._deeperTierNote();
+    // Once the Constellation is earned, every generator row states its place in
+    // the pattern: lit, dim with a distance, or unlit. Routing for stars should
+    // never require opening a second panel.
+    const starBand = this._unlocked("constellation") ? E.constellationBand(s) : 0;
+    let starBrightest = 0;
+    if (starBand > 0) {
+      for (let i = 0; i < C.GEN_COUNT; i++) {
+        starBrightest = Math.max(starBrightest, Number(s.gens[i]) || 0);
+      }
+    }
     for (let i = 0; i < C.GEN_COUNT; i++) {
       const g = C.GENERATORS[i];
       const cost = E.genUnitCost(s, i);
@@ -1143,6 +1179,16 @@ export class UI {
       const heatLine = heat > 0
         ? `overdrive ×${fmt(E.overdriveMult(s, i))} · heat ${fmtInt(Math.floor(heat))}/${C.HEAT_MAX}`
         : "";
+      let starLine = "";
+      if (starBand > 0) {
+        const need = E.constellationUnitsNeeded(s, i);
+        const threshold = Math.max(1, Math.ceil(starBrightest / starBand));
+        starLine = s.gens[i] > 0
+          ? need === 0
+            ? `★ in constellation · band ×${fmtInt(starBand)} of ${fmtInt(starBrightest)}`
+            : `★ dim · ${fmtInt(need)} unit${need === 1 ? "" : "s"} short of the ${fmtInt(threshold)}-unit band`
+          : `★ unlit · ${fmtInt(threshold)} units would join the band`;
+      }
       h += row({
         title: `${g.name}`,
         count: `x${fmtInt(s.gens[i])}`,
@@ -1151,6 +1197,7 @@ export class UI {
           `+${fmt(out)} aether/s${g.flux ? ` · +${fmt(fluxOut)} flux/s` : ""}${conduit}${milestone}`,
           nextLine,
           heatLine,
+          starLine,
         ],
         parts: heat > 0 ? { layer: "overdrive" } : {},
         afford,
@@ -2127,6 +2174,109 @@ export class UI {
       })}`;
   }
 
+  /**
+   * Aetheric Constellation: the breadth-pattern layer. The star rail is the
+   * whole readout — one chip per generator tier, bright inside the band and dim
+   * outside it — so the pattern, its price and the single purchase that would
+   * light the next star are all visible without reading a table.
+   */
+  _constellation() {
+    const s = this.state;
+    if (!this._unlocked("constellation")) {
+      return `<h2>Aetheric Constellation</h2>${row({
+        title: "Aetheric Constellation",
+        count: "Locked",
+        desc: "Your first Confluence reveals the firmament. Every tier whose count stays inside one band of the brightest running tier is a star, and lit stars multiply all Aether.",
+        subs: [
+          `Progress · ${fmtInt(Math.min(s.confluence || 0, C.CONSTELLATION_UNLOCK_CONFLUENCE))}/${C.CONSTELLATION_UNLOCK_CONFLUENCE} Confluence`,
+          "Nothing about the pattern is stored: the stars are derived from the unit counts you hold right now, so a reset darkens the sky and every run rebuilds it.",
+        ],
+        locked: true,
+        parts: { layer: "constellation" },
+      })}`;
+    }
+    const band = E.constellationBand(s);
+    const stars = E.constellationStars(s);
+    const weight = E.starWeight(s);
+    const mult = E.constellationMult(s);
+    const lenses = E.lensLevels(s);
+    const maxed = lenses >= C.CONSTELLATION_MAX_LENSES;
+    const names = ["Empty firmament", "First light", "Wanderers", "Trine", "Corona", "Crown of stars", "Whole firmament"];
+    const epithet = names[Math.min(names.length - 1, Math.floor(stars / 5))];
+    let brightest = 0;
+    for (let i = 0; i < C.GEN_COUNT; i++) brightest = Math.max(brightest, Number(s.gens[i]) || 0);
+    let rail = "";
+    let nextTier = -1;
+    let nextNeed = 0;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      const count = Number(s.gens[i]) || 0;
+      const need = E.constellationUnitsNeeded(s, i);
+      const lit = count > 0 && need === 0;
+      const tierName = C.GENERATORS[i].name || `Tier ${i + 1}`;
+      rail += `<span class="star ${lit ? "is-lit" : count > 0 ? "is-dim" : "is-dark"}" role="listitem" title="${tierName} · ${fmtInt(count)} units · ${
+        lit ? "in constellation" : count > 0 ? `${fmtInt(need)} units into the band` : "unlit tier"
+      }"><i></i><b>${i + 1}</b></span>`;
+      if (need > 0 && (nextTier < 0 || need < nextNeed)) {
+        nextTier = i;
+        nextNeed = need;
+      }
+    }
+    let nextRow = "";
+    if (nextTier >= 0) {
+      const count = Number(s.gens[nextTier]) || 0;
+      const cost = E.genUnitCost(s, nextTier);
+      const afford = s.aether.gte(cost);
+      const after = E.starWeight(s, nextTier, count + nextNeed);
+      const multAfter = 1 + C.CONSTELLATION_POWER * after;
+      nextRow = row({
+        title: `Dim star · ${C.GENERATORS[nextTier].name || `Tier ${nextTier + 1}`}`,
+        count: `${fmtInt(nextNeed)} units`,
+        desc: `${fmtInt(count)} bind${count === 1 ? "s" : ""} now; ${fmtInt(nextNeed)} more put this tier inside the ×${fmtInt(band)} band. All Aether ×${fmt(mult)} → ×${fmt(multAfter)}.`,
+        subs: [
+          `Next unit ${fmt(cost)} Aether · band bar is the brightest tier at ${fmtInt(brightest)} units`,
+          "Raising the brightest tier lifts the bar for the whole sky, so a head rush can dim stars the tail already earned.",
+        ],
+        afford,
+        actions: `<button data-action="buy-gen" data-i="${nextTier}"${afford ? "" : " disabled"}>Buy unit</button>`,
+        parts: { layer: "constellation", star: nextTier, dim: 1 },
+      });
+    }
+    const lensCost = E.lensCost(s);
+    const lensRow = row({
+      title: "Deep-field lens",
+      count: `Level ${fmtInt(lenses)}/${fmtInt(C.CONSTELLATION_MAX_LENSES)}`,
+      desc: maxed
+        ? `The band is fully opened to ×${fmtInt(band)} units of the brightest tier. The lens ladder is complete.`
+        : `Widens the band from ×${fmtInt(band)} to ×${fmtInt(band + C.CONSTELLATION_BAND_STEP)} units of the brightest tier, lighting every star that was only just outside it.`,
+      subs: [
+        maxed ? "Maxed" : `Next lens ${fmt(lensCost)} Aether · paid from the primary currency only`,
+        "The lens never writes a count, a star or a multiplier: every star it reveals still has to be paid for on the generator ladder it sits on.",
+      ],
+      afford: !maxed && E.canLens(s),
+      actions: maxed
+        ? ""
+        : `<button data-action="buy-lens"${E.canLens(s) ? "" : " disabled"}>Charge lens</button>`,
+      parts: { layer: "constellation", lens: lenses },
+    });
+    return `<h2>Aetheric Constellation <span class="count">×${fmt(mult)}</span></h2>
+      <p class="hint">The firmament is a <strong>pattern</strong>, not a ladder. A tier is a star while its unit count stays inside <strong>×${fmtInt(band)}</strong> of the brightest running tier. Every lit star adds its tier index plus one, times one plus its own Upgrade/Conduit stack depth, to the star weight — and all Aether is multiplied by <strong>1 + ${C.CONSTELLATION_POWER} × weight</strong>.</p>
+      <p class="hint">Two moves pull against each other: lifting the dim tail spends the bank the head wanted, and pouring units into the brightest tier raises the band bar and dims everything behind it. Stars are derived from live counts, so any reset darkens the sky — Aetheric Seeds come back already inside the band, and Convection deepens a star without touching its count.</p>
+      ${row({
+        title: `${epithet} · star weight`,
+        count: `Aether ×${fmt(mult)}`,
+        desc: `Band ×${fmtInt(band)} units · star weight ${fmt(weight)} · ${fmtInt(stars)}/${C.GEN_COUNT} stars lit`,
+        subs: [
+          `Brightest running tier holds ${fmtInt(brightest)} units, so a star needs at least ${fmtInt(Math.max(1, Math.ceil(brightest / band)))} units.`,
+          "A star pays for membership and stack depth once; its unit price keeps climbing, so value per price falls at every tier.",
+        ],
+        afford: stars > 0,
+        extra: `<div class="star-rail" role="list" aria-label="Firmament stars">${rail}</div>`,
+        parts: { layer: "constellation", stars, full: stars === C.GEN_COUNT ? 1 : 0 },
+      })}
+      ${nextRow}
+      ${lensRow}`;
+  }
+
   _shop(section) {
     const s = this.state;
     const def = SHOP_BY_SECTION[section];
@@ -2411,7 +2561,7 @@ export class UI {
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
   "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "tides", "tethers", "capacitance",
-  "vigil",
+  "vigil", "constellation",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
   "seals", "mandates", "crests", "crowns", "mirrors", "verdicts",

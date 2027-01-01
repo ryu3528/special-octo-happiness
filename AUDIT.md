@@ -1,6 +1,61 @@
 # Aetherbound code audit
 
-## Expansion 36 — Aetheric Vigil and the Zenith entry-gate root fix (current)
+## Expansion 37 — Aetheric Constellation and the pattern priced (current)
+
+*Second view of the same findings recorded in `FIELD_REPORT.md`; the field report
+stays the single canonical caveat ledger.*
+
+### Read before wiring
+
+Repo tree and file sizes, `package.json`, `ARCHITECTURE.md` (full),
+`FIELD_REPORT.md` (head through the Expansion 33 open items), `README.md`,
+`js/config.js`, `js/engine.js` (production helpers, milestone ladder,
+`globalMult`, `aetherPS`, `tick`, `createState`, `resetRun`, deep gain/action
+pairs, unlock and reset registries, automation), `js/state.js` (version history,
+migrations, serialize, deserialize/sanitize), `js/decimal.js` + `js/format.js`
+(surface), `js/ui.js` (registries, generator rows, Vigil panel, badges, header
+rail), `js/main.js`, `index.html`, `css/style.css`, the simulator and the
+existing expansion/UI suites.
+
+### Findings and root fixes
+
+- **The ladder had no priced shape.** Every permanent layer multiplied output by
+  *how much* was bought; none priced *where* it was bought. The Constellation
+  makes membership (a count band around the brightest tier) and stack depth the
+  two inputs of a single global multiplier, so routing decisions inside a run
+  finally have a visible price.
+- **A pattern that cannot be bought.** Stars are derived from live counts, so a
+  reset darkens the sky and no save field can assert one. Only the Lens ladder is
+  persisted, and sanitization refuses it without the Confluence counter or the
+  lifetime Aeon record (a forged disclosure flag no longer suffices).
+- **Marginal honesty.** `constellationMarginal` prices a unit that lifts the band
+  bar over a lit star as a loss, and is carried by `genMarginalAether` so relays
+  and the simulator cannot pretend the firmament is free. A fast path returns `1`
+  for provably weight-neutral units, keeping the 10 Hz relay loop at one bounded
+  scan.
+- **Ledger correction.** The Expansion 36 24-hour lifetime column (`1.661e8020`
+  etc.) does not reproduce: the same commit re-run in a clean worktree prints
+  `3.319e8019` while reproducing its `aether/s` `8.390e6899` exactly. Recorded in
+  the field report rather than silently carried forward.
+
+### Orphans, duplicates and frame budget
+
+- Export sweep across `js/*.js` against `js/`, `tools/` and `test/`: no
+  unreferenced exports.
+- CSS `data-layer` sweep: every layer selector in `css/style.css` matches a value
+  the UI emits; no stranded selectors were found, and the new layer uses tokens
+  instead of a duplicated block.
+- No new full-DOM path: the panel rides the existing slot patcher, the star rail
+  is a static string per render, and the header tile is a single class toggle.
+
+### Verification
+
+`npm test` 742/742; `node --check` and `git diff --check` clean; `--fast`
+simulation exit 0 with four new invariants `true`; default 24-hour run reaches
+30/30 stars, 5/5 lenses and `aether/s` `1.849e6904`, with matched policy and
+base-commit controls recorded in `FIELD_REPORT.md`.
+
+## Expansion 36 — Aetheric Vigil and the Zenith entry-gate root fix
 
 ### Read before wiring
 

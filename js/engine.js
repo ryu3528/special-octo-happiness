@@ -314,7 +314,11 @@ export function genMarginalAether(state, i) {
     .mul(convectionMult(state, i))
     .mul(overdriveMult(state, i))
     .mul(tideMult(state, i))
-    .add(tetherCrossMarginalAether(state, i));
+    .add(tetherCrossMarginalAether(state, i))
+    // The Constellation prices the *shape* of the ladder, so one more unit of a
+    // tier can raise or dim the whole firmament. Applying the relative pattern
+    // delta here keeps relays, the UI ranking and the simulator honest.
+    .mul(constellationMarginal(state, i));
 }
 
 export function genBulkCost(state, i, k) {
@@ -1702,6 +1706,159 @@ export function claimVigil(state) {
   return thunder;
 }
 
+// ---- Aetheric Constellation (permanent breadth-pattern layer) --------------
+//
+// The first permanent layer that prices the *shape* of the generator ladder
+// instead of one more row of it. Each tier is a star; a star burns only while
+// its count sits inside `constellationBand` decades-of-units of the brightest
+// running tier, and the lit stars add `(i + 1) x (1 + depth_i)` to the star
+// weight, which multiplies all Aether. Nothing about the shape is stored: the
+// pattern is derived from live counts, so any reset that empties the ladder
+// returns the sky to darkness and the player rebuilds it — with Aetheric Seeds
+// already inside the band and Convection already deepening the stars.
+
+/** The Constellation is revealed by the first Confluence and never re-locks. */
+export function constellationUnlocked(state) {
+  return state.confluence >= C.CONSTELLATION_UNLOCK_CONFLUENCE ||
+    !!(state.unlocks && state.unlocks.constellation) ||
+    !!(state.aeonTotal && state.aeonTotal.gt(0)) || !!(state.aeons && state.aeons.gt(0));
+}
+
+/** Installed Lens levels, clamped to the bounded ladder. */
+export function lensLevels(state) {
+  return Math.min(C.CONSTELLATION_MAX_LENSES, safeCounter(state.lenses));
+}
+
+/** Width of the band, in "brightest tier count" units, widened by the Lens. */
+export function constellationBand(state) {
+  return C.CONSTELLATION_BAND + C.CONSTELLATION_BAND_STEP * lensLevels(state);
+}
+
+/** A tier's unit count, tolerant of a short, fractional or tampered save. */
+function constellationCount(state, i) {
+  const n = Number(state.gens && state.gens[i]);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** Count of the brightest running tier; an override prices a marginal unit. */
+function brightestCount(state, overrideIndex = -1, overrideCount = 0) {
+  let max = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    const n = i === overrideIndex ? overrideCount : constellationCount(state, i);
+    if (n > max) max = n;
+  }
+  return max;
+}
+
+/**
+ * Star weight: `sum (i + 1) x (1 + depth_i)` over every tier inside the band,
+ * or 0 while the layer is locked. The override pair lets the marginal helpers
+ * value "one more unit of tier i" — including a unit that raises the band bar
+ * and dims the tail — without mutating state.
+ */
+export function starWeight(state, overrideIndex = -1, overrideCount = 0) {
+  if (!constellationUnlocked(state)) return 0;
+  const band = constellationBand(state);
+  if (!(band > 0) || !Number.isFinite(band)) return 0;
+  const brightest = brightestCount(state, overrideIndex, overrideCount);
+  if (brightest <= 0) return 0;
+  let weight = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    const count = i === overrideIndex ? overrideCount : constellationCount(state, i);
+    if (count <= 0 || count * band < brightest) continue;
+    weight += (i + 1) * (1 + convectionDepth(state, i));
+  }
+  return weight;
+}
+
+/** Number of lit stars right now (0 while the layer is locked). */
+export function constellationStars(state) {
+  if (!constellationUnlocked(state)) return 0;
+  const band = constellationBand(state);
+  const brightest = brightestCount(state);
+  if (!(band > 0) || brightest <= 0) return 0;
+  let stars = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    const count = constellationCount(state, i);
+    if (count > 0 && count * band >= brightest) stars++;
+  }
+  return stars;
+}
+
+/** All-Aether multiplier of the pattern (x1 while locked or empty). */
+export function constellationMult(state) {
+  const weight = starWeight(state);
+  if (!(weight > 0)) return Decimal.ONE;
+  return Decimal.ONE.add(D(C.CONSTELLATION_POWER).mul(weight));
+}
+
+/**
+ * Relative Aether value of one more unit of tier `i`. The star weight only
+ * moves when that unit lights a star or raises the band bar, so a purchase
+ * inside a band is exactly neutral and a purchase that dims the tail is priced
+ * as the loss it is. Used by `genMarginalAether`, so relays, the UI ranking and
+ * the simulator route for the pattern instead of blindly stacking one tier.
+ */
+export function constellationMarginal(state, i) {
+  if (!constellationUnlocked(state)) return Decimal.ONE;
+  // Frame-budget guard: a unit that lands inside an already-lit band on a tier
+  // that is not the brightest cannot move the weight at all, so the common case
+  // in the relay loop is one bounded scan instead of two log-space sums.
+  const band = constellationBand(state);
+  const count = constellationCount(state, i);
+  const brightest = brightestCount(state);
+  const lit = count > 0 && count * band >= brightest;
+  if (lit && count < brightest) return Decimal.ONE;
+  const k = 1 / C.CONSTELLATION_POWER;
+  const before = starWeight(state);
+  const after = starWeight(state, i, count + 1);
+  if (after === before) return Decimal.ONE;
+  return D(k + after).div(D(k + before));
+}
+
+/** Units tier `i` still needs to light inside the current band (0 = lit). */
+export function constellationUnitsNeeded(state, i) {
+  assertGenerator(i);
+  if (!constellationUnlocked(state)) return 0;
+  const band = constellationBand(state);
+  const brightest = brightestCount(state);
+  if (!(band > 0) || brightest <= 0) return 0;
+  const need = Math.max(1, Math.ceil(brightest / band));
+  const count = constellationCount(state, i);
+  return count >= need ? 0 : need - count;
+}
+
+/** Aether price of the next Lens level (0 when the ladder is complete). */
+export function lensCost(state) {
+  const level = lensLevels(state);
+  if (level >= C.CONSTELLATION_MAX_LENSES) return D(0);
+  return D(C.LENS_AETHER_BASE).mul(D(C.LENS_AETHER_MULT).pow(level));
+}
+
+export function canLens(state) {
+  if (!constellationUnlocked(state)) return false;
+  if (lensLevels(state) >= C.CONSTELLATION_MAX_LENSES) return false;
+  return state.aether.gte(lensCost(state));
+}
+
+/**
+ * Charge one Lens level from the primary currency. The Lens only widens the
+ * band; it never writes a count, a star or a multiplier, so every lit star it
+ * buys still has to be paid for on the generator ladder it sits on.
+ */
+export function buyLens(state) {
+  if (!constellationUnlocked(state)) return { ok: false, reason: "locked" };
+  const level = lensLevels(state);
+  if (level >= C.CONSTELLATION_MAX_LENSES) return { ok: false, reason: "max" };
+  const cost = lensCost(state);
+  if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
+  state.aether = state.aether.sub(cost);
+  state.lenses = level + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.constellation = 1;
+  return { ok: true };
+}
+
 // ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
 // A reset arms exactly one slot. `buyImprint` spends the current threshold and
 // consumes that slot, so a rich bank cannot sweep several events without resets.
@@ -2083,6 +2240,9 @@ const UNLOCK_RULES = [
   { id: "edicts", label: "Aeon Edicts", need: "earn Aeons", sameAs: "aeons" },
   { id: "luminaries", label: "Luminaries", need: "reach Apotheosis",
     when: (s) => s.apotheosis > 0 || s.luminaryTotal.gt(0) || s.luminaries.gt(0) },
+  { id: "constellation", label: "Aetheric Constellation", need: "reach Confluence once",
+    when: (s) => s.confluence >= C.CONSTELLATION_UNLOCK_CONFLUENCE ||
+      s.aeonTotal.gt(0) || s.aeons.gt(0) },
   { id: "accords", label: "Luminary Accords", need: "earn Luminaries", sameAs: "luminaries" },
   { id: "zeniths", label: "Zeniths", need: "reach Zenith",
     when: (s) => s.zenith > 0 || s.zenithTotal.gt(0) || s.zeniths.gt(0) },
@@ -2552,6 +2712,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(imprintMult(state))
     .mul(harmonicMult(state))
     .mul(breachMult(state))
+    .mul(constellationMult(state))
     .mul(res.aether)
     .mul(attu.aether)
     .mul(laws.aether)
@@ -3252,6 +3413,7 @@ export function createState(now = Date.now()) {
     watch: 0,
     vigilLit: 0,
     umbral: 0,
+    lenses: 0,
     unbind: 0,
     realize: 0,
     confluence: 0,
