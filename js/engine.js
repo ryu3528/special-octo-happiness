@@ -268,6 +268,7 @@ export function genAetherOutput(state, i) {
     .mul(tetherMult(state, i))
     .mul(capacitorMult(state, i))
     .mul(convectionMult(state, i))
+    .mul(overdriveMult(state, i))
     .mul(tideMult(state, i));
 }
 
@@ -311,6 +312,7 @@ export function genMarginalAether(state, i) {
   // relays and the simulator's purchases.
   return own.mul(capacitorMult(state, i))
     .mul(convectionMult(state, i))
+    .mul(overdriveMult(state, i))
     .mul(tideMult(state, i))
     .add(tetherCrossMarginalAether(state, i));
 }
@@ -1320,11 +1322,15 @@ function seedReserveCost(state, i) {
 
 // ---- Aetheric Tides (timed, per-tier Flux basins) ------------------------
 //
-// A Tide is a permanent channel that damns a *full* run-scoped basin of a
-// tier's diverted Flux. While a basin is filling it diverts TIDE_FLUX_FRACTION
-// of that tier's raw Flux, charging at capacity TIDE_CHARGE_SECONDS x baseFlux
-// x (1 + level). Charge is wiped by every reset, so the player chooses between
-// holding a reset to fill basins and banking the reset currency promptly.
+// A Tide is a permanent channel that damns a *full* basin of a tier's
+// diverted Flux. While a basin is filling it diverts TIDE_FLUX_FRACTION of
+// that tier's raw Flux. Progress is stored as a scale-free fraction
+// (`tideFill[i]`, 0..1) rather than an absolute Flux amount: shallow resets
+// rebuild the tier at a different scale, so an absolute charge would be
+// stranded against a new capacity, while a fraction simply resumes filling.
+// Fill therefore survives Ascension/Singularity/Transcendence/Convergence and
+// is wiped only at Unbinding and deeper — banking a shallow reset never
+// destroys basin progress, and no reset ever has to wait for a basin.
 // Damming is atomic across Aether, banked Flux and Resonance; the permanent
 // level multiplies both that tier's Aether and its Flux by 1 + TIDE_POWER x L,
 // which feeds the next fill and the whole Flux-driven economy.
@@ -1359,19 +1365,39 @@ export function tideCapacity(state, i) {
   return genFluxOutput(state, i).mul(C.TIDE_CHARGE_SECONDS);
 }
 
-/** Run-scoped charge stored in tier `i`'s basin, clamped to capacity. */
+/**
+ * Scale-free basin fill fraction (0..1) for tier `i`. The persisted field is
+ * `tideFill`; a legacy absolute `tideCharge` Decimal (pre-v34 in-memory or
+ * hand-built states) is converted against the tier's current capacity so no
+ * caller can strand progress at the wrong scale.
+ */
+export function tideFillOf(state, i) {
+  assertGenerator(i);
+  const fill = state.tideFill && state.tideFill[i];
+  if (typeof fill === "number" && Number.isFinite(fill) && fill > 0) {
+    return Math.min(1, fill);
+  }
+  const legacy = state.tideCharge && state.tideCharge[i];
+  if (legacy instanceof Decimal && !legacy.isNegative() && !legacy.isZero()) {
+    const cap = tideCapacity(state, i);
+    if (cap.gt(0)) return Math.min(1, legacy.div(cap).toNumber() || 0);
+  }
+  return 0;
+}
+
+/** Flux impounded in tier `i`'s basin right now: fill fraction x capacity. */
 export function tideChargeOf(state, i) {
   const cap = tideCapacity(state, i);
-  const v = state.tideCharge && state.tideCharge[i];
-  if (!(v instanceof Decimal) || v.isNegative()) return D(0);
-  return Decimal.min(v, cap);
+  if (cap.isZero()) return D(0);
+  const frac = tideFillOf(state, i);
+  return frac >= 1 ? cap : cap.mul(D(frac));
 }
 
 /** Raw Flux diverted by tier `i`'s filling basin this tick. */
 export function tideDivertedFlux(state, i) {
   if (!tidesUnlocked(state)) return D(0);
   if (!state.gens[i] || C.GENERATORS[i].flux <= 0) return D(0);
-  if (tideChargeOf(state, i).gte(tideCapacity(state, i))) return D(0);
+  if (tideFillOf(state, i) >= 1) return D(0);
   return genFluxOutput(state, i).mul(C.TIDE_FLUX_FRACTION);
 }
 
@@ -1423,28 +1449,8 @@ export function tideBankFlux(state, i) {
   return cost.sub(fromBasin);
 }
 
-/** Shallow resets a pending, payable dam may hold (never the deeper layers). */
-const TIDE_HOLD_RESETS = new Set(["converge", "transcend", "singularity", "ascend"]);
-
-/**
- * True while a payable dam is still filling or waiting to be dammed early in
- * the run. Shallow resets wait for it, bounded by TIDE_HOLD_SECONDS of run age,
- * so a reset can never wipe a basin that was one fill away from damming.
- */
-export function tideHoldsReset(state) {
-  if (!tidesUnlocked(state) || state.runSeconds >= C.TIDE_HOLD_SECONDS) return false;
-  for (let i = 0; i < C.GEN_COUNT; i++) {
-    if (!state.gens[i] || C.GENERATORS[i].flux <= 0) continue;
-    if (tideLevel(state, i) >= C.TIDE_MAX_LEVELS) continue;
-    const cost = tideCost(state, i);
-    if (state.aether.lt(cost.aether) || state.resonance.lt(cost.resonance)) continue;
-    // Banked Flux needed once the basin is full: the basin's capacity covers the rest.
-    const bankAtFull = cost.flux.sub(Decimal.min(cost.flux, tideCapacity(state, i)));
-    if (state.flux.lt(bankAtFull)) continue;
-    return true;
-  }
-  return false;
-}
+// Basin fill never holds a reset: it survives shallow resets by construction
+// (see `tideFillOf`), so reset tempo is the player's free choice again.
 
 /** Full basin and all three balances, checked atomically before any charge. */
 export function canTide(state, i) {
@@ -1476,8 +1482,8 @@ export function buyTide(state, i) {
   charge(state, "resonance", cost.resonance);
   if (!Array.isArray(state.tides)) state.tides = new Array(C.GEN_COUNT).fill(0);
   state.tides[i] = tideLevel(state, i) + 1;
-  if (!Array.isArray(state.tideCharge)) state.tideCharge = new Array(C.GEN_COUNT).fill(D(0));
-  state.tideCharge[i] = D(0);
+  if (!Array.isArray(state.tideFill)) state.tideFill = new Array(C.GEN_COUNT).fill(0);
+  state.tideFill[i] = 0;
   if (!state.unlocks) state.unlocks = {};
   state.unlocks.tides = 1;
   return { ok: true, cost };
@@ -1500,12 +1506,13 @@ export function tideTiers(state) {
   return n;
 }
 
-/** Number of basins that are full and ready to dam. */
+/** Number of live basins that are full and ready to dam. */
 export function tideReadyCount(state) {
   if (!tidesUnlocked(state)) return 0;
   let n = 0;
   for (let i = 0; i < C.GEN_COUNT; i++) {
-    if (tideChargeOf(state, i).gte(tideCapacity(state, i))) n++;
+    if (!state.gens[i] || C.GENERATORS[i].flux <= 0) continue;
+    if (tideFillOf(state, i) >= 1) n++;
   }
   return n;
 }
@@ -1522,6 +1529,63 @@ function tideReserveCost(state, i) {
   if (bankFlux.mul(C.TIDE_RELAY_FLUX_RESERVE).gt(state.flux)) return null;
   if (cost.resonance.mul(C.TIDE_RELAY_RESONANCE_RESERVE).gt(state.resonance)) return null;
   return cost;
+}
+
+// ---- Aetheric Overdrive (run-scoped purchase heat) -------------------------
+//
+// Spending Aether on a tier heats it. Heat is the run-scoped opposite of Tide
+// fill: it decays every tick and is wiped by every reset, so a hot tier is a
+// fire the player keeps feeding *this* run by concentrating purchases there,
+// while spreading purchases lets every tier cool. The multiplier
+// `1 + HEAT_POWER * sqrt(heat)` is bounded at x5 (heat cap 100), so the
+// exponential unit price and deep-stack surcharge always outrun it — heat
+// changes *where* the next aether goes, never whether the wall exists.
+
+/** Overdrive opens at the first Transcendence and stays disclosed thereafter. */
+export function overdriveUnlocked(state) {
+  return state.trans >= C.OVERDRIVE_UNLOCK_TRANSCEND ||
+    !!(state.unlocks && state.unlocks.overdrive) ||
+    !!(state.echoTotal && state.echoTotal.gt(0)) ||
+    !!(state.echoes && state.echoes.gt(0));
+}
+
+/** Heat points banked on tier `i` (0 before Overdrive is earned). */
+export function heatOf(state, i) {
+  assertGenerator(i);
+  if (!overdriveUnlocked(state)) return 0;
+  const v = state.heat && state.heat[i];
+  return typeof v === "number" && Number.isFinite(v) && v > 0
+    ? Math.min(C.HEAT_MAX, v)
+    : 0;
+}
+
+/** Aether multiplier from tier `i`'s heat; x1 cold or not yet earned. */
+export function overdriveMult(state, i) {
+  const heat = heatOf(state, i);
+  return heat === 0 ? Decimal.ONE : D(1).add(D(C.HEAT_POWER * Math.sqrt(heat)));
+}
+
+/** Total heat across tiers and the strongest multiplier on the ladder. */
+export function heatTotal(state) {
+  let total = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) total += heatOf(state, i);
+  return total;
+}
+
+export function overdriveBestMult(state) {
+  let best = Decimal.ONE;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    const m = overdriveMult(state, i);
+    if (m.gt(best)) best = m;
+  }
+  return best;
+}
+
+/** Bank heat from an Aether purchase on tier `i`; inert before the unlock. */
+function addHeat(state, i, amount) {
+  if (!overdriveUnlocked(state) || !(amount > 0)) return;
+  if (!Array.isArray(state.heat)) state.heat = new Array(C.GEN_COUNT).fill(0);
+  state.heat[i] = Math.min(C.HEAT_MAX, heatOf(state, i) + amount);
 }
 
 // ---- Aetheric Tethers (relational, cross-tier milestone coupling) ---------
@@ -1753,6 +1817,9 @@ const UNLOCK_RULES = [
     when: (s) => s.trans > 0 || s.echoes.gt(0) || s.echoTotal.gt(0) },
   { id: "attunements", label: "Attunements", need: "earn Echoes",
     sameAs: "echoes" },
+  { id: "overdrive", label: "Aetheric Overdrive", need: "Transcend once",
+    when: (s) => s.trans >= C.OVERDRIVE_UNLOCK_TRANSCEND ||
+      !!(s.echoTotal && s.echoTotal.gt(0)) || !!(s.echoes && s.echoes.gt(0)) },
   { id: "axioms", label: "Axioms", need: "Converge once",
     when: (s) => s.conv > 0 || s.axiomTotal.gt(0) || s.axioms.gt(0) },
   { id: "laws", label: "Aether Laws", need: "earn Axioms", sameAs: "axioms" },
@@ -2982,7 +3049,8 @@ export function createState(now = Date.now()) {
     anchorCycle: 0,
     seeds: new Array(C.GEN_COUNT).fill(0),
     tides: new Array(C.GEN_COUNT).fill(0),
-    tideCharge: new Array(C.GEN_COUNT).fill(D(0)),
+    tideFill: new Array(C.GEN_COUNT).fill(0),
+    heat: new Array(C.GEN_COUNT).fill(0),
     tethers: new Array(C.GEN_COUNT).fill(0),
     breaches: new Array(C.BREACH_COUNT).fill(0),
     prisms: new Array(C.GEN_COUNT).fill(0),
@@ -3006,7 +3074,7 @@ function resetConvergenceCycle(state) {
   state.anchorCycle = 0;
 }
 
-function resetRun(state) {
+function resetRun(state, wipeBasins = false) {
   state.aether = D(0);
   state.flux = D(0);
   state.runAether = D(0);
@@ -3020,9 +3088,12 @@ function resetRun(state) {
   state.surgeEnd = 0;
   state.surgeReadyAt = 0;
   state.runSeconds = 0;
-  // Tide basins are run-scoped charge gauges; installed Tide levels survive,
-  // but every basin starts empty on the new run's first tick.
-  state.tideCharge = new Array(C.GEN_COUNT).fill(D(0));
+  // Overdrive heat is this-run fire: every reset (shallow included) lets it
+  // die. Tide basins are the opposite: their scale-free fill fraction
+  // survives shallow resets and is wiped only at Unbinding and deeper
+  // (`wipeBasins`), so banking a reset never strands basin progress.
+  state.heat = new Array(C.GEN_COUNT).fill(0);
+  if (wipeBasins) state.tideFill = new Array(C.GEN_COUNT).fill(0);
   // Aetheric Seeds are permanent plantings rather than permanent production:
   // every fresh run starts with the seeded unit counts, so their milestones,
   // Tether coupling and Prism eligibility rebuild immediately while Aether,
@@ -3108,7 +3179,7 @@ export function unbind(state) {
   // tracks survive: Resonance/Harmony, Conduits, Attunements, Aether Laws and
   // Relays. Lifetime Axioms are cycle-local so a new Unbinding must rebuild the
   // Convergence ladder rather than reusing the previous threshold forever.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3137,7 +3208,7 @@ export function realize(state) {
   // Vows and Relays. Realization itself never wipes banked Novae, and the
   // Realization Relay is paid from them; Confluence above it is what restarts
   // the Nova cycle.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3166,7 +3237,7 @@ export function confluence(state) {
   // currencies and counters, and the entire Nova/Essence cycle. Permanent
   // investment tracks survive, as do banked and lifetime Aeons: there is no
   // layer above them, and the Confluence Relay is paid from banked Aeons.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3198,7 +3269,7 @@ export function apotheosis(state) {
   // currencies and counters, and the entire Aeon cycle. Permanent investment
   // tracks survive, as do banked and lifetime Luminaries: there is no layer
   // above them, and the Apotheosis Relay is paid from banked Luminaries.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3232,7 +3303,7 @@ export function zenith(state) {
   // Zenith restarts the complete Luminary-and-below cycle. The Zenith balance,
   // its lifetime total, Decrees, and every older permanent investment survive;
   // banked Zeniths can therefore buy the new shop immediately after the reset.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3270,7 +3341,7 @@ export function eternity(state) {
   // balance, its lifetime total, Doctrines, and every older permanent
   // investment survive; banked Eternities can therefore buy the new shop and
   // the Eternity Relay immediately after the reset.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3311,7 +3382,7 @@ export function infinitude(state) {
   // balance, its lifetime total, Tenets, and every older permanent investment
   // survive; banked Infinitudes can therefore buy the new shop and the
   // Infinitude Relay immediately after the reset.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3394,7 +3465,7 @@ export function paragon(state) {
   // balance, its lifetime total, Sigils, and every older permanent investment
   // survive; banked Paragons can buy the Sigil shop and the Paragon Relay
   // immediately after the reset.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3482,7 +3553,7 @@ export function apex(state) {
   // lifetime total, Seals, and every older permanent investment survive;
   // banked Apexes can buy the Seal shop and the Apex Relay immediately after
   // the reset.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3572,7 +3643,7 @@ export function ultima(state) {
   // lifetime total, Mandates, and every older permanent investment survive;
   // banked Ultimates can buy the Mandate shop and the Ultima Relay immediately
   // after the reset.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3665,7 +3736,7 @@ export function pinnacle(state) {
   // balance, its lifetime total, Crests, and every older permanent investment
   // survive; banked Pinnacles can buy the Crest shop and the Pinnacle Relay
   // immediately after the reset.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3761,7 +3832,7 @@ export function summit(state) {
   // its lifetime total, Crowns, and every older permanent investment survive;
   // banked Summits can buy the Crown shop and the Summit Relay immediately
   // after the reset.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3861,7 +3932,7 @@ export function horizon(state) {
   // its lifetime total, Mirrors, and every older permanent investment survive;
   // banked Horizons can buy the Mirror shop and the Horizon Relay immediately
   // after the reset.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -3964,7 +4035,7 @@ export function eschaton(state) {
   // balance, its lifetime total, Verdicts, and every older permanent investment
   // survive; banked Eschatons can buy the Verdict shop and the Eschaton Relay
   // immediately after the reset.
-  resetRun(state);
+  resetRun(state, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);
@@ -4054,7 +4125,7 @@ export function firmament(state) {
   state.firmaments = state.firmaments.add(gain);
   state.firmamentTotal = state.firmamentTotal.add(gain);
   addCounter(state, "firmament");
-  resetRun(state);
+  resetRun(state, true);
   // Preserve all permanent shop tracks, Relays, Resonance, and Firmaments.
   // Reset every lower balance, cycle-local record, and ladder counter.
   for (const field of [
@@ -4107,7 +4178,7 @@ export function loom(state) {
   state.loomshards = state.loomshards.add(gain);
   state.loomshardTotal = state.loomshardTotal.add(gain);
   addCounter(state, "loom");
-  resetRun(state);
+  resetRun(state, true);
   // Loomshards and every permanent track survive; Firmaments and all
   // cycle-local balances/records/counters below the new deepest layer do not.
   for (const field of [
@@ -4155,6 +4226,7 @@ export function buyGen(state, i, k = 1) {
   if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
   charge(state, "aether", cost);
   state.gens[i] += k;
+  addHeat(state, i, k * C.HEAT_PER_UNIT);
   return { ok: true, cost };
 }
 
@@ -4170,6 +4242,7 @@ export function buyUpg(state, i) {
   if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
   charge(state, "aether", cost);
   state.upg[i] += 1;
+  addHeat(state, i, C.HEAT_PER_UPGRADE);
   return { ok: true, cost };
 }
 
@@ -4259,6 +4332,7 @@ export function buyConduit(state, i, k = 1) {
   if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
   charge(state, "aether", cost);
   state.conduits[i] += k;
+  addHeat(state, i, k * C.HEAT_PER_CONDUIT);
   return { ok: true, cost };
 }
 
@@ -4364,8 +4438,7 @@ export function runAutomation(state, now = Date.now(), options = {}) {
   // this floor a fully automated game resets every fraction of a second, and
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
-  if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS &&
-      !(tidesEnabled && TIDE_HOLD_RESETS.has(pending) && tideHoldsReset(state))) {
+  if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
     if (pending === "loom") loom(state);
     else if (pending === "firmament") firmament(state);
     else if (pending === "eschaton") eschaton(state);
@@ -4658,17 +4731,25 @@ export function tick(state, dt, now = Date.now()) {
   const run = safeDuration(state.runSeconds);
   state.playSeconds = Math.min(MAX_SAFE_INT, play + capped);
   state.runSeconds = Math.min(MAX_SAFE_INT, run + capped);
-  // Fill each Tide basin from the raw Flux it diverts this tick. Charge is
-  // clamped to capacity so a full basin stops diverting Flux until dammed.
+  // Fill each Tide basin as a scale-free fraction of this tier's live Flux:
+  // diverting TIDE_FLUX_FRACTION per second against a capacity of
+  // TIDE_CHARGE_SECONDS of output fills in TIDE_FILL_SECONDS of tier-running
+  // time, at any scale, and the fraction survives shallow resets.
   if (tidesUnlocked(state)) {
-    if (!Array.isArray(state.tideCharge)) state.tideCharge = new Array(C.GEN_COUNT).fill(D(0));
+    if (!Array.isArray(state.tideFill)) state.tideFill = new Array(C.GEN_COUNT).fill(0);
+    const step = capped / C.TIDE_FILL_SECONDS;
     for (let i = 0; i < C.GEN_COUNT; i++) {
       if (!state.gens[i] || C.GENERATORS[i].flux <= 0) continue;
-      const cap = tideCapacity(state, i);
-      const cur = tideChargeOf(state, i);
-      if (cur.gte(cap)) continue;
-      const next = Decimal.min(cap, cur.add(genFluxOutput(state, i).mul(C.TIDE_FLUX_FRACTION).mul(capped)));
-      state.tideCharge[i] = next;
+      const cur = tideFillOf(state, i);
+      if (cur >= 1) continue;
+      state.tideFill[i] = Math.min(1, cur + step);
+    }
+  }
+  // Overdrive heat cools linearly every tick, on every tier, earned or not.
+  if (Array.isArray(state.heat)) {
+    const loss = C.HEAT_DECAY_PER_SECOND * capped;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      if (state.heat[i] > 0) state.heat[i] = Math.max(0, state.heat[i] - loss);
     }
   }
   return { aether: a, flux: f, resonance: res };

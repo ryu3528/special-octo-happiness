@@ -20,6 +20,8 @@
  *      SIM_BREACH=0 npm run simulate         (measures the run without the Growing Breach)
  *      SIM_PRISM=0 npm run simulate          (matched control without Aetheric Prisms)
  *      SIM_TIDE=0 npm run simulate           (matched control without Aetheric Tides)
+ *      SIM_OVERDRIVE=0 npm run simulate      (matched control without Aetheric Overdrive)
+ *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
 import * as C from "../js/config.js";
@@ -31,7 +33,8 @@ import { fmt as fmtNum } from "../js/format.js";
 // The ten sub-ticks still use one-second production and automation intervals,
 // matching the live game loop rather than applying a whole batch at once.
 const STEP = Number(process.env.SIM_STEP || 10);
-const MAX_SECONDS = Number(process.env.SIM_SECONDS || 60 * 60 * 24);
+const FAST = process.argv.includes("--fast");
+const MAX_SECONDS = Number(process.env.SIM_SECONDS || (FAST ? 900 : 60 * 60 * 24));
 const TICKS_PER_STEP = 10; // preserve the ten-Hz automation cadence of live play
 const WEAVE = process.env.SIM_WEAVE !== "0"; // SIM_WEAVE=0 measures the run without the Lattice
 const KEYSTONE = process.env.SIM_KEYSTONE !== "0"; // SIM_KEYSTONE=0 measures the run without Keystones
@@ -44,6 +47,7 @@ const CONVECTION = process.env.SIM_CONVECTION !== "0"; // SIM_CONVECTION=0 measu
 const BREACH = process.env.SIM_BREACH !== "0"; // SIM_BREACH=0 measures the run without the Growing Breach
 const PRISM = process.env.SIM_PRISM !== "0"; // SIM_PRISM=0 is the matched no-Prism control
 const TIDE = process.env.SIM_TIDE !== "0"; // SIM_TIDE=0 is the matched no-Tides control
+const OVERDRIVE = process.env.SIM_OVERDRIVE !== "0"; // SIM_OVERDRIVE=0 zeroes heat every sub-tick
 const TETHER_POLICY = process.env.SIM_TETHER_POLICY === "1";
 const TETHER_POLICY_BOOST = 25;
 const keystoneTimes = [];
@@ -60,6 +64,8 @@ let peakPrismRaw = D(0);
 let firstBreachTime = null;
 let firstTideTime = null;
 const tideTimes = [];
+let firstOverdriveTime = null;
+let peakHeat = 0;
 const breachTimes = [];
 let firstCapacitanceTime = null;
 let firstHarmonicTime = null;
@@ -631,15 +637,14 @@ function manualPurchases(s, t) {
       E.unbind(s);
       note(`unbinding #${n}`, t, s);
     }
-    // Shallow resets wait while a payable Tide dam is pending early in the run.
-    if (E.canConverge(s) && !(TIDE && E.tideHoldsReset(s))) {
+    if (E.canConverge(s)) {
       const n = s.conv + 1;
       E.converge(s);
       if (n <= 10 || n % 25 === 0) note(`convergence #${n}`, t, s);
     }
-    if (E.canTranscend(s) && !(TIDE && E.tideHoldsReset(s))) E.transcend(s);
-    if (E.canSingularity(s) && !(TIDE && E.tideHoldsReset(s))) E.singularity(s);
-    if (E.canAscend(s) && !(TIDE && E.tideHoldsReset(s))) E.ascend(s);
+    if (E.canTranscend(s)) E.transcend(s);
+    if (E.canSingularity(s)) E.singularity(s);
+    if (E.canAscend(s)) E.ascend(s);
 
     const c = bestConduit(s);
     if (c >= 0) E.buyConduitMax(s, c);
@@ -694,6 +699,7 @@ while (t < MAX_SECONDS) {
     // Sample immediately before the tick: automation later in this frame may
     // legitimately reset the run and empty the route before the next sample.
     const prismRawBefore = PRISM && E.prismTotal(s) > 0 ? E.prismRawAetherPS(s) : D(0);
+    if (!OVERDRIVE) s.heat = new Array(C.GEN_COUNT).fill(0);
     E.tick(s, sub, t * 1000);
     const wovenBefore = s.weaves;
     const tethersBefore = E.tetherTotal(s);
@@ -731,6 +737,16 @@ while (t < MAX_SECONDS) {
       if (prismRawBefore.gt(peakPrismRaw)) peakPrismRaw = prismRawBefore;
     }
     if (wovenBefore === 0 && s.weaves > 0) note("first weave", t, s);
+    if (OVERDRIVE && E.overdriveUnlocked(s)) {
+      for (let i = 0; i < C.GEN_COUNT; i++) {
+        const h = E.heatOf(s, i);
+        if (h > peakHeat) peakHeat = h;
+        if (h > 0 && firstOverdriveTime === null) {
+          firstOverdriveTime = t;
+          note("first overdrive heat", t, s);
+        }
+      }
+    }
     trackGenerators(s, t);
     t += sub;
   }
@@ -977,6 +993,9 @@ console.log("  tethers       ", E.tetherTotal(s) + "/" + ((C.GEN_COUNT - 1) * C.
 if (firstTetherTime !== null) console.log("  first tether  ", fmt(firstTetherTime));
 console.log("  tides         ", E.tideTotal(s) + " levels across " + E.tideTiers(s) + "/" + C.GEN_COUNT + " tiers" +
   ", basins full " + E.tideReadyCount(s) + "/" + C.GEN_COUNT + ", relay " + (E.relayOwned(s, "tide") ? "installed" : "not installed"));
+console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
+  " · hottest x" + E.overdriveBestMult(s).toString() +
+  (firstOverdriveTime !== null ? " · first heat @" + fmt(firstOverdriveTime) : " · no heat banked in this run"));
 {
   // First false gate for the deepest tier with a live stream: charge against
   // basin capacity, then each dam price against the bank it must be paid from.
@@ -1527,6 +1546,30 @@ for (const check of STAGNATION_SHOPS) {
     }
   }
   console.log("  prism value per level falls:", prismFalling);
+}
+
+// ---- Aetheric Overdrive stagnation -------------------------------------------
+// Heat is bounded (cap x5) while the price of the purchases that feed it
+// grows exponentially in count, so the marginal Aether bought per Aether
+// spent feeding a hot tier must fall as the tier's count grows.
+{
+  const valueAt = (count) => {
+    const state = E.createState(0);
+    state.trans = 1;
+    state.gens[0] = count;
+    state.heat[0] = C.HEAT_MAX;
+    const marginal = E.genMarginalAether(state, 0);
+    return marginal.div(E.genUnitCost(state, 0));
+  };
+  let falling = true;
+  let previous = null;
+  for (const count of [0, 10, 100, 1000, 10000, 100000]) {
+    const value = valueAt(count);
+    if (previous !== null && !value.lt(previous)) falling = false;
+    if (!Number.isFinite(value.m)) falling = false;
+    previous = value;
+  }
+  console.log("  overdrive value per price falls:", falling);
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;

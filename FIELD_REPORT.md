@@ -1,4 +1,64 @@
 # Aetherbound expansion field report
+# Aetherbound expansion field report
+
+## Expansion 34 — Aetheric Overdrive + Tide basin root-fix (24h gate PASSED)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion34.test.js`).**
+
+### Design thesis (4 lines)
+
+1. **Fantasy:** Aether spent on a tier heats it; a hot tier burns up to ×5 brighter, cools every second, and goes cold on any reset.
+2. **Loop delta:** Purchases become a routing/timing lever — concentrate Aether on one tier to keep it hot, or spread and let tiers cool. Heat is banked inside the existing buy paths; no new currency.
+3. **Bottleneck addressed:** the Expansion 33 OPEN gate. Tide basins stored absolute Flux charge that shallow resets stranded at a new scale, forcing a reset-hold workaround that stalled Unbinding #2 and the whole deep ladder over 24h.
+4. **Risk/reward:** heat upkeep is paid in ever-pricier units/upgrades/conduits against a bounded ×5, so value per price falls monotonically; basin fill now survives shallow resets and is wiped only at Unbinding+ — the two run-scoped gauges have opposite, legible reset rules.
+
+### (a) Files read and ARCHITECTURE/FIELD_REPORT delta
+
+Read: repo tree + `package.json`, `ARCHITECTURE.md` (full), `FIELD_REPORT.md` (head/tail + Expansion 33 section), `js/config.js` (index + Tides/SAVE block), `js/engine.js` (production, Tides, unlock registry, createState/resetRun, purchases, automation reset gate, tick), `js/state.js` (version history, migrations, serialize, sanitize), `js/format.js`, `js/ui.js` (HEADER_FIELDS, EXPANSIONS, `_gens`, `_tides`, Records, `_bind`), `js/main.js` (action map grep), `index.html`, `css/style.css`, `tools/simulate.mjs` (policy, prints, probes), `test/expansion33.test.js`, `test/ui.test.js` (progression-strip test), `README.md` (interface/loop sections). `AUDIT.md` was size-counted only; this file remains the single canonical ledger, so no AUDIT split.
+
+`ARCHITECTURE.md` updated: SAVE_VERSION 34, Tides paragraph rewritten for fraction storage/survival, new Overdrive paragraph, v33→v34 migration note, verification-loop controls (`SIM_OVERDRIVE=0`, `--fast`). `README.md` gained Overdrive bullets (Produce list + number-growth loop).
+
+### (b) Loop and integration
+
+- `SAVE_VERSION` **34**. New state: `heat` (per-tier points, cap 100) and `tideFill` (per-tier fraction 0..1) replacing persisted `tideCharge`. `migrateV33` adds cold heat; on load a v33 `tideCharge` is divided by the tier's current capacity so accumulated basin fraction carries over exactly. No relay changes (still 33 relays, Loom final).
+- Overdrive unlocks at the first Transcendence (`UNLOCK_RULES.overdrive`, persisted flag). `buyGen`/`buyUpg`/`buyConduit` bank heat (1/10/25 points) through one `addHeat` helper; `tick` cools all tiers linearly (0.5/s); `resetRun` wipes heat on **every** reset.
+- `overdriveMult = 1 + HEAT_POWER × sqrt(heat)` (max ×5) multiplies the tier in `genAetherOutput` and `genMarginalAether`, so the generator relay, conduit/upgrade value ranking, UI and simulator all price a hot tier identically. Heat never enters any price, so it cannot bootstrap its own cost curve.
+- Tide root-fix: fill is a scale-free fraction incremented by `dt / TIDE_FILL_SECONDS` (120 s) while the tier runs Flux; `tideChargeOf` derives Flux as fraction × live capacity, preserving the level-0-basin-pays-Flux rule. `resetRun(state, wipeBasins)` wipes fill only from Unbinding down (16 deep resets pass `true`); `tideHoldsReset`, `TIDE_HOLD_RESETS` and `TIDE_HOLD_SECONDS` are excised, and no reset in automation or the simulator is ever held for a basin again.
+
+### (c) Rot, orphans, redundancies, bottlenecks alleviated
+
+- **Basin-vs-reset-tempo neutral bottleneck (root-fixed, Exp33 OPEN item 1):** absolute charge + reset-hold replaced by fraction storage + survival. No softcap added anywhere; the throttle left with the workaround it was masking.
+- **Excised:** `tideHoldsReset` export and its automation/simulator call sites, `TIDE_HOLD_SECONDS`, and `safeDecArr` in `state.js` (its only consumer was the removed absolute charge; `safeFracArr` replaces it for the fraction field).
+- **Fixed latent miscount:** `tideReadyCount` previously counted empty tiers (0 charge ≥ 0 capacity); it now counts only live, full basins.
+- **Simulator `--fast`** added (Exp33 open item 5): 15-minute smoke run, default horizon unchanged.
+- Post-wiring scan: no stale `tideHoldsReset`/`TIDE_HOLD` references outside the removal assertion in `expansion33.test.js`; every new export (`tideFillOf`, `heatOf`, `overdriveMult`, `overdriveUnlocked`, `overdriveBestMult`, `heatTotal`) and DOM id (`res-overdrive`, `overdrive`, `overdriveSub`) has a production consumer; CSS `--overdrive` + row/tile selectors are all exercised.
+
+### (d) Bugs squashed and balance curves tuned
+
+1. **Stale ARCHITECTURE copy:** Tides paragraph still said 25% / 30 s / 120 s and described the removed hold; rewritten to shipped 10% / 12 s / `TIDE_FILL_SECONDS`.
+2. **Progression-strip order:** the Overdrive chip sits between Resonance and Convergence (Transcendence precedes Convergence on the ladder); `test/ui.test.js` expectation updated from `Next · Convergence` to `Next · Aetheric Overdrive`.
+3. **SAVE_VERSION pins** in expansion31/32 tests moved 33 → 34; expansion33 tamper/hold tests rewritten for fraction storage and shallow-survival/deep-wipe semantics.
+4. **Balance retained as designed:** HEAT_POWER 0.4 (×5 cap), decay 0.5/s, gains 1/10/25. The 2h matched trajectory (lifetime `3.147e798` vs `1.183e798` pre-change baseline) and 24h control below confirm heat is measurable without moving any reset milestone.
+
+### (e) New mechanics and gating
+
+- **Aetheric Overdrive (new):** per-tier heat from Aether purchases, √-curve Aether multiplier ≤×5, linear cooling, wiped by every reset. Gated at first Transcendence via persisted `unlocks.overdrive`; inert (×1, no banking, sanitized to zero) before it is earned. No new currency/shop/relay/reset rung.
+- **Tide fill survival (reworked):** gated unchanged at first Unbinding; fill persists across Ascension/Singularity/Transcendence/Convergence, wiped at Unbinding and deeper. Dams, prices and the Tidal Relay are otherwise unchanged.
+
+### (f) Visual craft, progressive disclosure, navigation
+
+Header gains an Overdrive tile (hidden until Transcendence) showing hottest multiplier and banked heat. Generator rows show a heat sub-line (`overdrive ×… · heat n/100`) only when earned and hot, with a `--overdrive` (#ff5d73) left accent via the existing `row()` parts path; the Generators hint explains the feed-or-cool choice once unlocked. The progression strip teases Overdrive as the next era after Resonance. Records gains an Overdrive row. Tides panel copy now states the survival rule instead of the removed hold. No full-DOM rebuilds added: heat rides the existing 400 ms diffed render, and the tick cost is one 30-entry linear pass.
+
+### (g) Exact test and simulation outcomes
+
+- `npm test`: **683/683 passed** (672 baseline + 11 new in `test/expansion34.test.js`) in ~8.4 s. New tests cover v33→v34 migration (charge→fraction), Transcendence unlock persistence, heat banking/caps/inert-before-unlock/no-price-effect, the ×5 √ curve, output+marginal inclusion, tick decay, reset wipes, cross-run basin completion and dam, tamper sanitization for heat and fill, falling value-per-price, and the codename guard.
+- `npm run simulate -- --fast` (900 s): exit 0, ~0.9 s wall.
+- 6h (`SIM_SECONDS=21600`): first heat 27m40s; Unbinding #1 2h59m; **first tide dam 3h01m**; **Unbinding #2 4h36m** (Exp33 no-Tide control: 4h37m — deep ladder restored); 1,179 tide levels by 6h.
+- **Default 24h (real bot, exit 0, wall 6m16s):** first heat 27m40s, peak heat 100/100; Unbinding ×5, Realization ×2, Confluence ×1, Apotheosis ×1 (all deep milestones by 16h17m); **2,078 tide levels across 30/30 tiers**, Tidal Relay installed; Prisms 431, Breaches 102, Tethers 87/87; lifetime `3.817e7784`; unlocks 28/52; `overdrive value per price falls: true`; no `NaN`/`Infinity` in output. **Newest layer genuinely exercised and all intermediate reset layers reached — the Exp33 horizon gate now passes.**
+- **Matched control `SIM_OVERDRIVE=0` 24h (exit 0, wall 6m21s):** identical reset milestones and times (Apotheosis at 16h17m), identical tides/prisms/breaches/tethers; lifetime `1.074e7783` vs `3.817e7784` (~35× attributable to heat alone). This also proves the Tide fraction fix independently restores the deep ladder: with heat fully disabled the run still reaches Apotheosis, where the Exp33 build stalled at Unbinding ×1.
+- **Deferred horizon item (unchanged, inherited):** Zenith and deeper (Eternity…Loom) remain beyond 24h in both arms — identical zero in the matched control, so this is pre-existing pacing, not a regression from this expansion. Shortfall is the established exponential requirement ladder (`1e24 × 1e48^k` Luminaries for Zenith #1 against a 24h lifetime Luminary total of `1.78e23`); pulling Zenith inside 24h would break Reset Friction (threshold-derived gains, `1/10` exponent). Sunset: re-test at the next 5-expansion structural boundary (35), where inherited exponent throttles are scheduled for retirement; the extended-horizon diagnostic for Zenith+ remains the controlled engine tests for those layers.
+- Simulator wall-clock note: full 24h runs take ~6.3 min (up from ~3.9 min in Exp33's report) on this sandbox; `--fast` covers inner-loop checks.
+
 
 ## Expansion 33 — Aetheric Tides (OPEN: 24h deep-ladder gate not met)
 

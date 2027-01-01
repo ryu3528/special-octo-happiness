@@ -310,7 +310,7 @@ test("the progression strip discloses earned eras and only the next locked one",
   ui.renderView();
   html = ui.el.expansions.innerHTML;
   assert.ok(html.includes("Resonance"), "earned eras persist on screen");
-  assert.ok(html.includes("Next · Convergence"));
+  assert.ok(html.includes("Next · Aetheric Overdrive"), "Transcendence precedes Convergence in the ladder");
   assert.equal(html.includes("Equilibrium"), false);
 });
 

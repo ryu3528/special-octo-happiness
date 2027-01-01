@@ -1442,17 +1442,21 @@ export const SEED_RELAY_LEVELS = 1;
 // ---- Aetheric Tides (timed, per-tier Flux basins) -------------------------
 // Every other permanent layer is bought purely with banked currency. Tides add
 // the missing *timing* lever: while a tier's basin is not full it diverts
-// TIDE_FLUX_FRACTION of that tier's raw Flux, filling a run-scoped charge gauge
-// at capacity TIDE_CHARGE_SECONDS x live tier Flux (a fixed 2 minute fill at the default divert rate). A full basin can be
+// TIDE_FLUX_FRACTION of that tier's raw Flux, filling a charge gauge
+// at capacity TIDE_CHARGE_SECONDS x live tier Flux (a fixed 2 minute fill at
+// the default divert rate). Fill is stored as a scale-free fraction that
+// survives shallow resets and is wiped at Unbinding and deeper, so banking a
+// reset never destroys accumulated basin progress. A full basin can be
 // dammed with Aether, banked Flux and Resonance for one permanent Tide level,
 // which multiplies that tier's Aether AND Flux by 1 + TIDE_POWER x level.
 //
 // Effects on the whole economy:
 //  - Diverted Flux competes with Amplifiers, Condense, Capacitors and Prisms,
 //    so filling a basin has a real routing cost while it charges.
-//  - Charge is wiped by every reset; damming before a reset turns run time into
-//    permanent tier strength, so reset timing becomes a genuine decision. The
-//    Tidal Relay dams full basins out of reserve for idle play.
+//  - Fill is wiped only at Unbinding and deeper; shallow resets keep it, so
+//    damming turns run time accumulated across many short runs into permanent
+//    tier strength without holding resets hostage. The Tidal Relay dams full
+//    basins out of reserve for idle play.
 //  - A basin holds TIDE_CHARGE_SECONDS of its tier's live Flux, so it fills on
 //    a fixed scale-free clock. Higher Tide levels raise the tier's Flux output
 //    (and so its divert rate) but not the clock, so later basins are paid for
@@ -1471,10 +1475,17 @@ export const TIDES_UNLOCK_UNBIND = 1;
 export const TIDE_POWER = 0.25;
 export const TIDE_FLUX_FRACTION = 0.1;
 export const TIDE_CHARGE_SECONDS = 12;
-// A payable dam holds shallow automatic resets for this long at the start of a
-// run, so a basin can finish filling before the run it lives in is converted.
-// The hold is bounded: it ends at this run age whether or not the dam landed.
-export const TIDE_HOLD_SECONDS = 150;
+/**
+ * Scale-free fill clock: a basin holding TIDE_CHARGE_SECONDS of live Flux and
+ * diverting TIDE_FLUX_FRACTION of it per second fills in exactly this many
+ * seconds of that tier running (120 s at the shipped values). Basin progress
+ * is stored as a fraction of capacity (`tideFill`, 0..1), never as an absolute
+ * Flux amount, so shallow resets — which rebuild the tier at a wildly
+ * different scale — cannot strand a half-filled basin at a meaningless size.
+ * Fill survives Ascension, Singularity, Transcendence and Convergence, and is
+ * wiped only by Unbinding and deeper resets.
+ */
+export const TIDE_FILL_SECONDS = TIDE_CHARGE_SECONDS / TIDE_FLUX_FRACTION;
 export const TIDE_AETHER_BASE = "1e8";
 export const TIDE_AETHER_MULT = 1e5;
 export const TIDE_FLUX_BASE_MULT = 1e4;
@@ -1489,8 +1500,31 @@ export const TIDE_RELAY_FLUX_RESERVE = 100;
 export const TIDE_RELAY_RESONANCE_RESERVE = 20;
 export const TIDE_RELAY_LEVELS = 1;
 
+// ---- Aetheric Overdrive (run-scoped purchase heat) --------------------------
+// Spending Aether heats the tier it was spent on. Units add HEAT_PER_UNIT
+// points, Upgrade levels HEAT_PER_UPGRADE and Conduit levels
+// HEAT_PER_CONDUIT, capped at HEAT_MAX. Heat decays HEAT_DECAY_PER_SECOND
+// points per second in the tick and is wiped by *every* reset (including
+// shallow ones — the exact opposite of Tide fill, deliberately: a basin is a
+// patient accumulation, heat is a fire you must keep feeding this run).
+//
+// The multiplier is 1 + HEAT_POWER * sqrt(heat): at most x5 at the cap, with
+// the first points the most valuable. Keeping a tier hot means repeatedly
+// paying its exponentially growing prices (1.15^count units, deep-stack
+// surcharge) for a bounded payoff, so value per price falls at every heat
+// level and no tier can stay dominant for free. Heat never feeds any price,
+// so it cannot bootstrap its own cost curve away. Earned at the first
+// Transcendence; the disclosure flag persists through resets.
+export const OVERDRIVE_UNLOCK_TRANSCEND = 1;
+export const HEAT_MAX = 100;
+export const HEAT_PER_UNIT = 1;
+export const HEAT_PER_UPGRADE = 10;
+export const HEAT_PER_CONDUIT = 25;
+export const HEAT_DECAY_PER_SECOND = 0.5;
+export const HEAT_POWER = 0.4;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 33;
+export const SAVE_VERSION = 34;
 export const AUTOSAVE_SECONDS = 10;
