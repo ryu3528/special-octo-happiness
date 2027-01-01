@@ -37,6 +37,10 @@
  *    -> stagnate.
  *  - Loom Edicts cost 1e102x Aether / 1e84x Loomshards and give at most 2x
  *    -> stagnate.
+ *  - Aetheric Capacitance lets generator count milestones lift Flux as well as
+ *    Aether, and per-tier Capacitor levels multiply that tier's Aether by
+ *    1 + CAP_POWER x level x (1 + milestones). Aether cost grows 1e12x and Flux
+ *    cost grows 1e6x per level while the effect grows linearly -> stagnate.
  *  - The Aetheric Lattice raises the count-milestone base by 0.15 per weave for
  *    1e10x Aether and 4x Resonance per weave. Power grows linearly, the price
  *    grows geometrically, and the exponential unit cost still outruns every
@@ -1163,8 +1167,42 @@ export const TETHER_RESONANCE_LEVEL_MULT = 100;
 export const TETHER_RELAY_AETHER_RESERVE = 100;
 export const TETHER_RELAY_RESONANCE_RESERVE = 20;
 
+// ---- Aetheric Capacitance (permanent, per-tier Flux-to-Aether coupling) ----
+// Where the Lattice changes the power, spacing, origin and coupling of count
+// milestones, Capacitance changes *which* streams those milestones reach and
+// gives Flux its first permanent, productive sink.
+//
+// Rule 1: generator count milestones multiply Flux output as well as Aether
+// output (see genFluxOutput), so every Lattice weave, Cadence, Anchor and Tether
+// investment lifts the Flux stream that funds Capacitor purchases.
+//
+// Rule 2: each Capacitor level on tier i multiplies that tier's Aether output
+// by (1 + CAP_POWER x level x (1 + milestoneSteps_i)). A level therefore pays
+// more on tiers with deeper milestone ladders, but the bonus is only linear in
+// both level and steps while milestone steps are logarithmic in unit count and
+// capped at GEN_MILESTONE_MAX_STEPS.
+//
+// Balance:
+//  - Aether price is anchored to the tier's current unit price x CAP_AETHER_BASE
+//    and grows CAP_AETHER_MULT^level; Flux price is anchored to the tier's current
+//    milestone-lifted Flux output x CAP_FLUX_BASE and grows CAP_FLUX_MULT^level.
+//    Both are paid atomically, so the primary currency stays sovereign and the
+//    tier's own exponential unit-price curve still bounds the whole layer.
+//  - At fixed generator state, the effect is linear in level while both prices
+//    grow geometrically (1e12x Aether, 1e6x Flux), so value per price falls
+//    monotonically at every level and every weave depth. Levels are unbounded.
+//  - Earned in sequence: the 25th Lattice weave (same milestone as Keystones)
+//    opens Capacitance. Persistent discovery keeps the section visible through
+//    resets; a save without the weave prerequisite cannot claim levels.
+export const CAPACITANCE_UNLOCK_WEAVES = KEYSTONE_UNLOCK_WEAVES;
+export const CAP_POWER = 0.1;
+export const CAP_AETHER_BASE = 1e6;
+export const CAP_AETHER_MULT = 1e12;
+export const CAP_FLUX_BASE = 30;
+export const CAP_FLUX_MULT = 1e6;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 26;
+export const SAVE_VERSION = 27;
 export const AUTOSAVE_SECONDS = 10;

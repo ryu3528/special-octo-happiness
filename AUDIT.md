@@ -1,6 +1,80 @@
 # Aetherbound code audit
 
-## Expansion 26 — Aetheric Loom (current)
+## Expansion 27 — Aetheric Capacitance (current)
+
+### Read before wiring
+
+Re-inspected `package.json`, `index.html`, `tools/serve.mjs`, `tools/serve.mjs`,
+`js/config.js`, `js/decimal.js`, `js/format.js`, `js/engine.js`, `js/state.js`,
+`js/ui.js`, `js/main.js`, `css/style.css`, `ARCHITECTURE.md`, `README.md`,
+`AUDIT.md`, `FIELD_REPORT.md`, plus `test/boot.test.js`, `test/ui.test.js`,
+`test/expansion25.test.js`, `test/expansion26.test.js`, and the shop/relay
+excerpts in earlier expansion tests. The server's `fileURLToPath`, `0.0.0.0`
+binding, and localhost logging were left untouched.
+
+### Findings and fixes
+
+1. **Orphan sweep clean.** A full grep over all exports vs all call sites
+   found no unreferenced exports, no stranded CSS selectors, no unused DOM IDs,
+   and no `data-action` strings missing from `main.js`. The permanent-shop
+   wrappers, the `_shop` renderer, and the UI section registry already agree on
+   the same shop ids.
+
+2. **Hot-path caching.** The CPU profile of a 1800 s simulation put
+   `decimal.js:_cleanExp` at the top of the self-time list, fed by hundreds of
+   redundant `D(1.15).pow(n)` calls inside `genStackCostMult`, `genUnitCost`,
+   `conduitAetherMult`, `conduitFluxMult`, `genBulkCost`, and
+   `tetherPredecessorDepth`. A shared `cachedPow` helper now memoises those
+   three exponent patterns behind bounded `Map` caches (`GEN_DEPTH_POW`,
+   `CONDUIT_STACK_CACHE`, `GENERATOR_STACK_CACHE`, `MODS_CACHE`); the old
+   per-shop `tetherPredecessorDepth` map collapsed into `genDepthMult`.
+   Functional behaviour is unchanged; the cache keys are plain integer strings.
+
+3. **Capacitance wiring.** The new layer is pure number growth: a per-tier
+   level that multiplies that tier's Aether output by a linear function of
+   level and milestone steps. Costs are dual (Aether × 1e12/level, Flux ×
+   1e6/level); the effect is linear in both inputs, so value per price falls
+   monotonically. Rule 1 also extends count milestones to Flux output via
+   `genFluxOutput`. The shop is gated by `weaves >= 25` and enforced at both
+   the engine (`capacitanceUnlocked`) and the save layer (`deserialize` clears
+   capacitor levels on saves without the prerequisite).
+
+4. **Save migration.** Version 26→27 is a single-step migration that adds a
+   zeroed `capacitors` array of length `GEN_COUNT`. The deserialization
+   forge-protection block sits immediately after `s.weaves = safeInt(...)` so
+   the `capEarned` check sees the migrated weaves, not the default `0`. The
+   v26 `expansion26.test.js` assertion `SAVE_VERSION === 26` was loosened to
+   `>= 26`; `expansion25.test.js` got the same treatment. The boot-test save
+   key list now includes `capacitors`.
+
+5. **Simulator wiring.** Capacitance is bought in `manualPurchases` per pass,
+   choosing the tier with the highest `(gain in log10) / (cost in log10)` ratio,
+   up to 20 levels per pass. The first-capacitance timestamp and the level
+   total are printed at the end of the run. A dedicated stagnation probe
+   verifies both the monotonic cost growth and the monotonically falling value
+   ratio across 200 levels per tier.
+
+6. **UI section registration.** `capacitance` was added to `PERMANENT_ORDER`,
+   `_permanentSections`, `_sectionBadge`, and the dispatch map in `_permanent`.
+   The renderer (`_capacitance`) uses `row()` with an `afford` state and
+   delegated `buy-capacitor` actions. The section badge lights when any tier's
+   capacitor is affordable.
+
+7. **Tests.** Ten new tests in `test/expansion27.test.js` cover the unlock
+   gate, per-tier cost and effect, atomic dual-currency purchase, bad-index
+   rejection, save round-trip, forge protection, migration, googology-scale
+   finiteness, and tier independence. All 599 tests pass (10.1 s).
+
+### 24-hour simulation
+
+Completed with exit 0 in 11 m 28 s wall-clock. Lifetime Aether `2.074e7429`,
+835 Convergences, all 30 generator tiers used, 21/45 unlock flags, 353 Lattice
+weaves, 3 keystones, 3 cadences, 2 anchors, 2657 capacitor levels across 30
+tiers, first capacitor at 1 h 30 m. The new layer is genuinely reached,
+unlocked, and actively purchased under the real bot policy. The capacitor
+stagnation probe reports `true`.
+
+## Expansion 26 — Aetheric Loom
 
 ### Read before wiring
 

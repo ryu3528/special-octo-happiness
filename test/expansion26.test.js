@@ -18,7 +18,7 @@ function readyLoom() {
 }
 
 test("Loom is the twentieth deepest-first reset with a sharp threshold", () => {
-  assert.equal(C.SAVE_VERSION, 26);
+  assert.ok(C.SAVE_VERSION >= 26);
   assert.equal(E.RESET_IDS.length, 20);
   assert.equal(E.RESET_IDS[0], "loom");
   assert.equal(E.RESET_IDS[1], "firmament");

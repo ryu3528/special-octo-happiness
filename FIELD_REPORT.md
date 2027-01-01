@@ -1,6 +1,66 @@
 # Aetherbound expansion field report
 
-## Expansion 26 — Aetheric Loom (current)
+## Expansion 27 — Aetheric Capacitance (current)
+
+Aetheric Capacitance couples Flux into Aether on every generator tier. Once
+twenty-five Lattice rules are woven, each tier can hold Capacitor levels that
+multiply that tier's Aether output by `1 + 0.1 × level × (1 + milestone steps)`.
+The cost is dual (Aether grows `1e12×` per level, Flux grows `1e6×` per level);
+the effect is linear in level and milestone steps. Count milestones now also
+lift Flux output via `genFluxOutput`. Levels are unbounded; the value per
+price falls monotonically at every level and every weave depth. Saves migrate
+from v26 with a zeroed `capacitors` array; the deserializer clears capacitor
+levels on saves without the weave prerequisite.
+
+### Exact verification outcomes
+
+| Check | Result |
+| --- | --- |
+| `npm test` | **599/599 passed, 0 failed, 0 skipped** (589 baseline + 10 new in `test/expansion27.test.js`) |
+| `node --test test/expansion27.test.js` | **10/10 passed** |
+| Orphan sweep (exports, DOM IDs, CSS classes, actions) | No orphans, no stranded selectors, no missing action handlers |
+| CPU profile (1800 s sim) | `_cleanExp` dominated before caching; shared `cachedPow` memoises `GEN_DEPTH_POW`, `CONDUIT_STACK_CACHE`, `GENERATOR_STACK_CACHE`; tether depth cache folded into `genDepthMult` |
+| Save migration (v26 → v27) | Single-step; `capacitors` added with zeroed defaults; forge protection clears levels without weave prerequisite |
+
+### Default 24-hour progression run
+
+```bash
+time SIM_SECONDS=86400 npm run simulate
+```
+
+The command completed with exit 0 in 11 m 28 s wall-clock. Its final state was:
+
+| Metric | Result |
+| --- | ---: |
+| Lifetime Aether | `2.074e7429` |
+| Convergences | `835` |
+| Generator tiers used | `30/30` |
+| Unlock flags | `21/45` |
+| Lattice weaves / milestone power | `353` / `×54.2` |
+| Keystones | `3/3` |
+| Cadences / step | `3/3` / `×1.325` |
+| Anchors / first milestone | `2/3` / `12 units` |
+| Capacitors / levels | `2657 levels across 30 tiers` |
+| First Capacitance unlock | `1 h 30 m` |
+| Reset milestones: Unbinding / Realization / Confluence / Apotheosis | `5 / 2 / 1 / 1` |
+| Firmaments / Loomshards | `0` / `0` |
+| Aetheric Loom | not reached |
+| Capacitor stagnation probe | `true` |
+
+The new layer is genuinely reached, unlocked, and actively purchased under the
+real bot policy at 1 h 30 m. The capacitor stagnation probe confirms that value
+per price falls monotonically at every level. The 24-hour run does not reach
+Firmament or Aetheric Loom; those gates require `1e24` lifetime Firmaments and
+are patient long-term targets.
+
+### Stagnation and numerical hygiene
+
+Every finite-budget probe in the simulator still stagnates: the Loom Edict probe
+buys 24 levels from `1e1600` budgets; the new Capacitance probe confirms the
+value-per-price curve falls at every level across all 30 tiers. All values in
+the run stayed finite; no `NaN`, `Infinity`, or negative balances.
+
+## Expansion 26 — Aetheric Loom
 
 Aetheric Loom is the twentieth reset rung. It reads lifetime Firmaments rather
 than the spendable bank, grants Loomshards from its threshold, and wipes the

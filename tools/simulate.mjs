@@ -41,6 +41,7 @@ const keystoneTimes = [];
 const cadenceTimes = [];
 const anchorTimes = [];
 let firstTetherTime = null;
+let firstCapacitanceTime = null;
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -300,6 +301,35 @@ function manualPurchases(s, t) {
       if (E.canAnchor(s) && E.buyAnchor(s).ok) {
         anchorTimes.push(t);
         if (levels === 0) note("first anchor", t, s);
+      }
+    }
+    // Capacitance couples Flux into Aether on each tier. The bot buys the
+    // cheapest affordable level per pass; the linear effect against the 1e12x
+    // Aether / 1e6x Flux cost curve gives honest stagnation.
+    if (E.capacitanceUnlocked(s)) {
+      let bought = 0;
+      for (let guard = 0; guard < 20; guard++) {
+        let best = -1;
+        let bestRatio = null;
+        for (let i = 0; i < C.GEN_COUNT; i++) {
+          if (s.gens[i] < 1) continue;
+          const cost = E.capacitorCost(s, i);
+          if (s.aether.lt(cost.aether) || s.flux.lt(cost.flux)) continue;
+          const mult = E.capacitorMult(s, i);
+          const next = D(1).add(D(C.CAP_POWER * (s.capacitors[i] + 1) * 2));
+          const gain = next.div(mult);
+          const price = cost.aether.mul(cost.flux);
+          const ratio = gain.log10().div(price.log10().add(1));
+          if (bestRatio === null || ratio.gt(bestRatio)) {
+            bestRatio = ratio;
+            best = i;
+          }
+        }
+        if (best < 0) break;
+        if (E.buyCapacitor(s, best).ok) {
+          bought++;
+          if (firstCapacitanceTime === null) firstCapacitanceTime = t;
+        } else break;
       }
     }
     // Tethers are not gated by a Convergence cycle. A manual player may buy an
@@ -734,6 +764,8 @@ console.log("  cadences      ", E.cadencesOf(s) + "/" + C.CADENCE_MAX_LEVELS, "m
 console.log("  anchors       ", E.anchorsOf(s) + "/" + C.ANCHOR_MAX_LEVELS, "first milestone at " + E.milestoneFirst(s) + " units");
 console.log("  tethers       ", E.tetherTotal(s) + "/" + ((C.GEN_COUNT - 1) * C.TETHER_MAX_LEVELS), "levels across", E.tetherCount(s) + "/" + (C.GEN_COUNT - 1), "links");
 if (firstTetherTime !== null) console.log("  first tether  ", fmt(firstTetherTime));
+console.log("  capacitors    ", E.capacitorLevels(s) + " levels across " + C.GEN_COUNT + " tiers");
+if (firstCapacitanceTime !== null) console.log("  first capacitor", fmt(firstCapacitanceTime));
 console.log("  unlock flags  ", E.UNLOCK_IDS.filter((id) => E.isUnlocked(s, id)).length, "/", E.UNLOCK_IDS.length);
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -1043,6 +1075,52 @@ for (const check of STAGNATION_SHOPS) {
     if (!falls(shallow, deep)) tetherFalling = false;
   }
   console.log("  tether value per level falls:", tetherFalling);
+}
+
+// ---- Aetheric Capacitance stagnation --------------------------------------
+//
+// Verify that every Capacitor level costs more Aether and more Flux than the
+// previous one on every tier, and that its linear benefit against the
+// geometric cost curve gives a monotonically falling value ratio.
+{
+  const fresh = E.createState(0);
+  fresh.weaves = C.CAPACITANCE_UNLOCK_WEAVES;
+  let capacitorFalling = true;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    fresh.gens[i] = 25;
+  }
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    let previousAether = null;
+    let previousFlux = null;
+    for (let level = 0; level < 200; level++) {
+      fresh.capacitors[i] = level;
+      const cost = E.capacitorCost(fresh, i);
+      if (previousAether !== null) {
+        if (!cost.aether.gt(previousAether) || !cost.flux.gt(previousFlux)) {
+          capacitorFalling = false;
+        }
+      }
+      previousAether = cost.aether;
+      previousFlux = cost.flux;
+    }
+  }
+  // Value ratio: the effect of one more level divided by the cost of that level.
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    let previous = null;
+    for (let level = 0; level < 200; level++) {
+      fresh.capacitors[i] = level;
+      const mult = E.capacitorMult(fresh, i);
+      fresh.capacitors[i] = level + 1;
+      const next = E.capacitorMult(fresh, i);
+      const gain = next.div(mult);
+      const cost = E.capacitorCost(fresh, i);
+      const value = gain.log10().div(cost.aether.log10().add(cost.flux.log10()).add(1));
+      if (previous !== null && !value.lt(previous)) capacitorFalling = false;
+      previous = value;
+    }
+    fresh.capacitors[i] = 0;
+  }
+  console.log("  capacitor value per level falls:", capacitorFalling);
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;

@@ -746,6 +746,7 @@ export class UI {
       res: () => this._res(now),
       lattice: () => this._lattice(now),
       tethers: () => this._tethers(),
+      capacitance: () => this._capacitance(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -887,6 +888,7 @@ export class UI {
       ...SHOPS.map((def) => ({ id: def.section, label: def.nav, unlock: def.unlock })),
       { id: "lattice", label: "Lattice", unlock: "lattice" },
       { id: "tethers", label: "Tethers", unlock: "tethers" },
+      { id: "capacitance", label: "Capacitance", unlock: "capacitance" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -918,6 +920,13 @@ export class UI {
     if (group !== "permanent") return "";
     if (id === "lattice") return E.canWeave(s) || E.canKeystone(s) || E.canCadence(s) || E.canAnchor(s) ? "1" : "";
     if (id === "tethers") return this._tethersAffordable() ? "1" : "";
+    if (id === "capacitance") {
+      for (let i = 0; i < C.GEN_COUNT; i++) {
+        const cost = E.capacitorCost(s, i);
+        if (s.aether.gte(cost.aether) && s.flux.gte(cost.flux)) return "1";
+      }
+      return "";
+    }
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -953,6 +962,7 @@ export class UI {
     if (section === "conduits") return nav + this._conduits(now);
     if (section === "lattice") return nav + this._lattice(now);
     if (section === "tethers") return nav + this._tethers();
+    if (section === "capacitance") return nav + this._capacitance();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -1423,6 +1433,36 @@ export class UI {
       })}${rows}`;
   }
 
+  // ---- Aetheric Capacitance ------------------------------------------------
+
+  _capacitance() {
+    const s = this.state;
+    const unlocked = E.capacitanceUnlocked(s);
+    if (!unlocked) {
+      const need = `weave ${C.CAPACITANCE_UNLOCK_WEAVES} Lattice rules`;
+      return `<h2>Aetheric Capacitance</h2><p class="hint">Couple Flux to Aether on every tier. Need ${need}. You have ${fmtInt(s.weaves)}.</p>`;
+    }
+    let h = `<h2>Aetheric Capacitance <span class="count">${fmtInt(E.capacitorLevels(s))}/${fmtInt(C.GEN_COUNT * C.GEN_MILESTONE_MAX_STEPS)}</span></h2>
+      <p class="hint">Capacitors let Flux become Aether. Each level on a tier multiplies that tier's Aether output by <strong>1 + ${C.CAP_POWER}×level×(1 + milestone steps)</strong>. Costs grow 1e12× in Aether and 1e6× in Flux per level, while the effect grows linearly — so the value per price falls at every level and every weave depth.</p>`;
+    let totalLevels = 0;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      const level = s.capacitors[i] || 0;
+      totalLevels += level;
+      const mult = E.capacitorMult(s, i);
+      const cost = E.capacitorCost(s, i);
+      const afford = s.aether.gte(cost.aether) && s.flux.gte(cost.flux);
+      h += row({
+        title: C.GENERATORS[i].name,
+        count: `Lv ${fmtInt(level)}`,
+        desc: `Tier output ×${fmt(mult)}. Milestones now also lift Flux.`,
+        subs: [`Cost: ${fmt(cost.aether)} aether + ${fmt(cost.flux)} flux`],
+        afford,
+        actions: `<button data-action="buy-capacitor" data-i="${i}" ${afford ? "" : "disabled"}>Charge</button>`,
+      });
+    }
+    return h;
+  }
+
   // ---- generic permanent shop ---------------------------------------------
 
   _shop(section) {
@@ -1648,9 +1688,10 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "tethers", "vows", "edicts", "accords",
-  "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests",
-  "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts",
+  "res", "conduits", "attune", "laws", "lattice", "tethers", "capacitance",
+  "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
+  "seals", "mandates", "crests", "crowns", "mirrors", "verdicts",
+  "firmamentEdicts", "loomEdicts",
 ];
 
 // Lifetime companion of each recorded currency (used by the records table).
