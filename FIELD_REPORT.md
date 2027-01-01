@@ -1,6 +1,216 @@
 # Aetherbound expansion field report
 
-## Expansion 29 — Aetheric Convection
+## Expansion 30 — Growing Breach
+
+Growing Breach is a permanent, **self-funded cross-tier field**: setting two
+Lattice Anchors reveals 29 conduits, and every charged level multiplies *all*
+Aether production by `1 + 0.05 × levels × resonancePrice(levels)`, where
+`resonancePrice(L) = 1e12 × 100^L`. The dual price is charged atomically —
+Resonance as above, and Aether at `resonancePrice × 1e3 ×
+lifetimeEssence^(1 − 0.9^L)`, so lifetime Essence becomes a stronger but
+saturating throttle (exponent `0 → 0.1 → 0.19 → … → 1`) and the Aether price
+ratio per level is never below the 100× Resonance ratio. Because the effect is
+linear in level while both prices are geometric, value per price falls at
+every level and every Essence total; levels are unbounded and there is no
+softcap. Save version 30 adds the `breaches` array and the Breach Relay
+(Essence group, immediately before Realization); the frozen v29 relay layout
+is remapped by identity, so Loom stays final and the new slot starts off.
+
+This expansion is also the scheduled resolution of the inherited debt flagged
+in the Expansion 29 report below: **Anchor #2 and all Tethers were hard-gated
+for a full day by exponent coupling**, and the v29 matched control reproduced
+exactly that stalled state (Anchors `1/3`, Tethers `0/87`). The coupling is
+fixed at the root, not softcapped (see (c)).
+
+### (a) Files read and architecture status
+
+Read before wiring: `package.json`, `ARCHITECTURE.md`, `README.md`, `AUDIT.md`,
+`FIELD_REPORT.md`, `js/config.js`, `js/decimal.js`, `js/format.js`,
+`js/engine.js`, `js/state.js`, `js/ui.js`, `js/main.js`, `index.html`,
+`css/style.css`, `tools/serve.mjs`, `tools/simulate.mjs`,
+`test/relay-fixtures.js`, `test/expansion24.test.js`, `test/expansion25.test.js`,
+`test/expansion29.test.js`, `test/ui.test.js`. `ARCHITECTURE.md` was present
+and is updated at the end (save version 30, relay count 30 → 31, the Breach
+section, and the v30 migration paragraph). The root fixes were applied before
+the new layer's constants were tuned, and the 24-hour v29 control
+(`/tmp/control-24h-v29.log`, copied before any edit) reproduced the stalled
+Anchors/Tethers state the diagnosis below cites. `js/decimal.js` and
+`js/format.js` were reused as-is; no helper or formatter was duplicated.
+
+### (b) Rot, orphans, redundancies and duct tape removed
+
+- **Exponent coupling removed at the root (no softcap added).** Anchor no
+  longer multiplies the Lattice's `1e10^weaves` weave price by `1000^level`;
+  Tether Resonance no longer inherits the target tier's deep-stack Aether
+  unit cost (`12^count` plus surcharge) nor the `4^weaves` / `2^weaves`
+  throttles. Each price now scales from the curve that actually bounds its
+  benefit (ladder origin for Anchor, predecessor milestone steps for Tether
+  Resonance). See (c) for the measured trajectory that forced this.
+- `test/relay-fixtures.js` gained the frozen **v29** literal layout, so the
+  v29 → v30 identity remap is pinned against a fixture that the live registry
+  cannot rewrite.
+- Tests that pinned the *old coupled formulas* were rewritten to pin the new
+  contracts instead: Anchor pricing (`test/expansion24.test.js`), Tether
+  pricing (`test/expansion25.test.js`), the Convection Relay's neighbour
+  (`test/expansion29.test.js`, now Breach before Realization), and the
+  round-trip relay pruning (`test/expansion3.test.js`, Breach pruned while
+  unearned). The Anchor/Tether simulator probes were re-based onto the same
+  contracts (level sweep instead of weave sweep, since neither price now
+  reads weave depth), and a Breach stagnation probe joined them.
+- Scripted orphan sweep after wiring: every `export function`/`const`/`class`
+  in `js/*.js` cross-referenced against modules, tests, tools and HTML
+  (**0 unused exports**), every CSS `#id`/`.class` against `js/ui.js` +
+  `js/main.js` + `index.html` (**0 stranded selectors**), every literal
+  `data-action` against the `main.js` map (**0 unhandled**), and every
+  `getElementById`/header node id against `index.html` (**0 missing**).
+- One real bug was caught by the new UI test and fixed in `js/ui.js`: the
+  Breach panel referenced `Decimal.max` while only `D` was imported. The
+  import now brings in `Decimal` from the existing `js/decimal.js` module —
+  no new helper was created.
+- `tools/serve.mjs` is untouched: `fileURLToPath` handling, `0.0.0.0`
+  binding and localhost logging are preserved.
+
+### (c) Bugs squashed and root curves
+
+The inherited-debt diagnosis from the v29 control, priced-vs-bank:
+
+| Time | Trap | Numbers |
+| --- | --- | --- |
+| 120 m | Anchor #2 Resonance half | price `3.095e29` vs bank `5.698e28` — short ×~5.4 |
+| 150 m | Anchor #2 Resonance half | affordable by now (`3.169e30` vs `8.553e31`) |
+| 120 m–24 h | Anchor Aether half | `weaveAether × 1000^anchors` stays ~`1e3500` ahead of a fresh run's income for the whole day; Anchors stall at `1/3` |
+| 24 h control | Tethers | `0/87` — the Resonance half, priced from the target's Aether unit cost, sits ~`1e37` above any bank the economy ever holds |
+
+Causal chain: the Lattice weave curve (`1e10^weaves`) leaked into Anchor's
+price, and Anchor's `1000^anchors` leaked on top of that; separately, Tether
+Resonance was priced in *Aether units* (`genUnitCost × 12^count`), importing
+deep-stack surcharges from a currency (Resonance) whose banks are orders of
+magnitude smaller. Both are instances of the same fault — a `base^count`
+throttle from one layer pricing an adjacent tier.
+
+Root fixes:
+
+- **Anchor** is priced at the origin of the ladder it shifts: tier `k−1` at
+  its first-milestone count, `baseCost(k−1) × GEN_COST_MULT^GEN_MILESTONE_FIRST
+  × MULT^k` (`1000^k` Aether, `10^k` Resonance). Pricing from the tier's
+  *current* unit cost was tried first and rejected by measurement: a
+  4000-deep tier-0 stack prices its next unit near `12^4000`, which is the
+  same wall in a different currency. The ladder origin is the curve that
+  bounds the bounded milestone benefit, so it is the honest anchor.
+- **Tether Resonance** is priced from the predecessor's milestone *steps* —
+  the benefit driver — as `1e4 × (1e4)^steps × 2^(i−1) × 100^level`. The
+  Aether half keeps the target unit price × predecessor `1.15^count` depth
+  throttle, which is the curve that bounds a linear-in-steps benefit. The
+  `4^weaves` / `2^weaves` multipliers are deleted from config and engine.
+- **Breach's own throttle** is the pair above: a geometric Resonance ladder
+  and a saturating lifetime-Essence exponent on the Aether half. The exponent
+  rises toward 1 as levels accumulate, so the Aether ratio per level is
+  always ≥ the 100× Resonance ratio — Essence can never make deeper levels
+  cheaper, and there is no cap to hide behind.
+
+### (d) New mechanics, tiers and gating
+
+| Constant | Value | Role |
+|---|---|---|\n| `BREACH_UNLOCK_ANCHORS` | `2` | Lattice Anchors required (same gate as Tethers) |
+| `BREACH_COUNT` | `29` | Cross-tier conduits (tier `i` → `i+1`) |
+| `BREACH_POWER` | `0.05` | Multiplier = `1 + POWER × L × resonancePrice(L)` |
+| `BREACH_RESONANCE_BASE` / `_MULT` | `1e12` / `100` | Resonance price per level |
+| `BREACH_AETHER_PER_RESONANCE` | `1e3` | Aether half before Essence scale |
+| `BREACH_ESSENCE_DECAY` | `0.9` | Exponent `1 − 0.9^L` saturates toward 1 |
+| `BREACH_RELAY_ESSENCE_RESERVE` | `1e6` | Banked Essence the relay never touches |
+| `BREACH_RELAY_*_RESERVE` | `100` / `20` | Aether / Resonance reserve multiples |
+| `BREACH_MAX_LEVELS` | `1e6` | Tamper clamp on the saved array |
+
+Gating: `anchorsOf(s) >= 2`, persisted as `unlocks.breach` so resets never
+hide it; the deserializer clears levels and relay ownership without the
+two-Anchor prerequisite (Anchors are permanent, so the current prerequisite
+is sufficient after any reset). The multiplier folds into `globalMult`, so
+panels, relays, the simulator and the economy cannot disagree. The Breach
+Relay sits in the Essence group immediately before Realization and charges
+the shallowest conduit one level per pass, out of reserve on all three
+currencies.
+
+### (e) Visual craft, progressive disclosure and navigation
+
+- New **Breach** chip in the progression strip, a header tile (`×field`,
+  `N conduits`) that stays hidden until the second Anchor is set, a Permanent
+  sub-tab with an affordability badge, and a Records row.
+- The panel is a locked teaser ("Two Lattice Anchors open the cross-tier
+  Breach conduits…") until the layer opens, then shows the installed field,
+  the next dual price with the live Essence exponent, and one row per
+  **charged** conduit. At most **one** dormant conduit is teased, never the
+  whole locked ladder — the same discipline as every other layer.
+- New `--breach: #7ce6d8` signature, applied through the existing
+  `.res.<layer>` / `.row[data-layer]` conventions; the delegated
+  `buy-breach` action charges the shallowest conduit, exactly like the relay.
+- The expansion number appears nowhere in the UI; the UI test asserts the
+  Breach panel never renders it.
+
+### (f) Exact test and simulation outcomes
+
+| Check | Result |
+| --- | --- |
+| `npm test` | **640 passed, 0 failed, 0 skipped** in ~7 s (624 baseline + 15 in `test/expansion30.test.js` + 1 UI disclosure test) |
+| Orphan sweep (exports, CSS, DOM ids, actions) | 0 unused exports, 0 stranded selectors, 0 unhandled actions, 0 missing DOM ids |
+| Save migration (v29 → v30) | `breaches` zeroed; frozen 30-ID layout remapped by identity; every historical flag asserted by ID; Loom stays final; unearned claims pruned |
+
+Default 24-hour gate run (no flags, no bypasses, real `tick`/`runAutomation`/
+resets, exit 0 in **79 s** wall clock):
+
+| Metric | Result |
+| --- | ---: |
+| Lifetime Aether | `1.004e7696` |
+| Convergences / gap | `860`, median 2 m |
+| Generator tiers used | `30/30` |
+| Unlock flags | `24/48` |
+| Lattice weaves / milestone power | `353` / `×54.2` |
+| Keystones / Cadences / Anchors | `3/3`, `2/3`, **`3/3`** (was `1/3` in v29) |
+| **First Anchor #2 / Anchor #3** | **`1 h 53 m` / `2 h 5 m`** |
+| **Tethers** | **`12/87` levels across 4/29 links, first at `1 h 53 m`** (was `0/87`) |
+| **Breaches** | **`102` levels across 29/29 conduits, field `×5.100e216`** |
+| **First Breach unlock / purchase** | **`1 h 53 m` / `1 h 53 m`** |
+| Unbinding / Realization / Confluence / Apotheosis | `5` / `2` / `1 @ 16 h 37 m` / `1 @ 16 h 38 m` |
+| Convection | `1050` levels (unchanged), first at `6 h 58 m` |
+| Firmaments / Loomshards | `0` / `0` (multi-day gate intact, unchanged from v29) |
+| Stagnation probes | every sink `true`, including `breach value per level falls: true` |
+| Numerical hygiene | no `NaN`, `Infinity`, negative balance or div-by-zero in the log |
+
+**The newest layer was genuinely exercised**: it unlocked the moment the
+second Anchor was set at 1 h 53 m, was charged in the same minute, and 102
+levels were installed across the remaining 22 hours — no fixture, no
+hardcoded flag, no bypassed unlock condition. The bot's manual Breach
+purchase is the same panel action a player uses (shallowest conduit,
+affordability rechecked by the engine), and the Tether setup purchase is a
+real `buyGen` for one target unit through the real generator price.
+
+Matched ablation (`SIM_BREACH=0`, identical policy, 74 s, exit 0): **0**
+Breach levels, lifetime Aether `2.096e7441` (vs `1.004e7696` default — the
+Breach is worth ~`10^255` lifetime Aether at the day horizon), Unbinding #1
+at 3 h 52 m (vs 3 h 20 m), Confluence/Apotheosis at 17 h 10 m (vs 16 h 37 m),
+Anchors still `3/3` and Tethers `13/87` — confirming the Anchor/Tether root
+fixes hold with the Breach off, and every other delta is the Breach's own
+effect. Against the preserved v29 control (`Anchors 1/3`, `Tethers 0/87`,
+lifetime `1.278e7434`, Apotheosis at 17 h 17 m), the default run reaches the
+same reset rungs earlier and exercises both previously dead layers.
+
+### Open items
+
+- **Zenith-and-deeper resets and the Loom remain beyond the 24-hour gate**
+  (Firmaments/Loomshards `0` in the default run, the ablation, and the v29
+  control alike). This is the pre-existing multi-day pacing of the deep
+  ladder, unchanged by this expansion and recorded here rather than hidden:
+  the 24-hour run reaches Apotheosis and exercises every layer up to the
+  newest one, but Zenith → Loom is a multi-day climb by design.
+- **Tether breadth is still eligibility-bound, not price-bound.** Links need
+  both adjacent tiers fielded with a predecessor milestone; the default bot
+  fields that setup through a real purchase, but deep tiers stay at one unit
+  for long stretches, so only 4–5 links are ever eligible at once. The price
+  wall is gone (Tethers `0/87 → 12/87`); widening eligibility further is a
+  bot-policy question, not an engine gate.
+- **DOM rebuilds.** Unchanged: panel HTML is regenerated on the 400 ms render
+  and only changed rows are patched in. Known gap, not a completed item.
+
+## Expansion 29 — Aetheric Convection (previous)
 
 Aetheric Convection is a permanent, **per-tier stack-depth amplifier**: the first
 Realization reveals it, and from then on every level multiplies one tier's Aether

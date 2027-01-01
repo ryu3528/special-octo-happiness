@@ -9,6 +9,7 @@
   --accent-2: #7ee0a8;
   --tether: #d09bff;
   --convection: #ff8a72;
+  --breach: #7ce6d8;
   --loom: #ff9fdf;
   --warn: #ffb86b;
   --disabled: #3a4451;
@@ -53,6 +54,8 @@ header {
 .res.tethers .res-value { color: var(--tether); }
 .res.convection .res-value { color: var(--convection); }
 .res.convection .res-rate { color: var(--convection); opacity: 0.8; }
+.res.breach .res-value { color: var(--breach); }
+.res.breach .res-rate { color: var(--breach); opacity: 0.8; }
 .res.tethers .res-rate { color: var(--tether); opacity: 0.8; }
 #res-loomshards .res-value { color: var(--loom); }
 #res-loomshards .res-rate { color: var(--loom); opacity: 0.8; }
@@ -218,6 +221,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .row[data-layer="tether"] .count { color: var(--tether); }
 .row[data-layer="convection"] { border-left: 3px solid var(--convection); }
 .row[data-layer="convection"] .count { color: var(--convection); }
+.row[data-layer="breach"] { border-left: 3px solid var(--breach); }
+.row[data-layer="breach"] .count { color: var(--breach); }
 
 .gauge {
   position: relative;

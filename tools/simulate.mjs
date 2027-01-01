@@ -17,6 +17,7 @@
  *      SIM_TETHER_POLICY=1 npm run simulate  (deliberate adjacent-link development)
  *      SIM_TETHER_POLICY=1 SIM_TETHER=0 npm run simulate  (matched control)
  *      SIM_CONVECTION=0 npm run simulate     (measures the run without Aetheric Convection)
+ *      SIM_BREACH=0 npm run simulate         (measures the run without the Growing Breach)
  */
 
 import * as C from "../js/config.js";
@@ -37,6 +38,7 @@ const TETHER = process.env.SIM_TETHER !== "0"; // SIM_TETHER=0 measures the run 
 // Optional purchase policy for Tether balance runs. It changes only generator
 // ranking; resets and all other engine rules remain identical in both arms.
 const CONVECTION = process.env.SIM_CONVECTION !== "0"; // SIM_CONVECTION=0 measures the run without it
+const BREACH = process.env.SIM_BREACH !== "0"; // SIM_BREACH=0 measures the run without the Growing Breach
 const TETHER_POLICY = process.env.SIM_TETHER_POLICY === "1";
 const TETHER_POLICY_BOOST = 25;
 const keystoneTimes = [];
@@ -45,6 +47,8 @@ const anchorTimes = [];
 let firstTetherTime = null;
 let firstConvectionTime = null;
 const convectionTimes = [];
+let firstBreachTime = null;
+const breachTimes = [];
 let firstCapacitanceTime = null;
 let firstHarmonicTime = null;
 const milestones = [];
@@ -368,10 +372,41 @@ function manualPurchases(s, t) {
         }
       }
     }
+    // The Growing Breach is a permanent global field bought with banked
+    // Aether and Resonance once two Anchors are set. The bot charges the
+    // shallowest conduit whenever the dual price is affordable, exactly as a
+    // player working the panel would; the Breach Relay does the same out of
+    // reserve once owned.
+    if (BREACH && E.breachUnlocked(s)) {
+      const levels = E.breachLevels(s);
+      const cost = E.breachCost(s);
+      if (s.aether.gte(cost.aether) && s.resonance.gte(cost.resonance)) {
+        let link = 0;
+        for (let i = 1; i < C.BREACH_COUNT; i++) {
+          if (E.breachLevel(s, i) < E.breachLevel(s, link)) link = i;
+        }
+        if (E.buyBreach(s, link).ok) {
+          breachTimes.push(t);
+          if (firstBreachTime === null) {
+            firstBreachTime = t;
+            note("first breach", t, s);
+          }
+        }
+      }
+    }
     // Tethers are not gated by a Convergence cycle. A manual player may buy an
     // affordable link immediately; only the Relay uses the stricter surplus
     // reserve, so automation cannot drain the bank that generators need.
     if (TETHER && ANCHOR && CADENCE && E.tethersUnlocked(s)) {
+      // A player developing a link first fields one unit of the target tier;
+      // without a stream there is nothing to couple. One setup purchase per
+      // pass, through the real generator price, and the engine still decides
+      // eligibility on the next check.
+      for (let i = 1; i < C.GEN_COUNT; i++) {
+        if (E.tetherLevel(s, i) >= C.TETHER_MAX_LEVELS) continue;
+        if (s.gens[i] > 0 || E.tetherSteps(s, i) <= 0) continue;
+        if (s.aether.gte(E.genUnitCost(s, i)) && E.buyGen(s, i, 1).ok) break;
+      }
       const links = E.tetherTotal(s);
       let best = -1;
       let bestCost = null;
@@ -575,6 +610,7 @@ while (t < MAX_SECONDS) {
     E.tick(s, sub, t * 1000);
     const wovenBefore = s.weaves;
     const tethersBefore = E.tetherTotal(s);
+    const breachesBefore = E.breachLevels(s);
     // The control disables only Tether automation. It deliberately leaves
     // Anchor and every milestone formula untouched, making this a true A/B.
     E.runAutomation(s, t * 1000, {
@@ -584,6 +620,13 @@ while (t < MAX_SECONDS) {
     if (E.tetherTotal(s) > tethersBefore) {
       if (firstTetherTime === null) firstTetherTime = t;
       if (tethersBefore === 0) note("first tether", t, s);
+    }
+    if (BREACH && E.breachLevels(s) > breachesBefore) {
+      for (let b = breachesBefore; b < E.breachLevels(s); b++) breachTimes.push(t);
+      if (firstBreachTime === null) {
+        firstBreachTime = t;
+        note("first breach", t, s);
+      }
     }
     if (wovenBefore === 0 && s.weaves > 0) note("first weave", t, s);
     trackGenerators(s, t);
@@ -604,6 +647,7 @@ while (t < MAX_SECONDS) {
   for (let pass = 0; pass < 3; pass++) {
     for (const r of C.RELAYS) {
       if (!CONVECTION && r.id === "convection") continue; // matched control
+      if (!BREACH && r.id === "breach") continue; // matched control
       if (E.relayOwned(s, r.id)) continue;
       E.buyRelay(s, r.id);
     }
@@ -825,6 +869,17 @@ console.log("  cadences      ", E.cadencesOf(s) + "/" + C.CADENCE_MAX_LEVELS, "m
 console.log("  anchors       ", E.anchorsOf(s) + "/" + C.ANCHOR_MAX_LEVELS, "first milestone at " + E.milestoneFirst(s) + " units");
 console.log("  tethers       ", E.tetherTotal(s) + "/" + ((C.GEN_COUNT - 1) * C.TETHER_MAX_LEVELS), "levels across", E.tetherCount(s) + "/" + (C.GEN_COUNT - 1), "links");
 if (firstTetherTime !== null) console.log("  first tether  ", fmt(firstTetherTime));
+console.log("  breaches      ", E.breachLevels(s) + " levels across " +
+  s.breaches.filter((v) => v > 0).length + "/" + C.BREACH_COUNT + " conduits" +
+  ", links " + s.breaches.join(",") + " mult x" + E.breachMult(s).toString());
+if (firstBreachTime !== null) {
+  const shown = breachTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log("  first breach  " + fmt(firstBreachTime) +
+    " · breach levels bought " + breachTimes.length +
+    (breachTimes.length > 8 ? ` (first eight: ${shown})` : ` (${shown})`));
+} else {
+  console.log("  breaches       not purchased in this run");
+}
 console.log("  capacitors    ", E.capacitorLevels(s) + " levels across " + C.GEN_COUNT + " tiers");
 if (firstCapacitanceTime !== null) console.log("  first capacitor", fmt(firstCapacitanceTime));
 console.log("  convection    ", s.convection.join(","), "total " + E.convectionLevels(s),
@@ -1064,11 +1119,10 @@ for (const check of STAGNATION_SHOPS) {
   console.log("  cadence value per level falls:", cadenceFalling);
 }
 
-// Anchor only shifts the ladder's origin by a bounded factor, but its price
-// is anchored to the exponentially growing weave curve. Measure the best
-// incremental multiplier across several stacks as weave depth increases: the
-// benefit must fall faster than the price instead of becoming a free
-// late-game multiplier.
+// Anchor only shifts the ladder's origin by a bounded factor. Its price is
+// anchored to the tier whose milestones it shifts (genUnitCost(level-1) x
+// MULT^level), not to the weave curve, so the probe sweeps Anchor level at
+// several weave depths: every level must buy less than the one before it.
 {
   const COUNTS = [1e5, 1e6, 1e7];
   const valueAt = (weaves, level) => {
@@ -1091,9 +1145,9 @@ for (const check of STAGNATION_SHOPS) {
     return best.div(E.anchorCost(state).aether);
   };
   let anchorFalling = true;
-  for (let level = 0; level < C.ANCHOR_MAX_LEVELS; level++) {
+  for (const weaves of [25, 100, 400]) {
     let previous = null;
-    for (const weaves of [25, 50, 100, 200, 400, 800]) {
+    for (let level = 0; level < C.ANCHOR_MAX_LEVELS; level++) {
       const value = valueAt(weaves, level);
       if (previous !== null && value.gte(previous)) anchorFalling = false;
       previous = value;
@@ -1104,14 +1158,14 @@ for (const check of STAGNATION_SHOPS) {
 
 // Tether value per level is checked in both currencies. The deepest normal
 // milestone ladder is used so the probe covers the cap-boundary case, not just
-// an easy early link. Weave depth, level, and predecessor count must all make
-// value per price fall; the last check is the asymptotic predecessor-depth
-// test that prevents a huge lower tier from buying a cheap runaway coupling.
+// an easy early link. Level and predecessor count must make value per price
+// fall; the last check is the asymptotic predecessor-depth test that prevents
+// a huge lower tier from buying a cheap runaway coupling.
 {
-  const valueAt = (weaves, level, count = E.MAX_GEN_COUNT) => {
+  const valueAt = (level, count = E.MAX_GEN_COUNT) => {
     const state = E.createState(0);
     state.conv = C.LATTICE_UNLOCK_CONVERGENCE;
-    state.weaves = weaves;
+    state.weaves = 100;
     state.keystones = C.CADENCE_UNLOCK_KEYSTONES;
     state.cadences = C.CADENCE_MAX_LEVELS;
     state.anchors = C.ANCHOR_MAX_LEVELS;
@@ -1128,28 +1182,50 @@ for (const check of STAGNATION_SHOPS) {
   const falls = (previous, next) => previous === null ||
     (next.aether.lt(previous.aether) && next.resonance.lt(previous.resonance));
   let tetherFalling = true;
+  let previous = null;
   for (let level = 0; level < C.TETHER_MAX_LEVELS; level++) {
-    let previous = null;
-    for (const weaves of [25, 50, 100, 200, 400, 800]) {
-      const value = valueAt(weaves, level);
-      if (!falls(previous, value)) tetherFalling = false;
-      previous = value;
-    }
-  }
-  for (const weaves of [25, 100, 400]) {
-    let previous = null;
-    for (let level = 0; level < C.TETHER_MAX_LEVELS; level++) {
-      const value = valueAt(weaves, level);
-      if (!falls(previous, value)) tetherFalling = false;
-      previous = value;
-    }
+    const value = valueAt(level);
+    if (!falls(previous, value)) tetherFalling = false;
+    previous = value;
   }
   for (let level = 0; level < C.TETHER_MAX_LEVELS; level++) {
-    const shallow = valueAt(100, level, 1e6);
-    const deep = valueAt(100, level, E.MAX_GEN_COUNT);
+    const shallow = valueAt(level, 1e6);
+    const deep = valueAt(level, E.MAX_GEN_COUNT);
     if (!falls(shallow, deep)) tetherFalling = false;
   }
   console.log("  tether value per level falls:", tetherFalling);
+}
+
+// ---- Growing Breach stagnation ---------------------------------------------
+// The Breach pays a linear multiplier (1 + BREACH_POWER x L x resonancePrice)
+// against a geometric Resonance price and an Essence-damped Aether price.
+// Sweeping level and lifetime Essence must make value per price fall in both.
+{
+  const valueAt = (level, essence) => {
+    const state = E.createState(0);
+    state.weaves = C.BREACH_UNLOCK_ANCHORS * 10;
+    state.anchors = C.BREACH_UNLOCK_ANCHORS;
+    state.breaches[0] = level;
+    state.essenceTotal = D(essence);
+    const cost = E.breachCost(state);
+    const before = E.breachMult(state);
+    state.breaches[0] = level + 1;
+    const after = E.breachMult(state);
+    const gain = after.div(before).sub(1);
+    return { aether: gain.div(cost.aether), resonance: gain.div(cost.resonance) };
+  };
+  const falls = (previous, next) => previous === null ||
+    (next.aether.lt(previous.aether) && next.resonance.lt(previous.resonance));
+  let breachFalling = true;
+  for (const essence of ["1e6", "1e20", "1e100", "1e1000"]) {
+    let previous = null;
+    for (let level = 0; level < 20; level++) {
+      const value = valueAt(level, essence);
+      if (!falls(previous, value)) breachFalling = false;
+      previous = value;
+    }
+  }
+  console.log("  breach value per level falls:", breachFalling);
 }
 
 // ---- Aetheric Capacitance stagnation --------------------------------------

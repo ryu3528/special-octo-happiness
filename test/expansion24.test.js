@@ -126,17 +126,27 @@ test("milestone multipliers do not mix cache entries across first thresholds", (
   assert.equal(E.genMilestoneMultFor(100, power, step, 25).toNumber(), power ** 3);
 });
 
-test("Anchor prices rise geometrically on both currencies", () => {
+test("Anchor prices rise geometrically on both currencies, anchored to tier depth", () => {
   const s = lattice({ anchors: 0 });
   const first = E.anchorCost(s);
   s.anchors = 1;
   const second = E.anchorCost(s);
   s.anchors = 2;
   const third = E.anchorCost(s);
-  assert.equal(second.aether.div(first.aether).toNumber(), C.ANCHOR_AETHER_PRICE_MULT);
-  assert.equal(third.aether.div(second.aether).toNumber(), C.ANCHOR_AETHER_PRICE_MULT);
-  assert.equal(second.resonance.div(first.resonance).toNumber(), C.ANCHOR_RESONANCE_PRICE_MULT);
-  assert.equal(third.resonance.div(second.resonance).toNumber(), C.ANCHOR_RESONANCE_PRICE_MULT);
+  // Anchor #k is priced at tier (k-1)'s ladder origin: baseCost x
+  // GEN_COST_MULT^GEN_MILESTONE_FIRST x MULT^k. No inherited Lattice
+  // `weave x 1000^anchors` wall, and no deep-count `12^count` import.
+  const origin = (tier) => D(C.GENERATORS[tier].baseCost)
+    .mul(D(C.GEN_COST_MULT).pow(C.GEN_MILESTONE_FIRST));
+  assert.equal(first.aether.toString(),
+    origin(0).mul(C.ANCHOR_AETHER_PRICE_MULT).toString());
+  assert.equal(second.aether.toString(),
+    origin(1).mul(C.ANCHOR_AETHER_PRICE_MULT ** 2).toString());
+  assert.equal(third.aether.toString(),
+    origin(2).mul(C.ANCHOR_AETHER_PRICE_MULT ** 3).toString());
+  assert.ok(second.aether.gt(first.aether) && third.aether.gt(second.aether));
+  assert.equal(second.resonance.div(first.resonance).toNumber(),
+    origin(1).div(origin(0)).toNumber() * C.ANCHOR_RESONANCE_PRICE_MULT);
   // Aether scales far steeper than Resonance, keeping it sovereign.
   assert.ok(C.ANCHOR_AETHER_PRICE_MULT > C.ANCHOR_RESONANCE_PRICE_MULT);
 });
@@ -205,10 +215,10 @@ test("locked and capped Anchor purchases charge nothing", () => {
   assert.equal(capped.aether.toString(), before.toString());
 });
 
-test("Anchor value per aether falls as weave depth grows", () => {
+test("Anchor value per aether falls as Anchor level grows", () => {
   const COUNTS = [1e5, 1e6, 1e7];
-  const valueAt = (weaves, level) => {
-    const state = lattice({ weaves, anchors: level });
+  const valueAt = (level) => {
+    const state = lattice({ anchors: level });
     const next = { ...state, anchors: level + 1 };
     const power = E.milestonePower(state).toNumber();
     const step = E.milestoneStep(state);
@@ -221,16 +231,12 @@ test("Anchor value per aether falls as weave depth grows", () => {
     }
     return best.div(E.anchorCost(state).aether);
   };
+  let previous = null;
   for (let level = 0; level < C.ANCHOR_MAX_LEVELS; level++) {
-    let previous = null;
-    for (const weaves of [25, 50, 100, 200, 400, 800]) {
-      const value = valueAt(weaves, level);
-      assert.ok(value.gte(0), `finite non-negative value at level ${level}, weaves ${weaves}`);
-      if (previous !== null) {
-        assert.ok(value.lt(previous), `level ${level}, weaves ${weaves}`);
-      }
-      previous = value;
-    }
+    const value = valueAt(level);
+    assert.ok(value.gte(0), `finite non-negative value at level ${level}`);
+    if (previous !== null) assert.ok(value.lt(previous), `level ${level}`);
+    previous = value;
   }
 });
 

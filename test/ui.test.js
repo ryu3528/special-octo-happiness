@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts", "lattice", "tethers", "capacitance", "harmonics", "convection"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts", "lattice", "tethers", "capacitance", "harmonics", "convection", "breach"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -606,6 +606,56 @@ test("the Convection panel is a locked teaser until the first Realization", () =
   assert.match(after, /Lv 3/);
   assert.match(after, /3 levels/);
   assertClean(after, "convection-live");
+});
+
+test("the Breach panel is a locked teaser until two Anchors are set", () => {
+  const fresh = E.createState(1000);
+  const lockedUI = new UI(fresh, anyAction);
+  lockedUI.tab = "breach";
+  lockedUI.renderView();
+  const locked = lockedUI.el.view.innerHTML;
+  assert.match(locked, /Growing Breach/);
+  assert.match(locked, /two Lattice Anchors/i);
+  assert.doesNotMatch(locked, /buy-breach/);
+  assert.doesNotMatch(freshUI_strip(fresh), /Growing Breach/);
+
+  // The header tile appears the moment the second Anchor is set.
+  const s = E.createState(1000);
+  s.anchors = 2;
+  s.aether = D("1e1000");
+  s.runAether = s.aether;
+  s.lifeAether = s.aether;
+  s.resonance = D("1e1000");
+  s.essence = D("1e9");
+  s.essenceTotal = D("1e12");
+  E.syncUnlocks(s);
+  const ui = new UI(s, anyAction);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-breach").classList.contains("hidden"), false);
+  assert.match(getEl("breach").textContent, /^×1\.00$/);
+  assert.equal(getEl("breachSub").textContent, "0 conduits");
+
+  ui.tab = "breach";
+  ui.renderView();
+  const html = ui.el.view.innerHTML;
+  assert.match(html, /data-action="buy-breach"/);
+  assert.match(html, /Charge/);
+  // Only the next dormant conduit is teased, never the whole locked ladder.
+  assert.equal((html.match(/Dormant/g) || []).length, 1);
+  assert.doesNotMatch(html, /Expansion\s*\[?30\]?/i);
+  assertClean(html, "breach");
+  assert.match(ui.el.expansions.innerHTML, /Growing Breach/);
+
+  // Installed levels move the header and the rows in the same render.
+  s.breaches[0] = 2;
+  ui.state = s;
+  ui.renderHeader(1000);
+  assert.equal(getEl("breachSub").textContent, "2 conduits");
+  ui.renderView();
+  const after = ui.el.view.innerHTML;
+  assert.match(after, /Lv 2/);
+  assert.match(after, /2 conduits/);
+  assertClean(after, "breach-live");
 });
 
 function freshUI_strip(s) {

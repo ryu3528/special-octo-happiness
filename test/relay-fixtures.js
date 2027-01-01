@@ -79,6 +79,13 @@ const LAYOUTS = Object.freeze({
     "apex", "paragon", "infinitude", "eternity", "zenith", "apotheosis",
     "confluence", "realize", "loom",
   ]),
+  29: Object.freeze([
+    "prime", "harmonic", "gen", "resonator", "upgrade", "amplifier", "conduit",
+    "condense", "lattice", "ascend", "singularity", "transcend", "converge",
+    "unbind", "firmament", "eschaton", "horizon", "summit", "pinnacle", "ultima",
+    "apex", "paragon", "infinitude", "eternity", "zenith", "apotheosis",
+    "confluence", "convection", "realize", "loom",
+  ]),
 });
 
 export function historicalRelays(version) {

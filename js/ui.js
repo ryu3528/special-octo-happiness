@@ -11,7 +11,7 @@
 
 import * as C from "./config.js";
 import * as E from "./engine.js";
-import { D } from "./decimal.js";
+import { D, Decimal } from "./decimal.js";
 import { fmt, fmtTime, fmtInt } from "./format.js";
 
 // Five broad workspaces replace the old ten-tab row. Related mechanics live in
@@ -42,6 +42,7 @@ const EXPANSIONS = [
   { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence.", unlock: "essence" },
   { name: "Equilibrium", tag: "Nova cycle", desc: "Vows spend banked Essence; Realization restarts every ladder for Novae.", unlock: "novae" },
   { name: "Aetheric Convection", tag: "Stack-depth output", desc: "Every Convection level multiplies a tier by the depth of its own Upgrade and Conduit stack.", unlock: "convection" },
+  { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
   { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth.", unlock: "aeons" },
   { name: "Apotheosis", tag: "Luminary cycle", desc: "This reset grants Luminaries; Accords spend Aether and Luminaries for permanent growth.", unlock: "luminaries" },
   { name: "Zenith", tag: "Zenith cycle", desc: "The reset above Apotheosis grants Zeniths; Decrees spend Aether and Zeniths.", unlock: "zeniths" },
@@ -118,6 +119,10 @@ const HEADER_FIELDS = [
     `×${fmt(E.convectionBestMult(s))}` },
   { key: "convectionSub", node: "convectionSub", group: "res-convection", unlock: "convection", value: (s) =>
     `${fmtInt(E.convectionLevels(s))} levels` },
+  { key: "breach", node: "breach", group: "res-breach", unlock: "breach", value: (s) =>
+    `×${fmt(E.breachMult(s))}` },
+  { key: "breachSub", node: "breachSub", group: "res-breach", unlock: "breach", value: (s) =>
+    `${fmtInt(E.breachLevels(s))} conduits` },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -755,6 +760,7 @@ export class UI {
       capacitance: () => this._capacitance(),
       harmonics: () => this._harmonics(),
       convection: () => this._convection(),
+      breach: () => this._breach(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -858,9 +864,17 @@ export class UI {
     return false;
   }
 
+  _breachAffordable() {
+    const s = this.state;
+    if (!this._unlocked("breach")) return false;
+    const cost = E.breachCost(s);
+    return s.aether.gte(cost.aether) && s.resonance.gte(cost.resonance);
+  }
+
   _shopsAffordable() {
     const s = this.state;
-    let n = this._tethersAffordable() + (this._convectionAffordable() ? 1 : 0);
+    let n = this._tethersAffordable() + (this._convectionAffordable() ? 1 : 0) +
+      (this._breachAffordable() ? 1 : 0);
     for (const def of SHOPS) {
       if (!this._unlocked(def.unlock)) continue;
       for (let i = 0; i < def.tracks.length; i++) {
@@ -909,6 +923,7 @@ export class UI {
       { id: "capacitance", label: "Capacitance", unlock: "capacitance" },
       { id: "harmonics", label: "Harmonics", unlock: "harmonics" },
       { id: "convection", label: "Convection", unlock: "convection" },
+      { id: "breach", label: "Breach", unlock: "breach" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -955,6 +970,7 @@ export class UI {
       return "";
     }
     if (id === "convection") return this._convectionAffordable() ? "1" : "";
+    if (id === "breach") return this._breachAffordable() ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -993,6 +1009,7 @@ export class UI {
     if (section === "capacitance") return nav + this._capacitance();
     if (section === "harmonics") return nav + this._harmonics();
     if (section === "convection") return nav + this._convection();
+    if (section === "breach") return nav + this._breach();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -1591,6 +1608,71 @@ export class UI {
     return h;
   }
 
+  // ---- Growing Breach -----------------------------------------------------
+
+  /**
+   * One row per cross-tier conduit. All conduits share one global Resonance
+   * price and one global Aether multiplier, so the panel shows the shared field
+   * above a compact, balanced ladder of the 29 links. Only the next dormant
+   * link is teased, matching every other progressive layer.
+   */
+  _breach() {
+    const s = this.state;
+    if (!this._unlocked("breach")) {
+      return `<h2>Growing Breach</h2>${row({
+        title: "Growing Breach",
+        count: "Locked",
+        desc: "Two Lattice Anchors open the cross-tier Breach conduits. Each level turns banked Essence, Aether and Resonance into a permanent global Aether field.",
+        subs: ["Climb to it: set two Lattice Anchors."],
+        locked: true,
+        parts: { layer: "breach" },
+      })}`;
+    }
+    const total = E.breachLevels(s);
+    const cost = E.breachCost(s);
+    const decay = 1 - Math.pow(C.BREACH_ESSENCE_DECAY, total);
+    const afford = E.breachUnlocked(s) && s.aether.gte(cost.aether) &&
+      s.resonance.gte(cost.resonance);
+    let h = `<h2>Growing Breach <span class="count">${fmtInt(total)} conduits</span></h2>
+      <p class="hint">Each Breach level multiplies <strong>all Aether</strong> by <strong>1 + ${C.BREACH_POWER} × levels × Resonance price</strong>. The Resonance price grows ${multLabel(C.BREACH_RESONANCE_MULT)} per level; the Aether price carries a lifetime-Essence exponent that rises toward 1 (now ${fmt(decay)}), so deep fields are throttled by everything Essence has ever earned. Both currencies are charged atomically and every level is worth less than the last.</p>
+      ${row({
+        title: "Installed Breach field",
+        count: `×${fmt(E.breachMult(s))}`,
+        desc: `Next level: ${fmt(cost.aether)} aether + ${fmt(cost.resonance)} Resonance`,
+        subs: [
+          `Banked Essence ${fmt(s.essence)} · lifetime ${fmt(Decimal.max(s.essenceTotal, s.essence))} → exponent ${fmt(decay)}`,
+          "Permanent: conduits survive every reset, including Firmament and Loom.",
+        ],
+        afford,
+        actions: `<button data-action="buy-breach"${afford ? "" : " disabled"}>Charge</button>`,
+        parts: { layer: "breach" },
+      })}`;
+    let teased = false;
+    for (let i = 0; i < C.BREACH_COUNT; i++) {
+      const level = E.breachLevel(s, i);
+      const lower = C.GENERATORS[i].name;
+      const upper = C.GENERATORS[i + 1].name;
+      if (level === 0 && !teased) {
+        teased = true;
+        h += row({
+          title: `Next conduit · ${lower} → ${upper}`,
+          count: "Dormant",
+          desc: `Charge one Breach level to open the ${lower} to ${upper} conduit.`,
+          locked: true,
+          parts: { layer: "breach" },
+        });
+      } else if (level > 0) {
+        h += row({
+          title: `${lower} → ${upper}`,
+          count: `Lv ${fmtInt(level)}`,
+          subs: [`Contributes ${fmtInt(level)} of ${fmtInt(total)} conduit levels to the shared field.`],
+          parts: { layer: "breach" },
+        });
+      }
+    }
+    return h;
+  }
+
   // ---- generic permanent shop ---------------------------------------------
 
   _shop(section) {
@@ -1790,6 +1872,14 @@ export class UI {
         ],
       });
     }
+    if (this._unlocked("breach")) {
+      h += row({
+        title: "Growing Breach",
+        subs: [
+          `${fmtInt(E.breachLevels(s))}/${C.BREACH_COUNT} conduits · global aether ×${fmt(E.breachMult(s))}`,
+        ],
+      });
+    }
     if (this._unlocked("tethers")) {
       h += row({
         title: "Aetheric Tethers",
@@ -1826,7 +1916,7 @@ export class UI {
 const PERMANENT_ORDER = [
   "res", "conduits", "attune", "laws", "lattice", "tethers", "capacitance",
   "harmonics",
-  "vows", "convection", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
+  "vows", "convection", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
   "seals", "mandates", "crests", "crowns", "mirrors", "verdicts",
   "firmamentEdicts", "loomEdicts",
 ];

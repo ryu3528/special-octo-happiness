@@ -130,14 +130,14 @@ test("the multiplier cache separates level and milestone-step domains", () => {
   assert.equal(E.tetherMult(b, 1).toString(), second);
 });
 
-test("both tether prices include target, predecessor, Lattice, tier, and level curves", () => {
+test("both tether prices include target, predecessor, tier, and level curves", () => {
   const s = tethered();
   const depth = D(C.GEN_COST_MULT).pow(s.gens[0]);
-  const expectedAether = E.genUnitCost(s, 1)
-    .mul(depth).mul(D(C.TETHER_WEAVE_AETHER_MULT).pow(E.weavesOf(s)))
-    .mul(D(C.TETHER_AETHER_BASE));
-  const expectedResonance = D(C.TETHER_WEAVE_RESONANCE_MULT).pow(E.weavesOf(s))
-    .mul(depth).mul(D(C.TETHER_RESONANCE_TIER_MULT).pow(0));
+  const target = E.genUnitCost(s, 1).mul(depth);
+  const expectedAether = target.mul(D(C.TETHER_AETHER_BASE));
+  const expectedResonance = D(C.TETHER_RESONANCE_BASE)
+    .mul(D(C.TETHER_RESONANCE_STEP_MULT).pow(E.tetherSteps(s, 1)))
+    .mul(D(C.TETHER_RESONANCE_TIER_MULT).pow(0));
   const first = E.tetherCost(s, 1);
   assert.equal(first.aether.toString(), expectedAether.toString());
   assert.equal(first.resonance.toString(), expectedResonance.toString());
