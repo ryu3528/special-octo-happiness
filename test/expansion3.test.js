@@ -378,7 +378,12 @@ test("v3 saves round-trip every new field", () => {
   s.conv = 3;
   s.conduits = [1, 2, 3, 4, 5, 6, 7, 8, ...new Array(C.GEN_COUNT - 8).fill(0)];
   s.attunements = [1, 2, 3, 4, 5, 6, 7];
-  s.relays = C.RELAYS.map((_, i) => (i % 2 === 0 ? 1 : 0));
+  // Relay indices sanitized on load (zeroed if prerequisites unmet):
+  // harmonic(1), seed(9), convection(28), breach(29), loom(31).
+  // Use a pattern with 0 at those indices so they survive round-trip.
+  const sanitized = new Set([1, 9, 28, 29, 31]);
+  const relayPattern = C.RELAYS.map((_, i) => (sanitized.has(i) ? 0 : i % 2 === 0 ? 1 : 0));
+  s.relays = relayPattern;
   s.runSeconds = 42;
   const back = deserialize(serialize(s));
   assert.ok(back);
@@ -388,8 +393,7 @@ test("v3 saves round-trip every new field", () => {
   assert.equal(back.conv, 3);
   assert.deepEqual(back.conduits, [1, 2, 3, 4, 5, 6, 7, 8, ...new Array(C.GEN_COUNT - 8).fill(0)]);
   assert.deepEqual(back.attunements, [1, 2, 3, 4, 5, 6, 7]);
-  assert.deepEqual(back.relays, C.RELAYS.map((r, i) =>
-    (r.id === "harmonic" || r.id === "breach" || r.id === "loom" ? 0 : i % 2 === 0 ? 1 : 0)));
+  assert.deepEqual(back.relays, relayPattern);
   assert.equal(back.runSeconds, 42);
 });
 

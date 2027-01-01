@@ -37,6 +37,7 @@ const EXPANSIONS = [
   { name: "Resonance", tag: "Permanent growth", desc: "Harmony, Conduits and Attunements turn every secondary currency back into aether.", unlock: "resonance" },
   { name: "Convergence", tag: "Axiom cycle", desc: "Convergence grants Axioms; Aether Laws spend Axioms and aether together.", unlock: "axioms" },
   { name: "Aetheric Lattice", tag: "Milestone power", desc: "Weaves, Keystones, Cadence and Anchor reshape the generator curve.", unlock: "lattice" },
+  { name: "Aetheric Seeds", tag: "Starting breadth", desc: "Permanent plantings sprout as generator units on every reset, keeping milestones and cross-tier links alive.", unlock: "seeds" },
   { name: "Aetheric Tethers", tag: "Cross-tier coupling", desc: "Predecessor milestones multiply the tier above, linking the whole generator ladder.", unlock: "tethers" },
   { name: "Aetheric Harmonics", tag: "Resonance field", desc: "Every Capacitor level raises the Harmonic Order; three Resonance tracks multiply all Aether.", unlock: "harmonics" },
   { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence.", unlock: "essence" },
@@ -116,6 +117,10 @@ const HEADER_FIELDS = [
   { key: "lattice", node: "lattice", group: "res-lattice", unlock: "lattice", value: (s) => `×${fmt(E.milestonePower(s))}` },
   { key: "latticeSub", node: "latticeSub", group: "res-lattice", unlock: "lattice", value: (s) =>
     `${fmtInt(E.weavesOf(s))} weaves${E.cadencesOf(s) > 0 ? ` · ${fmtInt(E.cadencesOf(s))} cadence` : ""}${E.anchorsOf(s) > 0 ? ` · ${fmtInt(E.anchorsOf(s))} anchor` : ""}` },
+  { key: "seeds", node: "seeds", group: "res-seeds", unlock: "seeds", value: (s) =>
+    `${fmtInt(E.seedTotal(s))} planted` },
+  { key: "seedSub", node: "seedSub", group: "res-seeds", unlock: "seeds", value: (s) =>
+    `${fmtInt(E.seedTiers(s))} tiers` },
   { key: "convection", node: "convection", group: "res-convection", unlock: "convection", value: (s) =>
     `×${fmt(E.convectionBestMult(s))}` },
   { key: "convectionSub", node: "convectionSub", group: "res-convection", unlock: "convection", value: (s) =>
@@ -761,6 +766,7 @@ export class UI {
       flux: () => this._flux(now),
       res: () => this._res(now),
       lattice: () => this._lattice(now),
+      seeds: () => this._seeds(),
       tethers: () => this._tethers(),
       capacitance: () => this._capacitance(),
       harmonics: () => this._harmonics(),
@@ -888,7 +894,8 @@ export class UI {
 
   _shopsAffordable() {
     const s = this.state;
-    let n = this._tethersAffordable() + (this._convectionAffordable() ? 1 : 0) +
+    let n = this._tethersAffordable() + this._seedsAffordable() +
+      (this._convectionAffordable() ? 1 : 0) +
       (this._prismsAffordable() ? 1 : 0) + (this._breachAffordable() ? 1 : 0);
     for (const def of SHOPS) {
       if (!this._unlocked(def.unlock)) continue;
@@ -903,6 +910,15 @@ export class UI {
       }
     }
     return n;
+  }
+
+  _seedsAffordable() {
+    const s = this.state;
+    if (!this._unlocked("seeds")) return 0;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      if (E.canSeed(s, i)) return 1;
+    }
+    return 0;
   }
 
   _tethersAffordable() {
@@ -1411,6 +1427,74 @@ export class UI {
     });
   }
 
+  // ---- Aetheric Seeds ------------------------------------------------------
+  //
+  // Permanent plantings on each tier. Level L grants L starting units at the
+  // start of every reset, so count milestones, Tether predecessor depth,
+  // Capacitor weighting and Prism eligibility rebuild immediately. The units
+  // themselves are ordinary run-scoped counts — they cost 1.15^n to extend and
+  // earn the same milestone power.
+  //
+  // Dual price is anchored to the tier's live unit cost (so Seeds never bypass
+  // the deep-stack surcharge) times a geometric level factor, while payoff is
+  // one linear unit. Value per price falls at every level and every stack
+  // depth. Purchases only pay off on the next reset, so players choose between
+  // current-run growth and post-reset breadth, and choose which tiers to plant.
+
+  _seeds() {
+    const s = this.state;
+    if (!this._unlocked("seeds")) {
+      return row({
+        title: "Aetheric Seeds",
+        count: "Locked",
+        desc: `Opens at your first Convergence. Seeds are permanent plantings that sprout as starting generator units on every reset, preserving milestones and cross-tier links.`,
+        locked: true,
+        parts: { layer: "seeds" },
+      });
+    }
+    let h = `<h2>Aetheric Seeds</h2>\n      <p class=\"hint\">A Seed is a permanent planting on one generator tier. Level L grants L starting units of that tier at the start of every run, so count milestones, Tether predecessor steps, Capacitor weighting and Prism eligibility rebuild immediately. The units themselves are ordinary run-scoped counts — they pay the same 1.15^n unit price and earn the same milestone power.</p>\n      <p class=\"hint\">Aether price is anchored to the tier's <strong>live unit cost</strong> (so a Seed can never bypass the deep-stack surcharge) times a geometric level factor. Resonance grows geometrically with a mild tier factor. Both prices grow geometrically while the effect adds one linear unit per level, so value per price falls at every level and every stack depth. Buying a Seed does nothing until the next reset: you choose between current-run growth and post-reset breadth, and which tiers to plant.</p>`;
+    let shown = 0;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      const level = E.seedLevel(s, i);
+      const cost = E.seedCost(s, i);
+      const can = E.canSeed(s, i);
+      const tierName = C.GENERATORS[i].name;
+      if (level > 0 || can || (i < 5 && shown < 3)) {
+        h += row({
+          title: `Seed: ${tierName}`,
+          count: level > 0 ? `Lv ${fmtInt(level)}` : "Unseeded",
+          desc: level > 0
+            ? `Starts every run with ${fmtInt(level)} ${tierName}. At ${fmtInt(level)} units this tier crosses ${fmtInt(E.genMilestoneSteps(level, E.milestoneStep(s), E.milestoneFirst(s)))} milestone${E.genMilestoneSteps(level, E.milestoneStep(s), E.milestoneFirst(s)) === 1 ? "" : "s"}.`
+            : `Plant the first level to start every run with 1 ${tierName}.`,
+          subs: level > 0
+            ? [
+                `Aether: ${fmt(cost.aether)} (anchored to ${fmt(E.genUnitCost(s, i))} unit price × ${fmtInt(level)} levels)`,
+                `Resonance: ${fmt(cost.resonance)}`,
+              ]
+            : [
+                `Aether: ${fmt(cost.aether)} (anchored to ${fmt(E.genUnitCost(s, i))} unit price)`,
+                `Resonance: ${fmt(cost.resonance)}`,
+              ],
+          afford: can,
+          actions: can
+            ? `<button data-action="buy-seed" data-i="${i}">Plant</button>`
+            : "",
+          parts: { layer: "seed" },
+        });
+        shown++;
+      }
+    }
+    if (shown === 0) {
+      h += row({
+        title: "Aetheric Seeds",
+        count: "Unseeded",
+        desc: "No tiers are affordable right now. Grow Aether and Resonance to plant.",
+        parts: { layer: "seed" },
+      });
+    }
+    return h;
+  }
+
   // ---- Aetheric Tethers ----------------------------------------------------
 
   /**
@@ -1489,7 +1573,7 @@ export class UI {
       });
     }
     return `<h2>Aetheric Tethers</h2>
-      <p class="hint">Tethers link adjacent generator tiers: at level L, n milestones reached by a <strong>predecessor</strong> give the tier above a ×(1 + ${C.TETHER_POWER} × L × n) Aether multiplier, up to ${C.TETHER_MAX_LEVELS} levels per link. They inherit the Lattice's milestone power (×${fmt(power)}), spacing (×${fmt(step)}) and first threshold (${fmtInt(first)} units), so breadth across the whole ladder compounds. Aether price tracks target units, predecessor depth and 4^weaves; Resonance tracks 2^weaves, tier depth and the same predecessor depth. Both prices outrun the coupling.</p>
+      <p class="hint">Tethers link adjacent generator tiers: at level L, n milestones reached by a <strong>predecessor</strong> give the tier above a ×(1 + ${C.TETHER_POWER} × L × n) Aether multiplier, up to ${C.TETHER_MAX_LEVELS} levels per link. They inherit the Lattice's milestone power (×${fmt(power)}), spacing (×${fmt(step)}) and first threshold (${fmtInt(first)} units), so breadth across the whole ladder compounds. Aether price tracks target units and predecessor depth; Resonance tracks tier depth and the same predecessor depth. Both prices outrun the coupling.</p>
       ${row({
         title: "Installed links",
         count: `${fmtInt(E.tetherCount(s))}/${fmtInt(C.GEN_COUNT - 1)}`,

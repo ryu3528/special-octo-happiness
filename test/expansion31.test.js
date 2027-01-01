@@ -26,7 +26,7 @@ const prismLive = () => {
 };
 
 test("the save format gains inert prism tracks and a safe default route", () => {
-  assert.equal(C.SAVE_VERSION, 31);
+  assert.equal(C.SAVE_VERSION, 32);
   const s = fresh();
   assert.equal(s.prisms.length, C.GEN_COUNT);
   assert.ok(s.prisms.every((level) => level === 0));

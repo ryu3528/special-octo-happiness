@@ -8,6 +8,7 @@
   --accent: #6cb6ff;
   --accent-2: #7ee0a8;
   --tether: #d09bff;
+  --seed: #9fe07a;
   --convection: #ff8a72;
   --prism: #f2c14e;
   --breach: #7ce6d8;
@@ -60,6 +61,8 @@ header {
 .res.breach .res-value { color: var(--breach); }
 .res.breach .res-rate { color: var(--breach); opacity: 0.8; }
 .res.tethers .res-rate { color: var(--tether); opacity: 0.8; }
+.res.seeds .res-value { color: var(--seed); }
+.res.seeds .res-rate { color: var(--seed); opacity: 0.8; }
 #res-loomshards .res-value { color: var(--loom); }
 #res-loomshards .res-rate { color: var(--loom); opacity: 0.8; }
 
@@ -222,6 +225,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .row.afford .row-actions button { border-color: rgba(126, 224, 168, 0.55); }
 .row[data-layer="tether"] { border-left: 3px solid var(--tether); }
 .row[data-layer="tether"] .count { color: var(--tether); }
+.row[data-layer="seed"] { border-left: 3px solid var(--seed); }
+.row[data-layer="seed"] .count { color: var(--seed); }
 .row[data-layer="convection"] { border-left: 3px solid var(--convection); }
 .row[data-layer="convection"] .count { color: var(--convection); }
 .row[data-layer="prism"] { border-left: 3px solid var(--prism); }
