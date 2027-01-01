@@ -139,6 +139,8 @@ See [FIELD_REPORT.md](FIELD_REPORT.md) for the current audit and simulation resu
 
 The **Aetheric Lattice** is the one permanent layer that is not a currency: it is bought with Aether and Resonance and raises the milestone rule itself.
 
+**Aetheric Capacitance** couples Flux into Aether. Once twenty-five Lattice rules are woven, each generator tier can hold Capacitor levels that multiply that tier's Aether output by `1 + 0.1 × level × (1 + milestone steps)`. The cost is dual: Aether grows `1e12×` and Flux grows `1e6×` per level, while the effect is linear in level and milestone steps. Generator count milestones now lift Flux output as well as Aether output, so Lattice investments compound into the Flux stream that funds Capacitor purchases. Levels are unbounded; the value per price falls monotonically at every level and every weave depth.
+
 Every secondary-currency sink either multiplies Aether directly or strengthens a production/reset path that returns to Aether.
 
 ## Infinite Aether Laws
@@ -406,7 +408,7 @@ SIM_SECONDS=60 npm run simulate
 
 It exited 0 with lifetime Aether `158`, Loomshards `0`, and no Aetheric Loom reached. Its finite-budget Loom Edict probe bought 24 levels from `1e1600` Aether/Loomshard budgets. This early-game smoke run does **not** establish deep-gate reachability.
 
-The default `npm run simulate` 24-hour progression run also completed with exit 0, reaching lifetime Aether `4.985e7422`, 835 Convergences, all 30 generator tiers, and 20/44 unlock flags. Firmaments and Loomshards remained `0`, so Aetheric Loom was **not reached**. The first Loom gate requires `1e24` lifetime Firmaments; this is a measured non-reachability result under the simulator's greedy policy, not a claim that the gate is impossible. See [FIELD_REPORT.md](FIELD_REPORT.md) for the full table.
+The default `npm run simulate` 24-hour progression run also completed with exit 0, reaching lifetime Aether `2.074e7429`, 835 Convergences, all 30 generator tiers, and 21/45 unlock flags. Aetheric Capacitance unlocked at 1 h 30 m alongside the first Lattice weave and finished the day with 2657 levels across the thirty tiers. Firmaments and Loomshards remained `0`, so Aetheric Loom was **not reached**. The first Loom gate requires `1e24` lifetime Firmaments; this is a measured non-reachability result under the simulator's greedy policy, not a claim that the gate is impossible. See [FIELD_REPORT.md](FIELD_REPORT.md) for the full table.
 
 A historical 24-hour `tools/simulate.mjs` run used the real economy and automation loops with an active greedy purchasing policy:
 
@@ -463,6 +465,7 @@ A historical 24-hour `tools/simulate.mjs` run used the real economy and automati
 | First Eschaton / Eschatons | beyond the 24-hour pacing window |
 | First Firmament / Firmaments | beyond the 24-hour pacing window |
 | First Aetheric Loom / Loomshards | not reached in the historical baseline |
+| First Aetheric Capacitance | 1 h 30 m |
 
 The first Convergence gap is 18 minutes; later gaps settle to a two-minute median under full automation. By 24 simulated hours the run reaches 831 Convergences, five Unbindings, two Realizations, one Confluence and one Apotheosis, with 353 Lattice weaves (milestone power ×54.2), 90 levels of every Aether Law, two levels of every Aeon Edict, two levels of every Luminary Accord, 865 Attunement levels and a lifetime total of `2.5e7407` Aether. All thirty generator tiers are used, and the early tiers carry 116 / 93 / 75 / 50 / 41 units, so their count milestones are live during normal play. The transfinite pair lands just after the Infinite Loom Engine (1 h 14 m and 1 h 16 m), the Ouroboros/Boundless pair follows at 1 h 17 m and 1 h 18 m, the Diagonal Engine and Ackermann Reactor land at 1 h 20 m and 1 h 21 m, the Busy Beaver Engine and Goodstein Reactor land at 1 h 22 m and 1 h 23 m, the Hydra Reactor and Graham Engine land at 1 h 25 m and 1 h 26 m, the TREE function engine at 1 h 27 m, the first Convergence at 1 h 29 m (which is also the first weave — the Lattice is earned there, not merely affordable), the Rayo Generator at 1 h 29 m, the Strong Critical Graph, Loader Number Engine, Fish Number Engine and Xi Function Reactor at 1 h 33 m, 1 h 35 m, 1 h 36 m and 1 h 38 m, the first Unbinding at 4 h 4 m, the first Realization at 7 h 42 m, the fourth Unbinding at 14 h 34 m, and Confluence and Apotheosis at 17 h 22 m. Each Realization still rebuilds the ladder beneath it. In that historical baseline, Zenith, Eternity, Infinitude, Paragon, Apex, Ultima, Pinnacle, Summit, Horizon, Eschaton, Firmament and Aetheric Loom remained beyond the day-scale loop: their first gates are lifetime `1e24` of the previous currency (`1e8` Infinitudes), so they are patient long-term targets rather than rapid reset sweeps. This is historical pacing context, not a current Loom reachability claim.
 
@@ -475,7 +478,7 @@ Finite-budget stagnation probes remain bounded: 1e14 Aether buys 56 Upgrade leve
 ## Development
 
 ```bash
-npm test                         # 589 unit, migration, UI, and wiring tests
+npm test                         # 599 unit, migration, UI, and wiring tests
 SIM_SECONDS=60 npm run simulate  # bounded early-game Loom smoke run
 npm run simulate                 # one simulated day (intentionally intensive)
 SIM_SECONDS=21600 npm run simulate   # six simulated hours

@@ -31,7 +31,7 @@ const finiteDecimal = (value) => Number.isFinite(value.m) && !value.isNegative()
 
 test("the save format gains an inert per-tier tether track without moving relay slots", () => {
   const s = fresh();
-  assert.equal(C.SAVE_VERSION, 26);
+  assert.ok(C.SAVE_VERSION >= 26);
   assert.equal(s.tethers.length, C.GEN_COUNT);
   assert.ok(s.tethers.every((level) => level === 0));
   assert.equal(E.tetherCount(s), 0);

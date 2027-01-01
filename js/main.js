@@ -231,6 +231,16 @@ const ui = new UI(state, {
     const r = E.buyLoomEdict(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Loomshards");
   },
+  "buy-capacitor": (d) => {
+    const i = Number(d.i);
+    const r = E.buyCapacitor(state, i);
+    if (!r.ok) {
+      if (r.reason === "locked") ui.toast("Capacitance opens after 25 Lattice weaves");
+      else ui.toast("Need both aether and Flux");
+    } else {
+      ui.toast(`Charged: ${C.GENERATORS[i].name} ×${fmt(E.capacitorMult(state, i))}`);
+    }
+  },
   "buy-weave": () => {
     const r = E.buyWeave(state);
     if (r.ok) ui.toast(`Woven: milestone power x${fmt(E.milestonePower(state))}`);

@@ -17,6 +17,27 @@ function safeCounter(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
+/**
+ * Bounded memoisation for repeated Decimal powers. The production and
+ * automation hot paths evaluate the same 1.15^n depth and conduit stacks for
+ * every tier on every frame; caching the immutable results by their integer
+ * inputs keeps a 30-tier tick free of hundreds of redundant `pow` calls.
+ */
+function cachedPow(cache, limit, key, base, exponent) {
+  let value = cache.get(key);
+  if (value === undefined) {
+    if (cache.size >= limit) cache.clear();
+    value = D(base).pow(exponent);
+    cache.set(key, value);
+  }
+  return value;
+}
+
+const GEN_DEPTH_POW = new Map();
+const CONDUIT_STACK_CACHE = new Map();
+const GENERATOR_STACK_CACHE = new Map();
+const MODS_CACHE = new Map();
+
 function safeDuration(value) {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? Math.min(MAX_SAFE_INT, n) : 0;
@@ -76,20 +97,29 @@ export function upgradePower(state) {
  * pricing every upgrade into every unit from level one (AUDIT finding 36).
  */
 export function genStackCostMult(state, i) {
+  assertGenerator(i);
+  const upg = safeCounter(state.upg[i]);
+  const con = safeCounter(state.conduits[i]);
   // Deliberately built from the *base* Upgrade step, not from the woven one: the
   // Aetheric Lattice is a global rule, so it sharpens a tier's output without
   // also inflating the price of the units the player has not bought yet.
-  const stack = D(C.UPG_POWER)
-    .pow(state.upg[i])
-    .mul(D(C.CONDUITS[i].power).pow(state.conduits[i]));
+  const stack = cachedPow(GENERATOR_STACK_CACHE, 2048, `b|${upg}|${con}`,
+    C.UPG_POWER, upg)
+    .mul(cachedPow(CONDUIT_STACK_CACHE, 1024, `${C.CONDUITS[i].power}|${con}`,
+      C.CONDUITS[i].power, con));
   return Decimal.max(D(1), stack.div(keystoneThreshold(state)));
+}
+
+/** Cached count-price depth `GEN_COST_MULT^n`, shared by every tier. */
+function genDepthMult(n) {
+  return cachedPow(GEN_DEPTH_POW, 2048, String(n), C.GEN_COST_MULT, n);
 }
 
 export function genUnitCost(state, i) {
   assertGenerator(i);
   const g = C.GENERATORS[i];
   return D(g.baseCost)
-    .mul(D(C.GEN_COST_MULT).pow(state.gens[i]))
+    .mul(genDepthMult(safeCounter(state.gens[i])))
     .mul(genStackCostMult(state, i));
 }
 
@@ -199,13 +229,22 @@ export function genAetherOutput(state, i) {
     .mul(upgradePower(state).pow(state.upg[i]))
     .mul(conduitAetherMult(state, i))
     .mul(genMilestoneMult(state, i))
-    .mul(tetherMult(state, i));
+    .mul(tetherMult(state, i))
+    .mul(capacitorMult(state, i));
 }
 
-/** Flux per second produced by tier `i` on its own (upgrades do not lift flux). */
+/**
+ * Flux per second produced by tier `i` on its own (upgrades do not lift flux).
+ * Capacitance Rule 1: generator count milestones also lift Flux, so the Lattice's
+ * weave/keystone/cadence/anchor/tether investments compound into the Flux stream
+ * that funds Capacitor purchases.
+ */
 export function genFluxOutput(state, i) {
   assertGenerator(i);
-  return D(C.GENERATORS[i].flux).mul(state.gens[i]).mul(conduitFluxMult(state, i));
+  return D(C.GENERATORS[i].flux)
+    .mul(state.gens[i])
+    .mul(conduitFluxMult(state, i))
+    .mul(genMilestoneMult(state, i));
 }
 
 /**
@@ -237,7 +276,7 @@ export function genBulkCost(state, i, k) {
   // across a bulk buy (Upgrades and Conduits do not change while buying).
   return D(g.baseCost)
     .mul(genStackCostMult(state, i))
-    .mul(D(r).pow(n))
+    .mul(genDepthMult(safeCounter(n)))
     .mul(D(r).pow(k).sub(1))
     .div(r - 1);
 }
@@ -276,25 +315,29 @@ function assertConduit(i) {
 
 export function conduitAetherMult(state, i) {
   assertConduit(i);
-  return D(C.CONDUITS[i].power).pow(state.conduits[i]);
+  const level = safeCounter(state.conduits[i]);
+  return cachedPow(CONDUIT_STACK_CACHE, 1024, `${C.CONDUITS[i].power}|${level}`,
+    C.CONDUITS[i].power, level);
 }
 
 export function conduitFluxMult(state, i) {
   assertConduit(i);
-  return D(C.CONDUITS[i].fluxPower).pow(state.conduits[i]);
+  const level = safeCounter(state.conduits[i]);
+  return cachedPow(CONDUIT_STACK_CACHE, 1024, `f|${C.CONDUITS[i].fluxPower}|${level}`,
+    C.CONDUITS[i].fluxPower, level);
 }
 
 export function conduitUnitCost(state, i) {
   assertConduit(i);
   const c = C.CONDUITS[i];
-  return D(c.baseCost).mul(D(C.CONDUIT_COST_MULT).pow(state.conduits[i]));
+  return D(c.baseCost).mul(D(C.CONDUIT_COST_MULT).pow(safeCounter(state.conduits[i])));
 }
 
 export function conduitBulkCost(state, i, k) {
   assertConduit(i);
   if (!Number.isInteger(k) || k < 0) throw new RangeError(`conduit count ${k}`);
   const c = C.CONDUITS[i];
-  const lvl = state.conduits[i];
+  const lvl = safeCounter(state.conduits[i]);
   const m = C.CONDUIT_COST_MULT;
   // base * m^lvl * (m^k - 1) / (m - 1)
   return D(c.baseCost)
@@ -570,6 +613,65 @@ export const buyFirmamentEdict = (state, i) => buyShopLevel("firmamentEdict", st
 export const loomEdictCost = (state, i) => shopCost("loomEdict", state, i);
 export const loomEdictMods = (state) => shopMods("loomEdict", state);
 export const buyLoomEdict = (state, i) => buyShopLevel("loomEdict", state, i);
+
+// ---- Aetheric Capacitance (permanent, per-tier Flux-to-Aether coupling) ----
+//
+// Each tier has a Capacitor level that multiplies that tier's Aether output.
+// The cost is dual: Aether grows 1e12x and Flux grows 1e6x per level, while
+// the effect grows linearly. Stagnation is guaranteed because milestones are
+// logarithmic in unit count and capped at GEN_MILESTONE_MAX_STEPS.
+//
+// The unlock is 25 weaves of the Aetheric Lattice (same milestone as Keystones).
+// A save without the weave prerequisite cannot claim levels (enforced in state.js).
+
+/** True when the Lattice weave prerequisite is met. */
+export function capacitanceUnlocked(state) {
+  return state.weaves >= C.CAPACITANCE_UNLOCK_WEAVES;
+}
+
+/** Current per-tier multiplier from Capacitance on tier i. */
+export function capacitorMult(state, i) {
+  assertGenerator(i);
+  if (!capacitanceUnlocked(state)) return D(1);
+  const level = safeCounter(state.capacitors[i]);
+  const steps = genMilestoneMult(state, i).eq(1) ? 0 : 1;
+  return D(1).add(D(C.CAP_POWER * level * (1 + steps)));
+}
+
+/** Dual cost: Aether and Flux, both growing geometrically per level. */
+export function capacitorCost(state, i) {
+  assertGenerator(i);
+  if (!capacitanceUnlocked(state)) {
+    return { aether: D(0), flux: D(0) };
+  }
+  const level = safeCounter(state.capacitors[i]);
+  const aether = D(C.CAP_AETHER_BASE).mul(D(C.CAP_AETHER_MULT).pow(level));
+  const flux = D(C.CAP_FLUX_BASE).mul(D(C.CAP_FLUX_MULT).pow(level));
+  return { aether, flux };
+}
+
+/** Buy one Capacitor level on tier i, paying both Aether and Flux atomically. */
+export function buyCapacitor(state, i) {
+  assertGenerator(i);
+  if (!capacitanceUnlocked(state)) return { ok: false, reason: "locked" };
+  const cost = capacitorCost(state, i);
+  if (state.aether.lt(cost.aether) || state.flux.lt(cost.flux)) {
+    return { ok: false, reason: "cost" };
+  }
+  state.aether = state.aether.sub(cost.aether);
+  state.flux = state.flux.sub(cost.flux);
+  state.capacitors[i] = safeCounter(state.capacitors[i]) + 1;
+  return { ok: true };
+}
+
+/** Total installed Capacitor levels across all tiers. */
+export function capacitorLevels(state) {
+  let total = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    total += safeCounter(state.capacitors[i]);
+  }
+  return total;
+}
 
 // ---- Aetheric Lattice (permanent, rule-changing) --------------------------
 //
@@ -907,8 +1009,6 @@ export function tetherSteps(state, i) {
 // the 30-tier production hot path reuses immutable multipliers on steady frames.
 const TETHER_MULT = new Map();
 const TETHER_CACHE_LIMIT = 512;
-const TETHER_DEPTH = new Map();
-const TETHER_DEPTH_CACHE_LIMIT = 1024;
 const TETHER_AETHER_LEVEL_MULT = Array.from(
   { length: C.TETHER_MAX_LEVELS + 1 },
   (_, level) => D(C.TETHER_AETHER_MULT).pow(level)
@@ -922,16 +1022,9 @@ const TETHER_TIER_MULT = Array.from(
   (_, i) => D(C.TETHER_RESONANCE_TIER_MULT).pow(Math.max(0, i - 1))
 );
 
-/** Memoise the shared predecessor price depth used by both currency prices. */
+/** The shared predecessor price depth used by both currency prices. */
 function tetherPredecessorDepth(count) {
-  const key = String(count);
-  let depth = TETHER_DEPTH.get(key);
-  if (!depth) {
-    if (TETHER_DEPTH.size >= TETHER_DEPTH_CACHE_LIMIT) TETHER_DEPTH.clear();
-    depth = D(C.GEN_COST_MULT).pow(count);
-    TETHER_DEPTH.set(key, depth);
-  }
-  return depth;
+  return genDepthMult(count);
 }
 
 /** Output multiplier link `i` contributes to tier `i` right now. */
@@ -1169,6 +1262,8 @@ const UNLOCK_RULES = [
   { id: "loomshards", label: "Loomshards", need: "reach Aetheric Loom",
     when: (s) => s.loom > 0 || s.loomshardTotal.gt(0) || s.loomshards.gt(0) },
   { id: "loomEdicts", label: "Loom Edicts", need: "earn Loomshards", sameAs: "loomshards" },
+  { id: "capacitance", label: "Aetheric Capacitance", need: "weave 25 rules",
+    when: (s) => s.weaves >= C.CAPACITANCE_UNLOCK_WEAVES },
 ];
 
 const UNLOCK_BY_ID = Object.fromEntries(UNLOCK_RULES.map((r) => [r.id, r]));
@@ -2050,6 +2145,7 @@ export function createState(now = Date.now()) {
     verdicts: new Array(C.ESCHATON_VERDICTS.length).fill(0),
     firmamentEdicts: new Array(C.FIRMAMENT_EDICTS.length).fill(0),
     loomEdicts: new Array(C.LOOM_EDICTS.length).fill(0),
+    capacitors: new Array(C.GEN_COUNT).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     weaves: 0,
     keystones: 0,

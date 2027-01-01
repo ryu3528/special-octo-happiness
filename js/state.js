@@ -575,6 +575,17 @@ function migrateV25(o) {
   };
 }
 
+/** v26 -> v27: add the Aetheric Capacitance per-tier level track. */
+function migrateV26(o) {
+  return {
+    ...o,
+    v: 27,
+    capacitors: Array.isArray(o.capacitors) && o.capacitors.length === C.GENERATORS.length
+      ? o.capacitors.slice()
+      : new Array(C.GENERATORS.length).fill(0),
+  };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
@@ -587,6 +598,7 @@ const MIGRATIONS = Object.freeze({
   11: migrateV11, 12: migrateV12, 13: migrateV13, 14: migrateV14, 15: migrateV15,
   16: migrateV16, 17: migrateV17, 18: migrateV18, 19: migrateV19, 20: migrateV20,
   21: migrateV21, 22: migrateV22, 23: migrateV23, 24: migrateV24, 25: migrateV25,
+  26: migrateV26,
 });
 
 /**
@@ -695,6 +707,7 @@ export function serialize(state) {
     verdicts: state.verdicts.slice(),
     firmamentEdicts: state.firmamentEdicts.slice(),
     loomEdicts: state.loomEdicts.slice(),
+    capacitors: state.capacitors.slice(),
     relays: state.relays.slice(),
     weaves: state.weaves,
     keystones: state.keystones,
@@ -835,6 +848,12 @@ export function deserialize(raw) {
   s.firmamentEdicts = safeArr(o.firmamentEdicts, C.FIRMAMENT_EDICTS.length);
   s.loomEdicts = safeArr(o.loomEdicts, C.LOOM_EDICTS.length);
   s.weaves = safeInt(o.weaves, C.LATTICE_MAX_WEAVES);
+  // Capacitors are bounded by tier count; a payload claiming levels without the
+  // Lattice weave prerequisite is tampered, so its levels are dropped.
+  const capEarned = s.weaves >= C.CAPACITANCE_UNLOCK_WEAVES;
+  s.capacitors = capEarned
+    ? safeArr(o.capacitors, C.GEN_COUNT)
+    : new Array(C.GEN_COUNT).fill(0);
   // Keystone levels are earned from the Lattice: a payload claiming them without
   // the weaves to justify them is tampered, so its levels are dropped.
   s.keystones = keystonesUnlocked(s) ? safeInt(o.keystones, C.KEYSTONE_MAX_LEVELS) : 0;
