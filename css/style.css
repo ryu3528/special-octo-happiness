@@ -8,6 +8,7 @@
   --accent: #6cb6ff;
   --accent-2: #7ee0a8;
   --tether: #d09bff;
+  --loom: #ff9fdf;
   --warn: #ffb86b;
   --disabled: #3a4451;
 }
@@ -50,6 +51,8 @@ header {
 .res.primary .res-value { color: var(--accent); }
 .res.tethers .res-value { color: var(--tether); }
 .res.tethers .res-rate { color: var(--tether); opacity: 0.8; }
+#res-loomshards .res-value { color: var(--loom); }
+#res-loomshards .res-rate { color: var(--loom); opacity: 0.8; }
 
 .actions { display: flex; gap: 10px; }
 

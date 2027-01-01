@@ -166,6 +166,11 @@ const ui = new UI(state, {
     if (r.ok) ui.toast(`Firmament: +${fmt(r.gain)} Firmaments`);
     else ui.toast("Requirement not met");
   },
+  loom: () => {
+    const r = E.loom(state);
+    if (r.ok) ui.toast(`Aetheric Loom: +${fmt(r.gain)} Loomshards`);
+    else ui.toast("Requirement not met");
+  },
   "buy-sigil": (d) => {
     const r = E.buySigil(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Paragons");
@@ -221,6 +226,10 @@ const ui = new UI(state, {
   "buy-firmament-edict": (d) => {
     const r = E.buyFirmamentEdict(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Firmaments");
+  },
+  "buy-loom-edict": (d) => {
+    const r = E.buyLoomEdict(state, Number(d.i));
+    if (!r.ok) ui.toast("Need both aether and Loomshards");
   },
   "buy-weave": () => {
     const r = E.buyWeave(state);

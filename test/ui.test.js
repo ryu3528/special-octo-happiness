@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -535,4 +535,69 @@ test("panel refreshes patch changed rows instead of replacing the whole view", (
   ui._patchView(changed);
   assert.equal(ui.el.view.innerHTML, "sentinel", "the full panel was not reassigned");
   assert.equal(kids.filter((kid) => kid.innerHTML).length, 1, "only the changed row was patched");
+});
+
+
+test("Loom content stays hidden until Firmaments are earned, then exposes real controls", () => {
+  const fresh = E.createState(1000);
+  const freshUI = new UI(fresh, anyAction);
+  freshUI.renderHeader(1000);
+  assert.equal(getEl("res-loomshards").classList.contains("hidden"), true);
+  assert.doesNotMatch(freshUI.el.expansions.innerHTML, /Aetheric Loom/);
+  assert.doesNotMatch(render(fresh, "permanent"), /Loom Edicts/);
+  assert.doesNotMatch(render(fresh, "automation"), /Loom Relays/);
+
+  const s = E.createState(1000);
+  s.firmaments = E.loomReq(s);
+  s.firmamentTotal = s.firmaments;
+  s.loomshards = D(1);
+  s.loomshardTotal = D(1);
+  s.loom = 1;
+  s.aether = D("1e2000");
+  E.syncUnlocks(s);
+  const ui = new UI(s, anyAction);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-loomshards").classList.contains("hidden"), false);
+  assert.equal(getEl("loomshards").textContent, "1.00");
+  ui.tab = "permanent";
+  ui.sections.permanent = "loomEdicts";
+  ui.renderView();
+  assert.match(ui.el.view.innerHTML, /Loom Edicts/);
+  assert.match(ui.el.view.innerHTML, /data-action="buy-loom-edict"/);
+  assert.match(ui.el.view.innerHTML, /row afford/);
+  assert.match(render(s, "automation"), /Loom Relays/);
+  assert.match(render(s, "automation"), /data-id="loom"/);
+  assert.match(render(s, "resets"), /Aetheric Loom/);
+  assert.match(render(s, "resets"), /data-action="loom"/);
+});
+
+test("Loom disclosure survives the reset and never leaks iteration labels", () => {
+  const s = E.createState(1000);
+  s.firmamentTotal = E.loomReq(s);
+  s.firmaments = s.firmamentTotal;
+  assert.equal(E.loom(s).ok, true);
+  E.syncUnlocks(s);
+  s.loomshards = D(0); // the lifetime record, not the bank, keeps discovery alive
+  const ui = new UI(s, anyAction);
+  ui.renderHeader(1000);
+  ui.renderView();
+  assert.equal(getEl("res-loomshards").classList.contains("hidden"), false);
+  assert.match(ui.el.expansions.innerHTML, /Aetheric Loom/);
+  assert.doesNotMatch(ui.el.expansions.innerHTML + ui.el.tabs.innerHTML + ui.el.view.innerHTML, /expansion/i);
+  assert.doesNotMatch(ui.el.expansions.innerHTML + ui.el.tabs.innerHTML + ui.el.view.innerHTML, /Expansion\s*\[?26\]?/i);
+});
+
+test("Loom panels render cleanly at googology scale", () => {
+  const s = E.createState(1000);
+  s.loom = 1000;
+  s.loomshards = D("1e100000");
+  s.loomshardTotal = D("1e100000");
+  s.aether = D("1e100000");
+  s.runAether = s.aether;
+  s.lifeAether = s.aether;
+  s.firmamentTotal = D("1e100000");
+  s.firmaments = D("1e100000");
+  s.loomEdicts = new Array(C.LOOM_EDICTS.length).fill(20);
+  E.syncUnlocks(s);
+  for (const tab of TABS) assertClean(render(s, tab), `loom/${tab}`);
 });

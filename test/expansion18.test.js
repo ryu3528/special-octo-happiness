@@ -4,6 +4,7 @@ import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
 import { serialize, deserialize } from "../js/state.js";
+import { historicalRelays } from "./relay-fixtures.js";
 
 function fresh() {
   return E.createState(0);
@@ -210,7 +211,7 @@ test("v17 saves migrate forward, insert the Horizon slot and keep legacy relay f
   old.summitTotal = "9";
   old.summit = 2;
   old.crowns[0] = 3;
-  const legacyOrder = C.RELAYS.filter((r) => !["horizon", "eschaton", "firmament", "lattice"].includes(r.id));
+  const legacyOrder = historicalRelays(17);
   assert.equal(legacyOrder.length, 23, "v17 payloads carry twenty-three relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "summit", "pinnacle", "realize"]) {

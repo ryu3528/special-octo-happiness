@@ -1,6 +1,90 @@
 # Aetherbound code audit
 
-## Expansion 25 — Aetheric Tethers (current)
+## Expansion 26 — Aetheric Loom (current)
+
+### Read before wiring
+
+The implementation mapped `package.json`, `index.html`, `tools/serve.mjs`,
+`js/config.js`, `js/decimal.js`, `js/format.js`, `js/engine.js`, `js/state.js`,
+`js/ui.js`, `js/main.js`, `css/style.css`, and `tools/simulate.mjs`, then inspected
+`test/boot.test.js`, `test/ui.test.js`, `test/expansion25.test.js`,
+`test/expansion20.test.js`, `test/expansion22.test.js`, reset/migration excerpts
+in `test/expansion21.test.js`, and economy excerpts in `test/engine.test.js`.
+`README.md`, `AUDIT.md`, and `FIELD_REPORT.md` were read for existing contracts.
+`ARCHITECTURE.md` was absent and was created as the living map before logic
+changes. The server's `fileURLToPath`, `0.0.0.0` binding, and localhost logging
+were left untouched.
+
+### Findings and fixes
+
+1. **Relay migration risk.** The old relay migrations are positional, and the
+   new relay must not shift any historical flag. The v20→v21 Lattice step now
+   stops at the historical 27-slot layout; v25→v26 uses an explicit 27-ID
+   identity map and appends Loom. Historical fixtures name the new identity
+   explicitly instead of accidentally constructing a future-length save.
+2. **Incomplete effect wiring found in the post-wire review.** The first Loom
+   shop draft had Aether and lifetime-multiplier routes but had not yet connected
+   Flux, Resonance, Condense, recurrence, or the dedicated Firmament-gain track.
+   Those effects now use the same production/reset formulas as the older deep
+   shops and have direct output tests.
+3. **Numerical test fixtures.** Two new tests initially subtracted `1` from huge
+   Decimals; at the engine's 15-significant-digit precision that is a no-op. The
+   fixtures now use genuinely insufficient balances, preserving the engine's
+   arithmetic rather than hiding a precision bug.
+4. **Stale deepest-layer copy.** Firmament is no longer described as the deepest
+   reset/currency or the final relay. The README, reset table, relay ordering,
+   scaling list, and UI hints now include Aetheric Loom.
+5. **Display-name collision.** The historical generator keeps its saved `loom`
+   identity but is now rendered as **Infinite Loom Engine**, distinct from the
+   **Aetheric Loom** reset. No save migration or generator index changed.
+6. **Multiplier and hot-path review.** The Accord Aether track is applied exactly
+   once in `globalMult`; an exact-ratio regression test prevents a duplicate
+   multiplier. Automation now returns immediately when no relay is owned and
+   skips the reset scan when only purchase relays are owned, without changing
+   deepest-first blocking whenever a reset relay exists.
+
+### New mechanic and gating
+
+Aetheric Loom is the twentieth reset rung. Its first gate is `1e24` lifetime
+Firmaments, its requirement multiplier is `1e288`, and its threshold-derived
+reward uses exponent `1/21`; lifetime Loomshards multiply Aether to the 21st
+power. The reset wipes the Firmament cycle and lower cycle-local state while
+preserving Loomshards, every permanent shop/relay, and Lattice/Tether investments.
+Six infinite Loom Edict tracks spend Aether and banked Loomshards atomically.
+The Loom Relay uses the existing deepest-first automation and 60-second run-age
+floor. Persistent discovery flags keep earned content visible; unearned Loom
+claims are repaired on load rather than becoming an unlock bypass.
+
+### Post-wire audit
+
+- Reused the generic shop, reset, relay, formatter, row, gauge, delegated-action,
+  and `_patchView` paths. No new tick listener, parallel economy folder, arbitrary
+  softcap, or full-DOM tick rebuild was added.
+- Static scan: **79 HTML IDs / 79 static JS references / 0 missing IDs**. Syntax
+  checks for config, Decimal, formatting, engine, state, UI, main, simulator, and
+  server passed; `git diff --check` passed.
+- Save v26 serializes compact Decimal/counter/track fields, validates them on
+  load, and preserves the existing storage key and all older fields.
+
+### Verification
+
+- `npm test`: **589/589 passed, 0 failed, 0 skipped**.
+- Targeted Loom/Accord/UI suites (`node --test test/expansion26.test.js
+  test/expansion8.test.js test/ui.test.js`): **60/60 passed**.
+- Real bounded progression simulation (`SIM_SECONDS=60 npm run simulate`): exit
+  **0**. Final lifetime Aether was `158`, Loomshards were `0` (lifetime `0`,
+  cycle `0`), unlock flags were `0/44`, and the run reported that Aetheric Loom
+  was not reached. The Loom Edict stagnation probe bought **24** levels from
+  `1e1600` Aether/Loomshard budgets. These are early-game smoke results only.
+- The default `npm run simulate` (86,400 simulated seconds) completed with exit
+  **0**. It reported lifetime Aether `4.985e7422`, **835** Convergences, **30/30**
+  generator tiers, and **20/44** unlock flags. Firmaments and Loomshards were
+  both `0` (including lifetime totals), and Aetheric Loom was **not reached**.
+  The first Loom gate requires `1e24` lifetime Firmaments, so this is a verified
+  non-reachability result for this policy, not a claim that the gate is impossible.
+  The bounded smoke log is `/tmp/aetherbound-sim-final-60.log`.
+
+## Expansion 25 — Aetheric Tethers (historical)
 
 - **Coupling and marginal accounting.** Tether output is feed-forward from tier
   `i-1` to tier `i`; `genAetherOutput`, `genMarginalAether`, conduits, relays, and
@@ -29,11 +113,13 @@
   cumulative score. Boost 25 ships with this caveat explicitly documented; no
   day-scale lifetime superiority is claimed. See [FIELD_REPORT.md](FIELD_REPORT.md)
   for the reset-frame and accounting details.
-- **Verification.** Full suite: **570/570**. Targeted Expansion 25/UI suite:
-  **41/41**. Real jsdom render/patch smoke check passed with stable slots and no
-  invalid rendered values. The current HTML/JS scan found 76 ID references and
-  no missing IDs; syntax checks and `git diff --check` passed. Exact commands
-  and the matched table are in [FIELD_REPORT.md](FIELD_REPORT.md).
+- **Verification (historical Expansion 25 checkpoint).** Full suite: **570/570**.
+  Targeted Expansion 25/UI suite: **41/41**. The current Loom checkpoint is
+  **589/589**, recorded above. The Expansion 25 real jsdom render/patch smoke
+  check passed with stable slots and no invalid rendered values. Its HTML/JS scan
+  found 76 ID references and no missing IDs; syntax checks and `git diff --check`
+  passed. Exact commands and the matched table are in
+  [FIELD_REPORT.md](FIELD_REPORT.md).
 
 # Expansion 1 — Code Audit (historical)
 
@@ -687,7 +773,7 @@ key is unchanged so existing saves are discovered.
     Confluence gain.
 
 65. **Ascension generator tiers.** Ascendant Forge (2.2e22 base, 1.2e19 Aether/unit,
-    2.2e11 Flux/unit) and Infinite Loom (3e27 base, 1.4e24 Aether/unit, 2.6e16
+    2.2e11 Flux/unit) and Infinite Loom Engine (3e27 base, 1.4e24 Aether/unit, 2.6e16
     Flux/unit). Value per Aether keeps falling tier by tier (6.8e-4 → 5.5e-4 →
     4.7e-4), so both tiers are bought during the Transcendence-cycle climb like the
     tiers before them. The simulator confirms all fourteen tiers are used.
@@ -872,7 +958,7 @@ existing test suite. The baseline was 219/219 passing tests.
 71. **Stale measured-pacing documentation.** The README's deep-generator
     milestones no longer matched a deterministic run of the committed code —
     the base commit's simulator reaches the Ascendant Forge at 1 h 20 m and
-    the Infinite Loom at 1 h 22 m, not the documented 1 h 24 m / 1 h 31 m.
+    the Infinite Loom Engine at 1 h 22 m, not the documented 1 h 24 m / 1 h 31 m.
     Measured pacing is now treated as part of post-implementation
     verification: the table is refreshed from a fresh run of the real
     simulator after every balance change.

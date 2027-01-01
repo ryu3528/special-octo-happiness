@@ -4,6 +4,7 @@ import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
 import { serialize, deserialize } from "../js/state.js";
+import { historicalRelays } from "./relay-fixtures.js";
 
 const fresh = () => E.createState(1000);
 const EPS = 1e-9;
@@ -13,7 +14,7 @@ test("Infinitude keeps the sharp threshold and multiplier invariant", () => {
   assert.ok(C.INFINITUDE_REQ_MULT >= 1e30);
   assert.ok(C.INFINITUDE_REQ_MULT > C.ETERNITY_REQ_MULT);
   assert.ok(Math.abs(C.INFINITUDE_GAIN_EXP * C.INFINITUDE_MULT_EXP - 1) < EPS);
-  assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "realize");
+  assert.equal(C.RELAYS[C.RELAYS.length - 2].id, "realize", "historical Realization Relay remains the final legacy slot");
   assert.ok(E.relayIndex("infinitude") < E.relayIndex("eternity"));
   assert.equal(C.RELAYS[E.relayIndex("infinitude")].currency, "infinitudes");
 });
@@ -343,7 +344,7 @@ test("v11 saves insert Infinitude without shifting legacy relay ownership", () =
   old.eternities = "7";
   old.eternityTotal = "9";
   old.doctrines[0] = 2;
-  const legacyOrder = C.RELAYS.filter((r) => !["infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id));
+  const legacyOrder = historicalRelays(11);
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "eternity", "zenith", "realize"]) {
     old.relays[legacyOrder.findIndex((r) => r.id === id)] = 1;

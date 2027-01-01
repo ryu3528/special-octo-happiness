@@ -16,7 +16,7 @@ test("Apotheosis keeps the threshold and multiplier invariants", () => {
   assert.ok(Math.abs(C.APOTHEOSIS_GAIN_EXP * C.APOTHEOSIS_MULT_EXP - 1) < EPS);
   // The Apotheosis Relay sits above Confluence and below Realization in the
   // configured list, and Realization stays the final slot for legacy saves.
-  assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "realize");
+  assert.equal(C.RELAYS[C.RELAYS.length - 2].id, "realize", "historical Realization Relay remains the final legacy slot");
   assert.equal(C.RELAYS[E.relayIndex("apotheosis")].currency, "luminaries");
   assert.ok(E.relayIndex("apotheosis") < E.relayIndex("confluence"));
 });
@@ -226,6 +226,17 @@ test("every Accord feeds a real route back to Aether", () => {
   const eg = E.confluenceGain(ec);
   ec.accords[index.aeon] = 1;
   assert.ok(E.confluenceGain(ec).gt(eg));
+});
+
+test("Accord of Abundance is applied once to the global Aether multiplier", () => {
+  const s = fresh();
+  const before = E.globalMult(s);
+  const index = C.LUMINARY_ACCORDS.findIndex((accord) => accord.id === "aether");
+  s.accords[index] = 2;
+  assert.equal(
+    E.globalMult(s).div(before).toString(),
+    D(C.LUMINARY_ACCORDS[index].power).pow(2).toString()
+  );
 });
 
 test("Accord of Recurrence multiplies every reset reward", () => {

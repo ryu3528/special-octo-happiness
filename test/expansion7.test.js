@@ -12,7 +12,7 @@ test("Confluence keeps the threshold and multiplier invariants", () => {
   assert.ok(C.SAVE_VERSION >= 9);
   assert.ok(C.CONFLUENCE_REQ_MULT >= 1e20);
   assert.ok(Math.abs(C.CONFLUENCE_GAIN_EXP * C.CONFLUENCE_MULT_EXP - 1) < EPS);
-  assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "realize");
+  assert.equal(C.RELAYS[C.RELAYS.length - 2].id, "realize", "historical Realization Relay remains the final legacy slot");
   assert.equal(C.RELAYS[E.relayIndex("confluence")].currency, "aeons");
 });
 

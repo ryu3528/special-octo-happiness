@@ -236,11 +236,11 @@ test("every unlock id is unique and points at a real label", () => {
 // ---- reset ladder --------------------------------------------------------
 
 test("the reset ladder is a single deepest-first list used by automation and the UI", () => {
-  assert.equal(E.RESET_IDS.length, 19);
-  assert.equal(new Set(E.RESET_IDS).size, 19);
-  assert.equal(E.RESET_IDS[0], "firmament");
+  assert.equal(E.RESET_IDS.length, 20);
+  assert.equal(new Set(E.RESET_IDS).size, 20);
+  assert.equal(E.RESET_IDS[0], "loom");
   assert.equal(E.RESET_IDS[E.RESET_IDS.length - 1], "ascend");
-  assert.deepEqual(E.RESET_IDS.slice(0, 4), ["firmament", "eschaton", "horizon", "summit"]);
+  assert.deepEqual(E.RESET_IDS.slice(0, 5), ["loom", "firmament", "eschaton", "horizon", "summit"]);
 });
 
 test("deepestReadyReset reports the deepest ready rung, not the shallowest", () => {

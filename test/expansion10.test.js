@@ -4,6 +4,7 @@ import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { Decimal, D } from "../js/decimal.js";
 import { serialize, deserialize } from "../js/state.js";
+import { historicalRelays } from "./relay-fixtures.js";
 
 const fresh = () => E.createState(1000);
 const EPS = 1e-9;
@@ -13,7 +14,7 @@ test("Eternity keeps the sharp threshold and multiplier invariant", () => {
   assert.ok(C.ETERNITY_REQ_MULT >= 1e30);
   assert.ok(C.ETERNITY_REQ_MULT > C.ZENITH_REQ_MULT, "the deeper layer must scale more sharply than Zenith");
   assert.ok(Math.abs(C.ETERNITY_GAIN_EXP * C.ETERNITY_MULT_EXP - 1) < EPS);
-  assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "realize");
+  assert.equal(C.RELAYS[C.RELAYS.length - 2].id, "realize", "historical Realization Relay remains the final legacy slot");
   assert.ok(E.relayIndex("eternity") < E.relayIndex("zenith"));
   assert.equal(C.RELAYS[E.relayIndex("eternity")].currency, "eternities");
 });
@@ -332,7 +333,7 @@ test("v10 saves insert Eternity without shifting legacy relay ownership", () => 
     edicts: new Array(6).fill(0),
     accords: new Array(6).fill(0),
     decrees: new Array(6).fill(0),
-    relays: C.RELAYS.filter((r) => !["eternity", "infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id)).map(() => 0),
+    relays: historicalRelays(10).map(() => 0),
     condenses: 0,
     surgeEnd: 0,
     surgeReadyAt: 0,
@@ -343,7 +344,7 @@ test("v10 saves insert Eternity without shifting legacy relay ownership", () => 
     playSeconds: 0,
   };
   // Mark the legacy zenith slot so we can prove ownership does not move.
-  const legacyOrder = C.RELAYS.filter((r) => !["eternity", "infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id));
+  const legacyOrder = historicalRelays(10);
   const zenithIdx = legacyOrder.findIndex((r) => r.id === "zenith");
   const apotheosisIdx = legacyOrder.findIndex((r) => r.id === "apotheosis");
   v10.relays[zenithIdx] = 1;

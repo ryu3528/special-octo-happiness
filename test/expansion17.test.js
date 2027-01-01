@@ -4,6 +4,7 @@ import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
 import { serialize, deserialize } from "../js/state.js";
+import { historicalRelays } from "./relay-fixtures.js";
 
 const fresh = () => E.createState(1000);
 const EPS = 1e-9;
@@ -14,7 +15,7 @@ test("Summit keeps the sharp threshold and multiplier invariant", () => {
   assert.ok(C.SAVE_VERSION >= 17);
   assert.ok(C.SUMMIT_REQ_MULT > C.PINNACLE_REQ_MULT, "the new layer must scale more sharply");
   assert.ok(Math.abs(C.SUMMIT_GAIN_EXP * C.SUMMIT_MULT_EXP - 1) < EPS);
-  assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "realize");
+  assert.equal(C.RELAYS[C.RELAYS.length - 2].id, "realize", "historical Realization Relay remains the final legacy slot");
   assert.ok(E.relayIndex("summit") < E.relayIndex("pinnacle"), "Summit is the deepest relay");
   assert.equal(C.RELAYS[E.relayIndex("summit")].currency, "summits");
   // The deep requirement step never shrinks and keeps its +24 rhythm at the tail.
@@ -445,7 +446,7 @@ test("v16 saves migrate forward, insert the Summit slot and keep legacy relay fl
   old.crests[0] = 3;
   old.gens = old.gens.slice(0, 22);
   old.resGens = old.resGens.slice(0, 8);
-  const legacyOrder = C.RELAYS.filter((r) => !["summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id));
+  const legacyOrder = historicalRelays(16);
   assert.equal(legacyOrder.length, 22, "v16 payloads carry twenty-two relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "pinnacle", "ultima", "realize"]) {
@@ -488,7 +489,7 @@ test("v15 saves chain through both deep relay insertions", () => {
   const old = JSON.parse(serialize(s));
   old.v = 15;
   for (const f of ["summits", "summitTotal", "summit", "crowns", "pinnacles", "pinnacleTotal", "pinnacle", "crests"]) delete old[f];
-  const v15Order = C.RELAYS.filter((r) => !["pinnacle", "summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id));
+  const v15Order = historicalRelays(15);
   assert.equal(v15Order.length, 21);
   old.relays = v15Order.map(() => 0);
   old.relays[v15Order.findIndex((r) => r.id === "ultima")] = 1;

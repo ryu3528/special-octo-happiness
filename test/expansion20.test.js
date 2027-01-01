@@ -4,6 +4,7 @@ import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
 import { serialize, deserialize, migrateForTest } from "../js/state.js";
+import { historicalRelays } from "./relay-fixtures.js";
 
 const fresh = () => E.createState(0);
 
@@ -210,7 +211,7 @@ test("v19 migration inserts Firmament before Eschaton and preserves relay flags"
   delete old.firmamentTotal;
   delete old.firmament;
   delete old.firmamentEdicts;
-  const legacyOrder = C.RELAYS.filter((r) => r.id !== "firmament" && r.id !== "lattice");
+  const legacyOrder = historicalRelays(19);
   assert.equal(legacyOrder.length, 25);
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "eschaton", "horizon", "summit", "realize"]) {

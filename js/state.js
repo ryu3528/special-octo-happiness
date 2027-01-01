@@ -99,6 +99,9 @@
  *    zero tether levels; claimed levels are only accepted once two Anchors are
  *    set. Tether automation is shared with the Lattice Relay, so no relay slot
  *    or migration index changes.
+ *  - v26 adds Aetheric Loom, Loomshards and their lifetime record, the Loom
+ *    Edict tracks, and an appended Loom Relay. The v25 relay layout is mapped
+ *    by identity before the new final slot is added.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -504,16 +507,22 @@ function migrateV19(o) {
  * have woven or discovered anything before this version.
  */
 const V20_RELAY_COUNT = 26;
+// Freeze both historical layouts by identity. Deriving either one from the
+// current C.RELAYS array would let a future insertion silently move old flags.
+const V20_RELAY_IDS = [
+  "prime", "gen", "resonator", "upgrade", "amplifier", "conduit", "condense",
+  "ascend", "singularity", "transcend", "converge", "unbind", "firmament",
+  "eschaton", "horizon", "summit", "pinnacle", "ultima", "apex", "paragon",
+  "infinitude", "eternity", "zenith", "apotheosis", "confluence", "realize",
+];
+const V21_RELAY_IDS = [
+  ...V20_RELAY_IDS.slice(0, 7), "lattice", ...V20_RELAY_IDS.slice(7),
+];
 function migrateV20(o) {
   let relays = Array.isArray(o.relays) ? o.relays.slice() : [];
   if (relays.length === V20_RELAY_COUNT) {
-    // v20 had no Lattice Relay. Remap by *name* rather than by offset: every
-    // legacy relay keeps its own flag and the new slot arrives off, which no
-    // future insertion into C.RELAYS can silently invalidate.
-    const legacy = new Map(
-      C.RELAYS.filter((r) => r.id !== "lattice").map((r, i) => [r.id, relays[i]])
-    );
-    relays = C.RELAYS.map((r) => (legacy.has(r.id) ? legacy.get(r.id) : 0));
+    const byIdentity = new Map(V20_RELAY_IDS.map((id, i) => [id, relays[i]]));
+    relays = V21_RELAY_IDS.map((id) => (byIdentity.has(id) ? byIdentity.get(id) : 0));
   }
   return { ...o, v: 21, weaves: 0, unlocks: {}, relays };
 }
@@ -538,6 +547,34 @@ function migrateV24(o) {
   return { ...o, v: 25, tethers: new Array(C.GEN_COUNT).fill(0) };
 }
 
+// The v25 layout is frozen by identity. Loom is a new final slot, so remap all
+// legacy flags by ID rather than relying on the current configured length.
+const V25_RELAY_IDS = [
+  "prime", "gen", "resonator", "upgrade", "amplifier", "conduit", "condense",
+  "lattice", "ascend", "singularity", "transcend", "converge", "unbind",
+  "firmament", "eschaton", "horizon", "summit", "pinnacle", "ultima", "apex",
+  "paragon", "infinitude", "eternity", "zenith", "apotheosis", "confluence",
+  "realize",
+];
+
+/** v25 -> v26: add Loomshards, their shop, counter, and relay by identity. */
+function migrateV25(o) {
+  let relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  if (relays.length === V25_RELAY_IDS.length) {
+    const byIdentity = new Map(V25_RELAY_IDS.map((id, i) => [id, relays[i]]));
+    relays = C.RELAYS.map((r) => (byIdentity.has(r.id) ? byIdentity.get(r.id) : 0));
+  }
+  return {
+    ...o,
+    v: 26,
+    loomshards: o.loomshards !== undefined ? o.loomshards : "0",
+    loomshardTotal: o.loomshardTotal !== undefined ? o.loomshardTotal : "0",
+    loom: o.loom !== undefined ? o.loom : 0,
+    loomEdicts: o.loomEdicts !== undefined ? o.loomEdicts : [],
+    relays,
+  };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
@@ -549,7 +586,7 @@ const MIGRATIONS = Object.freeze({
   6: migrateV6, 7: migrateV7, 8: migrateV8, 9: migrateV9, 10: migrateV10,
   11: migrateV11, 12: migrateV12, 13: migrateV13, 14: migrateV14, 15: migrateV15,
   16: migrateV16, 17: migrateV17, 18: migrateV18, 19: migrateV19, 20: migrateV20,
-  21: migrateV21, 22: migrateV22, 23: migrateV23, 24: migrateV24,
+  21: migrateV21, 22: migrateV22, 23: migrateV23, 24: migrateV24, 25: migrateV25,
 });
 
 /**
@@ -616,6 +653,9 @@ export function serialize(state) {
     eschatonTotal: state.eschatonTotal.toJSON(),
     firmaments: state.firmaments.toJSON(),
     firmamentTotal: state.firmamentTotal.toJSON(),
+    loomshards: state.loomshards.toJSON(),
+    loomshardTotal: state.loomshardTotal.toJSON(),
+    loom: state.loom,
     firmament: state.firmament,
     paragon: state.paragon,
     apex: state.apex,
@@ -654,6 +694,7 @@ export function serialize(state) {
     mirrors: state.mirrors.slice(),
     verdicts: state.verdicts.slice(),
     firmamentEdicts: state.firmamentEdicts.slice(),
+    loomEdicts: state.loomEdicts.slice(),
     relays: state.relays.slice(),
     weaves: state.weaves,
     keystones: state.keystones,
@@ -787,8 +828,12 @@ export function deserialize(raw) {
   s.eschaton = safeInt(o.eschaton);
   s.firmaments = safeDec(o.firmaments);
   s.firmamentTotal = Decimal.max(s.firmaments, safeDec(o.firmamentTotal));
+  s.loomshards = safeDec(o.loomshards);
+  s.loomshardTotal = Decimal.max(s.loomshards, safeDec(o.loomshardTotal));
+  s.loom = safeInt(o.loom);
   s.firmament = safeInt(o.firmament);
   s.firmamentEdicts = safeArr(o.firmamentEdicts, C.FIRMAMENT_EDICTS.length);
+  s.loomEdicts = safeArr(o.loomEdicts, C.LOOM_EDICTS.length);
   s.weaves = safeInt(o.weaves, C.LATTICE_MAX_WEAVES);
   // Keystone levels are earned from the Lattice: a payload claiming them without
   // the weaves to justify them is tampered, so its levels are dropped.
@@ -823,6 +868,17 @@ export function deserialize(raw) {
   // Unknown unlock keys from an older or hand-edited payload are dropped here:
   // the map is rebuilt from the registry so it can never accumulate rot.
   s.unlocks = safeUnlocks(o.unlocks, UNLOCK_IDS);
+  // Loom is a reset/shop/relay layer, not just a disclosure label. A hand-edited
+  // payload cannot earn it by writing flags or a counter; a real first reset
+  // always leaves a positive lifetime Loomshard total.
+  const loomEarned = s.loomshardTotal.gt(0) || s.loomshards.gt(0);
+  if (!loomEarned) {
+    s.loom = 0;
+    s.loomEdicts.fill(0);
+    s.unlocks.loomshards = 0;
+    s.unlocks.loomEdicts = 0;
+    s.relays[C.RELAYS.findIndex((r) => r.id === "loom")] = 0;
+  }
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);

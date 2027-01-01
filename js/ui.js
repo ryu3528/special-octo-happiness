@@ -4,8 +4,8 @@
  * a single delegated click handler, so re-rendering can never orphan a listener.
  *
  * The panels are data-driven: every permanent shop, every reset rung and every
- * relay group is a row in a table below. Writing each of the nineteen rungs and
- * sixteen shops out by hand is what made the previous expansions drift apart;
+ * relay group is a row in a table below. Writing each of the twenty rungs and
+ * seventeen shops out by hand is what made the previous expansions drift apart;
  * one renderer per shape keeps the copy, the prices and the gating consistent.
  */
 
@@ -52,7 +52,8 @@ const EXPANSIONS = [
   { name: "Summit", tag: "Crown cycle", desc: "The reset above Pinnacle grants Summits; Crowns spend Aether and Summits.", unlock: "summits" },
   { name: "Horizon", tag: "Mirror cycle", desc: "The reset above Summit grants Horizons; Mirrors spend Aether and Horizons.", unlock: "horizons" },
   { name: "Eschaton", tag: "Verdict cycle", desc: "The reset above Horizon grants Eschatons; Verdicts spend Aether and Eschatons.", unlock: "eschatons" },
-  { name: "Firmament", tag: "Edict cycle", desc: "The deepest reset grants Firmaments; Edicts spend Aether and Firmaments, and Fish and Xi extend each run.", unlock: "firmamentEdicts" },
+  { name: "Firmament", tag: "Edict cycle", desc: "Firmaments feed the next rung; Edicts spend Aether and Firmaments, and Fish and Xi extend each run.", unlock: "firmamentEdicts" },
+  { name: "Aetheric Loom", tag: "Loomshard cycle", desc: "The deepest reset grants Loomshards; Edicts spend Aether and Loomshards for permanent growth.", unlock: "loomEdicts" },
 ];
 
 // ---- header rail -----------------------------------------------------------
@@ -106,6 +107,8 @@ const HEADER_FIELDS = [
   { key: "eschatonSub", node: "eschatonSub", group: "res-eschatons", unlock: "eschatons", value: (s) => `lifetime ${fmt(s.eschatonTotal)}` },
   { key: "firmaments", node: "firmaments", group: "res-firmaments", unlock: "firmaments", value: (s) => fmt(s.firmaments) },
   { key: "firmamentSub", node: "firmamentSub", group: "res-firmaments", unlock: "firmaments", value: (s) => `lifetime ${fmt(s.firmamentTotal)}` },
+  { key: "loomshards", node: "loomshards", group: "res-loomshards", unlock: "loomshards", value: (s) => fmt(s.loomshards) },
+  { key: "loomshardSub", node: "loomshardSub", group: "res-loomshards", unlock: "loomshards", value: (s) => `lifetime ${fmt(s.loomshardTotal)}` },
   { key: "lattice", node: "lattice", group: "res-lattice", unlock: "lattice", value: (s) => `×${fmt(E.milestonePower(s))}` },
   { key: "latticeSub", node: "latticeSub", group: "res-lattice", unlock: "lattice", value: (s) =>
     `${fmtInt(E.weavesOf(s))} weaves${E.cadencesOf(s) > 0 ? ` · ${fmtInt(E.cadencesOf(s))} cadence` : ""}${E.anchorsOf(s) > 0 ? ` · ${fmtInt(E.anchorsOf(s))} anchor` : ""}` },
@@ -249,6 +252,14 @@ const SHOPS = [
     action: "buy-firmament-edict", verb: "Invest",
     aetherMult: C.FIRMAMENT_AETHER_COST_MULT, bankMult: C.FIRMAMENT_COST_MULT,
   },
+  {
+    shop: "loomEdict", section: "loomEdicts", title: "Loom Edicts", nav: "Loom Edicts",
+    unlock: "loomEdicts", currency: "loomshards", currencyLabel: "Loomshards",
+    banked: "loomshards", levels: "loomEdicts", tracks: C.LOOM_EDICTS,
+    total: "loomshardTotal", totalExp: C.LOOM_MULT_EXP, totalName: "lifetime",
+    action: "buy-loom-edict", verb: "Weave",
+    aetherMult: C.LOOM_AETHER_COST_MULT, bankMult: C.LOOM_SHARD_COST_MULT,
+  },
 ];
 
 const SHOP_BY_SECTION = Object.fromEntries(SHOPS.map((def) => [def.section, def]));
@@ -259,7 +270,7 @@ const SHOP_BY_SECTION = Object.fromEntries(SHOPS.map((def) => [def.section, def]
  * Every rung of the ladder, shallowest first. `reveal` is the discovery flag
  * that puts the rung on screen: a rung appears once the currency the rung
  * *below* it produces has been found, so the panel always shows one earnable
- * step beyond what the player has, and never nineteen at once.
+ * step beyond what the player has, and never twenty at once.
  */
 const LADDER = [
   {
@@ -452,7 +463,17 @@ const LADDER = [
     current: (s) => s.eschatonTotal, needLabel: "lifetime Eschatons",
     reqMult: C.FIRMAMENT_REQ_MULT, reveal: "eschatons",
     own: "firmaments",
-    hint: "The final rung. It restarts every lower ladder, including the whole Eschaton cycle, and grants permanent Firmaments, which multiply Aether to the twentieth power. Firmament Edicts spend Aether and Firmaments.",
+    hint: "Firmament restarts every lower ladder, including the whole Eschaton cycle, and grants permanent Firmaments, which multiply Aether to the twentieth power. Firmament Edicts spend Aether and Firmaments.",
+  },
+  {
+    action: "loom", title: "Aetheric Loom", verb: "Reach Aetheric Loom",
+    counter: "loom", grant: "Loomshards",
+    total: "loomshardTotal", totalLabel: "lifetime", multOf: (s) => D(1).add(s.loomshardTotal).pow(C.LOOM_MULT_EXP),
+    req: E.loomReq, gain: E.loomGain, can: E.canLoom,
+    current: (s) => s.firmamentTotal, needLabel: "lifetime Firmaments",
+    reqMult: C.LOOM_REQ_MULT, reveal: "firmaments",
+    own: "loomshards",
+    hint: "The deepest rung. It restarts every lower ladder, including the whole Firmament cycle, and grants permanent Loomshards, which multiply Aether to the twenty-first power. Loom Edicts spend Aether and Loomshards.",
   },
 ];
 
@@ -476,6 +497,7 @@ const RELAY_GROUPS = [
   { currency: "horizons", title: "Horizon Relays", unlock: "horizons", note: "Bought with banked Horizons; lifetime Horizons keep their multiplier forever." },
   { currency: "eschatons", title: "Eschaton Relays", unlock: "eschatons", note: "Bought with banked Eschatons; lifetime Eschatons keep their multiplier forever." },
   { currency: "firmaments", title: "Firmament Relays", unlock: "firmaments", note: "Bought with banked Firmaments; lifetime Firmaments keep their multiplier forever." },
+  { currency: "loomshards", title: "Loom Relays", unlock: "loomshards", note: "Bought with banked Loomshards; lifetime Loomshards keep their multiplier forever." },
 ];
 
 // ---- small helpers ---------------------------------------------------------
@@ -740,6 +762,7 @@ export class UI {
       mirrors: () => this._shop("mirrors"),
       verdicts: () => this._shop("verdicts"),
       firmamentEdicts: () => this._shop("firmamentEdicts"),
+      loomEdicts: () => this._shop("loomEdicts"),
       relays: () => this._relays(now),
       asc: () => this._asc(now),
       stats: () => this._stats(now),
@@ -1552,6 +1575,7 @@ export class UI {
       ["horizons", "Horizons", "horizons"],
       ["eschatons", "Eschatons", "eschatons"],
       ["firmaments", "Firmaments", "firmaments"],
+      ["loomshards", "Loomshards", "loomshards"],
     ];
     const shopRows = [
       ["conduits", "Conduit levels", "conduits"],
@@ -1571,6 +1595,7 @@ export class UI {
       ["mirrors", "Horizon Mirror levels", "mirrors"],
       ["verdicts", "Eschaton Verdict levels", "verdicts"],
       ["firmamentEdicts", "Firmament Edict levels", "firmamentEdicts"],
+      ["loomEdicts", "Loom Edict levels", "loomEdicts"],
     ];
     let h = `<h2>Stats</h2>
       ${row({ title: "Lifetime aether", subs: [fmt(s.lifeAether)] })}
@@ -1625,7 +1650,7 @@ export class UI {
 const PERMANENT_ORDER = [
   "res", "conduits", "attune", "laws", "lattice", "tethers", "vows", "edicts", "accords",
   "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests",
-  "crowns", "mirrors", "verdicts", "firmamentEdicts",
+  "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts",
 ];
 
 // Lifetime companion of each recorded currency (used by the records table).
@@ -1637,4 +1662,5 @@ const TOTAL_FIELD = {
   paragons: "paragonTotal", apexes: "apexTotal", ultimates: "ultimaTotal",
   pinnacles: "pinnacleTotal", summits: "summitTotal", horizons: "horizonTotal",
   eschatons: "eschatonTotal", firmaments: "firmamentTotal",
+  loomshards: "loomshardTotal",
 };

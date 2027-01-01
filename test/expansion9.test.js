@@ -12,7 +12,7 @@ test("Zenith keeps the sharp threshold and multiplier invariant", () => {
   assert.ok(C.SAVE_VERSION >= 10);
   assert.ok(C.ZENITH_REQ_MULT >= 1e30);
   assert.ok(Math.abs(C.ZENITH_GAIN_EXP * C.ZENITH_MULT_EXP - 1) < EPS);
-  assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "realize");
+  assert.equal(C.RELAYS[C.RELAYS.length - 2].id, "realize", "historical Realization Relay remains the final legacy slot");
   assert.ok(E.relayIndex("zenith") < E.relayIndex("apotheosis"));
   assert.equal(C.RELAYS[E.relayIndex("zenith")].currency, "zeniths");
 });

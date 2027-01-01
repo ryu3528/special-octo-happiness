@@ -50,9 +50,10 @@ test("the Realization layer keeps the threshold-derived p*q = 1 invariant", () =
   assert.ok(Math.abs(C.REALIZE_GAIN_EXP * C.REALIZE_MULT_EXP - 1) < EPS);
 });
 
-test("the Realization Relay is the deepest one-off automation purchase", () => {
-  const r = C.RELAYS[C.RELAYS.length - 1];
-  assert.equal(r.id, "realize");
+test("the Realization Relay remains in the historical automation registry", () => {
+  const r = C.RELAYS.find((relay) => relay.id === "realize");
+  assert.ok(r);
+  assert.equal(C.RELAYS[C.RELAYS.length - 2], r, "Realization remains the final legacy slot");
   assert.equal(r.currency, "novae");
   assert.equal(r.cost, 1);
 });
