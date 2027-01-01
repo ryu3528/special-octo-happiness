@@ -185,7 +185,8 @@ test("the Convection Relay sits in the Nova group and buys out of reserve", () =
   const index = C.RELAYS.findIndex((r) => r.id === "convection");
   assert.ok(index > 0);
   assert.equal(C.RELAYS[index].currency, "novae");
-  assert.equal(C.RELAYS[index + 1].id, "realize");
+  assert.equal(C.RELAYS[index + 1].id, "breach");
+  assert.equal(C.RELAYS[index + 2].id, "realize");
   assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "loom");
 
   const s = convectionLive();

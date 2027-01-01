@@ -1147,10 +1147,21 @@ export function milestoneFirst(state) {
  */
 export function anchorCost(state) {
   const level = anchorsOf(state) + 1;
-  const weave = weaveCost(state);
+  // Priced at the unit price of the tier this level shifts, evaluated at the
+  // ladder's origin (the first-milestone count), not at the tier's current
+  // deep count. The old `next weave x 1000^level` formula inherited the
+  // Lattice's 1e10^weaves price and priced Anchor #2 ~1e3500 ahead of a fresh
+  // run's income, while pricing from the *current* unit cost would import the
+  // `12^count` depth of a stack thousands deep. The milestone benefit is a
+  // bounded shift of the ladder origin, so the ladder origin is the honest
+  // anchor for its price; the 1000^level / 10^level multipliers keep each
+  // successive level worth less than the last.
+  const tier = level - 1;
+  const origin = D(C.GENERATORS[tier].baseCost)
+    .mul(D(C.GEN_COST_MULT).pow(C.GEN_MILESTONE_FIRST));
   return {
-    aether: weave.aether.mul(D(C.ANCHOR_AETHER_PRICE_MULT).pow(level)),
-    resonance: weave.resonance.mul(D(C.ANCHOR_RESONANCE_PRICE_MULT).pow(level)),
+    aether: origin.mul(D(C.ANCHOR_AETHER_PRICE_MULT).pow(level)),
+    resonance: origin.mul(D(C.ANCHOR_RESONANCE_PRICE_MULT).pow(level)),
   };
 }
 
@@ -1278,21 +1289,17 @@ export function tetherMult(state, i) {
 /**
  * Aether and Resonance price of the next level of link `i`.
  *
- * Aether has three independent throttles: the target tier's unit price, the
- * predecessor's exponential unit-price depth, and the exponential Lattice price
- * depth. The predecessor term matters because a link's benefit grows only with
- * the predecessor's logarithmically many milestones; without it, a huge
- * predecessor could buy a cheap link and make the coupling grow faster than its
- * price. Lattice depth uses exponential Weave throttles (`4^weaves` for
- * Aether and `2^weaves` for Resonance), preventing milestone output from
- * outrunning the price.
- * Both are Decimal values, so even the count cap and deepest weave curve stay
- * outside Number.MAX_VALUE.
- *
- * Resonance tracks the next weave, predecessor depth, link depth, and level.
- * The level multiplier is 100 on both currencies: each level adds the same
- * milestone-scaled bonus for 100x the price, so value per price falls at every
- * step count, including the defensive 96-milestone cap.
+ * The Aether half is anchored to the target tier's unit price and the
+ * predecessor's exponential count depth (`GEN_COST_MULT^n`): a link's benefit
+ * grows only with the predecessor's logarithmically many milestones, so its
+ * exponential count price keeps outrunning the linear coupling. The inherited
+ * `4^weaves` / `2^weaves` multipliers were a second throttle from the Lattice
+ * weave curve and are gone. The Resonance half is priced from the milestone
+ * steps themselves (`TETHER_RESONANCE_STEP_MULT^steps`): steps are the benefit
+ * driver, so steps are also the throttle — pricing Resonance from the
+ * target's Aether unit cost imported deep-stack surcharges no Resonance bank
+ * could reach. The x100 level multiplier on both currencies keeps value per
+ * price falling at every step count, including the defensive 96-step cap.
  */
 export function tetherCost(state, i) {
   assertGenerator(i);
@@ -1303,14 +1310,13 @@ export function tetherCost(state, i) {
   const predecessorDepth = i > 0
     ? tetherPredecessorDepth(predecessorCount)
     : D(1); // link zero is inert; purchases reject it through tetherEligible
+  const target = genUnitCost(state, i).mul(predecessorDepth);
   return {
-    aether: genUnitCost(state, i)
-      .mul(predecessorDepth)
-      .mul(D(C.TETHER_WEAVE_AETHER_MULT).pow(weavesOf(state)))
+    aether: target
       .mul(D(C.TETHER_AETHER_BASE))
       .mul(TETHER_AETHER_LEVEL_MULT[level]),
-    resonance: D(C.TETHER_WEAVE_RESONANCE_MULT).pow(weavesOf(state))
-      .mul(predecessorDepth)
+    resonance: D(C.TETHER_RESONANCE_BASE)
+      .mul(D(C.TETHER_RESONANCE_STEP_MULT).pow(tetherSteps(state, i)))
       .mul(TETHER_TIER_MULT[i])
       .mul(TETHER_RESONANCE_LEVEL_MULT[level]),
   };
@@ -1499,6 +1505,8 @@ const UNLOCK_RULES = [
   // deeper reset that wipes the Realization counter leaves the layer unlocked.
   { id: "convection", label: "Aetheric Convection", need: "Realize once",
     when: (s) => s.realize > 0 || s.novaTotal.gt(0) || s.novae.gt(0) },
+  { id: "breach", label: "Growing Breach", need: `set ${C.BREACH_UNLOCK_ANCHORS} Lattice Anchors`,
+    when: (s) => anchorsOf(s) >= C.BREACH_UNLOCK_ANCHORS },
 ];
 
 const UNLOCK_BY_ID = Object.fromEntries(UNLOCK_RULES.map((r) => [r.id, r]));
@@ -1552,6 +1560,101 @@ export function syncUnlocks(state) {
   }
   if (changed) state.unlocks = flags;
   return flags;
+}
+
+// ---- Growing Breach (permanent, self-funded cross-tier field) -------------
+//
+// The Breach is the 5-expansion structural answer to inherited exponent
+// throttles. Anchor and Tether used to multiply their own price by 1000^anchors
+// and 4^weaves on top of the Lattice's 1e10^weaves weave curve, hard-gating
+// the player for hours. Those cross-tier throttles are gone; the Breach prices
+// itself from its own exponential Resonance ladder raised to a saturating
+// lifetime-Essence exponent, and pays out a global Aether multiplier.
+
+/** Breach levels on link `i` (tier i -> tier i+1), tolerant of tampering. */
+export function breachLevel(state, i) {
+  if (!Number.isInteger(i) || i < 0 || i >= C.BREACH_COUNT) {
+    throw new RangeError(`breach link ${i}`);
+  }
+  const track = state.breaches;
+  return Math.min(C.BREACH_MAX_LEVELS, safeCounter(track && track[i]));
+}
+
+/** Total installed Breach levels across all cross-tier links. */
+export function breachLevels(state) {
+  const track = state.breaches;
+  if (!Array.isArray(track)) return 0;
+  let total = 0;
+  for (let i = 0; i < C.BREACH_COUNT; i++) total += breachLevel(state, i);
+  return total;
+}
+
+/** Breach opens once two Lattice Anchors are set (same prerequisite as Tethers). */
+export function breachUnlocked(state) {
+  return isUnlocked(state, "breach");
+}
+
+/** Resonance half of the next Breach level, independent of which link is charged. */
+export function breachResonanceCost(state) {
+  const L = breachLevels(state);
+  return D(C.BREACH_RESONANCE_BASE).mul(D(C.BREACH_RESONANCE_MULT).pow(L));
+}
+
+/**
+ * Dual price of the next Breach level. The lifetime-Essence exponent rises
+ * toward 1 as levels accumulate (0 -> 0.1 -> 0.19 ...), so Essence becomes a
+ * stronger, saturating throttle the deeper the field grows; because the
+ * exponent never falls, the Aether price ratio per level is always at least
+ * the Resonance ratio (100x). Aether is the sovereign half (1e3x the Resonance
+ * half before Essence scale).
+ */
+export function breachCost(state) {
+  const resonance = breachResonanceCost(state);
+  const exponent = 1 - Math.pow(C.BREACH_ESSENCE_DECAY, breachLevels(state));
+  const lifetime = Decimal.max(state.essenceTotal, state.essence);
+  const aether = resonance
+    .mul(D(C.BREACH_AETHER_PER_RESONANCE))
+    .mul(Decimal.max(D(1), lifetime).pow(exponent));
+  return { aether, resonance };
+}
+
+/** Global Aether multiplier contributed by the installed Breach field. */
+export function breachMult(state) {
+  const L = breachLevels(state);
+  if (L === 0) return D(1);
+  return D(1).add(D(C.BREACH_POWER * L).mul(breachResonanceCost(state)));
+}
+
+/** Buy one Breach level on link `i`, paying both currencies atomically. */
+export function buyBreach(state, i) {
+  if (!breachUnlocked(state)) return { ok: false, reason: "locked" };
+  if (i < 0 || i >= C.BREACH_COUNT) return { ok: false, reason: "eligible" };
+  const cost = breachCost(state);
+  if (state.aether.lt(cost.aether) || state.resonance.lt(cost.resonance)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "resonance", cost.resonance);
+  if (!Array.isArray(state.breaches)) state.breaches = new Array(C.BREACH_COUNT).fill(0);
+  state.breaches[i] = breachLevel(state, i) + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.breach = 1;
+  return { ok: true, cost };
+}
+
+/**
+ * Return the price only when the Breach Relay may buy out of reserve: it must
+ * leave BREACH_RELAY_ESSENCE_RESERVE banked Essence, plus the usual Aether and
+ * Resonance reserves, so neither Unbinding nor the run economy is starved.
+ */
+function breachReserveCost(state) {
+  if (!breachUnlocked(state)) return null;
+  if (state.essence.lt(D(C.BREACH_RELAY_ESSENCE_RESERVE))) return null;
+  const cost = breachCost(state);
+  if (!state.aether.gte(cost.aether) || !state.resonance.gte(cost.resonance)) return null;
+  if (cost.aether.mul(C.BREACH_RELAY_AETHER_RESERVE).gt(state.aether)) return null;
+  if (cost.resonance.mul(C.BREACH_RELAY_RESONANCE_RESERVE).gt(state.resonance)) return null;
+  return cost;
 }
 
 // ---- Relays (permanent automation) ---------------------------------------
@@ -1668,6 +1771,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(ampMult)
     .mul(surge)
     .mul(harmonicMult(state))
+    .mul(breachMult(state))
     .mul(res.aether)
     .mul(attu.aether)
     .mul(laws.aether)
@@ -2392,6 +2496,7 @@ export function createState(now = Date.now()) {
     anchors: 0,
     anchorCycle: 0,
     tethers: new Array(C.GEN_COUNT).fill(0),
+    breaches: new Array(C.BREACH_COUNT).fill(0),
     unlocks: {},
     condenses: 0,
     surgeEnd: 0,
@@ -3877,6 +3982,17 @@ export function runAutomation(state, now = Date.now(), options = {}) {
         actions++;
       }
     }
+  }
+
+  // The Breach Relay rotates through the cross-tier links, keeping a banked
+  // Essence reserve so Unbinding is never starved and charging one level per
+  // pass out of Aether and Resonance reserves.
+  if (owned("breach") && breachUnlocked(state) && breachReserveCost(state)) {
+    let link = 0;
+    for (let i = 0; i < C.BREACH_COUNT; i++) {
+      if (breachLevel(state, i) < breachLevel(state, link)) link = i;
+    }
+    if (buyBreach(state, link).ok) actions++;
   }
 
   // The same Lattice Relay also links one eligible Tether per pass, out of the

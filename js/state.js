@@ -111,6 +111,10 @@
  *    generator tier) and the Convection Relay, inserted ahead of Realization in
  *    the Nova purchase group. The v28 layout is frozen by identity, so every
  *    historical relay flag keeps its meaning and the new slot starts off.
+ *  - v30 adds Growing Breach (`breaches`, a permanent cross-tier field) and the
+ *    Breach Relay, inserted immediately before Realization in the Nova purchase
+ *    group. The v29 layout is frozen by identity, so every historical relay flag
+ *    keeps its meaning and the new slot starts off.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -655,6 +659,34 @@ function migrateV28(o) {
   };
 }
 
+// The v29 relay layout is frozen by identity. The Breach Relay is inserted
+// immediately before Realization, so v29 flags are remapped by ID into the
+// current layout; Loom stays final and Realization stays the final legacy slot.
+const V29_RELAY_IDS = [
+  "prime", "harmonic", "gen", "resonator", "upgrade", "amplifier", "conduit",
+  "condense", "lattice", "ascend", "singularity", "transcend", "converge",
+  "unbind", "firmament", "eschaton", "horizon", "summit", "pinnacle", "ultima",
+  "apex", "paragon", "infinitude", "eternity", "zenith", "apotheosis",
+  "confluence", "convection", "realize", "loom",
+];
+
+/** v29 -> v30: add the permanent cross-tier Breach field and its Relay. */
+function migrateV29(o) {
+  let relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  if (relays.length === V29_RELAY_IDS.length) {
+    const byIdentity = new Map(V29_RELAY_IDS.map((id, i) => [id, relays[i]]));
+    relays = C.RELAYS.map((r) => (byIdentity.has(r.id) ? byIdentity.get(r.id) : 0));
+  }
+  return {
+    ...o,
+    v: 30,
+    breaches: Array.isArray(o.breaches) && o.breaches.length === C.BREACH_COUNT
+      ? o.breaches.slice()
+      : new Array(C.BREACH_COUNT).fill(0),
+    relays,
+  };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
@@ -670,6 +702,7 @@ const MIGRATIONS = Object.freeze({
   26: migrateV26,
   27: migrateV27,
   28: migrateV28,
+  29: migrateV29,
 });
 
 /**
@@ -793,6 +826,9 @@ export function serialize(state) {
     tethers: Array.isArray(state.tethers)
       ? state.tethers.slice()
       : new Array(C.GEN_COUNT).fill(0),
+    breaches: Array.isArray(state.breaches)
+      ? state.breaches.slice()
+      : new Array(C.BREACH_COUNT).fill(0),
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -973,6 +1009,12 @@ export function deserialize(raw) {
     ? safeArr(o.tethers, C.GEN_COUNT, C.TETHER_MAX_LEVELS)
     : new Array(C.GEN_COUNT).fill(0);
   s.tethers[0] = 0;
+  // Breaches are earned by the same two Anchors as Tethers: Anchor levels are
+  // permanent, so the current prerequisite is sufficient after any reset, and a
+  // hand-edited save cannot claim Breach levels without it.
+  s.breaches = tethersUnlocked(s)
+    ? safeArr(o.breaches, C.BREACH_COUNT, C.BREACH_MAX_LEVELS)
+    : new Array(C.BREACH_COUNT).fill(0);
   // Unknown unlock keys from an older or hand-edited payload are dropped here:
   // the map is rebuilt from the registry so it can never accumulate rot.
   s.unlocks = safeUnlocks(o.unlocks, UNLOCK_IDS);
@@ -993,6 +1035,9 @@ export function deserialize(raw) {
   // The Convection Relay is bought with a Nova, so a payload with no Nova record
   // and no Convection unlock cannot own it.
   if (!convEarned) s.relays[C.RELAYS.findIndex((r) => r.id === "convection")] = 0;
+  // The Breach Relay is bought with Essence, so a payload with no Essence record
+  // and no earned Tether prerequisite cannot own it.
+  if (!tethersUnlocked(s)) s.relays[C.RELAYS.findIndex((r) => r.id === "breach")] = 0;
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);

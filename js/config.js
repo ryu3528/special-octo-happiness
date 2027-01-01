@@ -424,6 +424,11 @@ export const RELAYS = [
   // remaps every historical flag by identity: Loom stays final and Realization
   // stays the final legacy slot.
   { id: "convection", name: "Convection Relay", currency: "novae", cost: 1, desc: "Cools the cheapest affordable tier's Convection level per pass, out of reserve, so depth pays out without draining the run." },
+  // Sits immediately before Realization in the Nova purchase group. Unlike
+  // older relays it is bought with banked Essence and Aether and is held in
+  // reserve for a Growing Breach; the v29 -> v30 migration remaps every flag by
+  // identity so Loom stays final and Realization stays the final legacy slot.
+  { id: "breach", name: "Breach Relay", currency: "essence", cost: 1e6, desc: "Keeps one Essence in reserve and charges a Growing Breach whenever its dual price is within reach." },
   { id: "realize",  name: "Realization Relay",  currency: "novae",     cost: 1,     desc: "Realizes automatically when the Essence requirement is met, restarting every ladder below." },
   // Appended deliberately: all pre-Loom save payloads use the historical
   // twenty-seven-slot layout, and v26 maps flags by identity before adding this.
@@ -1133,9 +1138,19 @@ export const ANCHOR_UNLOCK_CADENCES = 1;
 /** First milestone threshold at each Anchor level (index = levels owned). */
 export const ANCHOR_FIRSTS = Object.freeze([25, 18, 12, 8]);
 export const ANCHOR_MAX_LEVELS = ANCHOR_FIRSTS.length - 1;
-/** Aether price of level k is (next weave) * ANCHOR_AETHER_PRICE_MULT^k. */
+/**
+ * Anchor's price is anchored to the tier that actually experiences its
+ * milestone shift, evaluated at the ladder origin (the first-milestone count),
+ * not to the exponential weave curve and not to a tier's current deep unit
+ * price. Level k costs baseCost(k-1) x GEN_COST_MULT^GEN_MILESTONE_FIRST x
+ * ANCHOR_AETHER_PRICE_MULT^k Aether (and the 10^k analogue in Resonance).
+ * Because the effect is a bounded constant-factor shift of the milestone
+ * ladder on every tier, the price is paid once per level from the ladder
+ * origin that bounds the benefit — no `1000^anchors` throttle inherited from
+ * the Lattice's `1e10^weaves` weave price, and no `12^count` depth imported
+ * from a stack thousands deep.
+ */
 export const ANCHOR_AETHER_PRICE_MULT = 1e3;
-/** Resonance price of level k is (next weave) * ANCHOR_RESONANCE_PRICE_MULT^k. */
 export const ANCHOR_RESONANCE_PRICE_MULT = 10;
 
 // ---- Aetheric Tethers (cross-tier milestone coupling) ---------------------
@@ -1154,27 +1169,42 @@ export const ANCHOR_RESONANCE_PRICE_MULT = 10;
 //    1e12. At level 3 a link is at most 1 + 0.1 * 3 * 96 = 29.8, finite at every
 //    scale and never an unbounded feedback loop (the coupling is strictly
 //    feed-forward, lower tier -> higher tier).
-//  - Aether price grows exponentially in the predecessor's count, target tier's
-//    unit price, and the `4^weaves` Lattice throttle, while the tether's
-//    benefit grows only linearly in its logarithmically many milestone steps.
-//    The live prices eventually outrun the coupling at every scale.
-//  - Each tether level costs Aether anchored to the target unit price,
-//    predecessor depth and `4^weaves`, and Resonance anchored to `2^weaves`
-//    (also scaled by predecessor and link depth), so both currencies are live
-//    inputs. Level prices grow by 100 in both currencies:
+//  - Aether price grows exponentially in the predecessor's count and target
+//    tier's unit price, and Resonance price grows exponentially in the
+//    predecessor's milestone steps, while the tether's benefit grows only
+//    linearly in those steps. The live prices eventually outrun the coupling
+//    at every scale. (The old `4^weaves` / `2^weaves` Lattice throttles and
+//    the Aether-unit-priced Resonance half are removed at the root.)
+//  - Each tether level costs Aether anchored to the target unit price and
+//    predecessor depth, and Resonance anchored to predecessor steps, link
+//    depth and level, so both currencies are live inputs. Level prices grow
+//    by 100 in both currencies:
 //    each level adds the same milestone-scaled bonus for 100x the price, so
 //    every link stagnates honestly and the 29 links cannot be swept in one sitting.
 //  - Earned in sequence: setting two Lattice Anchors reveals Tethers.
 export const TETHER_UNLOCK_ANCHORS = 2;
 export const TETHER_POWER = 0.1;
 export const TETHER_MAX_LEVELS = 3;
-/** Aether cost also carries predecessor depth and the `4^weaves` throttle. */
+/**
+ * Tether prices are anchored to the target tier's own unit price and the
+ * predecessor's exponential count depth (`GEN_COST_MULT^n`): the benefit is
+ * linear in the predecessor's bounded milestone count, so the predecessor's
+ * exponential count price is the throttle that actually bounds it. The old
+ * `4^weaves` / `2^weaves` multipliers were a second, unrelated throttle
+ * inherited from the Lattice weave curve; they are removed at the root.
+ * Level prices still grow x100 in both currencies, so value per level falls.
+ */
 export const TETHER_AETHER_BASE = 1e4;
 export const TETHER_AETHER_MULT = 100;
-/** Exponential Weave-depth throttles for the two Tether price curves. */
-export const TETHER_WEAVE_AETHER_MULT = 4;
-export const TETHER_WEAVE_RESONANCE_MULT = 2;
-/** Resonance cost = `2^weaves` x predecessor depth x TIER_MULT^(i-1) x LEVEL_MULT^l. */
+export const TETHER_RESONANCE_BASE = 1e4;
+/**
+ * Resonance price grows by this factor per predecessor milestone step. The
+ * benefit is linear in steps, so an exponential-in-steps Resonance price is
+ * the throttle that actually bounds it — unlike pricing Resonance from the
+ * target's Aether unit cost, which imports deep-stack surcharges (1e80+) that
+ * no Resonance bank can ever reach and gates every Tether forever.
+ */
+export const TETHER_RESONANCE_STEP_MULT = 1e4;
 export const TETHER_RESONANCE_TIER_MULT = 2;
 export const TETHER_RESONANCE_LEVEL_MULT = 100;
 /** Maximum Aether price fraction the Tether Relay may spend per pass. */
@@ -1293,8 +1323,49 @@ export const CONVECTION_RELAY_RESERVE = 100;
 /** Convection levels the Convection Relay buys per automation pass. */
 export const CONVECTION_RELAY_LEVELS = 1;
 
+// ---- Growing Breach (permanent, self-funded cross-tier progression) -------
+// A Breach is a permanent field that turns *banked* Essence — the currency of
+// Unbinding — into an ever-growing global Aether multiplier, while spending
+// both Aether and Resonance so the primary currency stays sovereign:
+//
+//   level L                = sum(breaches[i]) across 29 cross-tier conduits
+//   resonancePrice(L)      = BREACH_RESONANCE_BASE x BREACH_RESONANCE_MULT^L
+//   aetherPrice(L)         = resonancePrice(L) x BREACH_AETHER_PER_RESONANCE x lifetimeEssence^(1 - BREACH_ESSENCE_DECAY^L)
+//   aetherMult             = 1 + BREACH_POWER x L x resonancePrice(L)
+//
+// Why this replaces inherited exponent throttles instead of stacking another
+// softcap on them:
+//  - Anchor and Tether used to multiply their own price by 1000^anchors /
+//    4^weaves on top of the Lattice's 1e10^weaves weave curve. That let the
+//    price leap ~1e3500 ahead of a fresh run's income, hard-gating Anchor #2
+//    and all Tethers for the entire 24-hour simulation. Those cross-tier
+//    throttles are removed at the root; Anchor and Tether now scale from the
+//    tier / predecessor depth that actually bounds their benefit.
+//  - The Breach's own throttle is *its own* exponentially growing Resonance
+//    price, raised to a saturating lifetime-Essence exponent. At level 0 the
+//    exponent is 0; it rises toward 1 (0.1, 0.19, 0.271, ...), so lifetime
+//    Essence becomes a stronger throttle the deeper the field grows, but never
+//    more than proportional. Because the exponent never falls, the Aether
+//    price still grows at least 100x per level and outruns the
+//    linear-in-level, linear-in-price effect at every level and every Essence
+//    total, so the curve has no runaway and no cap.
+//  - Every Breach level is priced in both Aether and Resonance, and its
+//    multiplier feeds `globalMult`, not a single tier: it is a load-bearing
+//    permanent progression layer, not a flat number nudge.
+export const BREACH_UNLOCK_ANCHORS = 2;
+export const BREACH_COUNT = 29;
+export const BREACH_POWER = 0.05;
+export const BREACH_RESONANCE_BASE = "1e12";
+export const BREACH_RESONANCE_MULT = 100;
+export const BREACH_AETHER_PER_RESONANCE = "1e3";
+export const BREACH_ESSENCE_DECAY = 0.9;
+export const BREACH_RELAY_ESSENCE_RESERVE = 1e6;
+export const BREACH_RELAY_AETHER_RESERVE = 100;
+export const BREACH_RELAY_RESONANCE_RESERVE = 20;
+export const BREACH_MAX_LEVELS = 1e6;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 29;
+export const SAVE_VERSION = 30;
 export const AUTOSAVE_SECONDS = 10;

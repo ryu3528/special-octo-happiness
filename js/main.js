@@ -239,6 +239,17 @@ const ui = new UI(state, {
     else if (r.reason === "cap") ui.toast("This tier is fully stoked");
     else ui.toast("Need both aether and Resonance");
   },
+  "buy-breach": () => {
+    const cost = E.breachCost(state);
+    let link = 0;
+    for (let i = 1; i < C.BREACH_COUNT; i++) {
+      if (E.breachLevel(state, i) < E.breachLevel(state, link)) link = i;
+    }
+    const r = E.buyBreach(state, link);
+    if (r.ok) ui.toast(`Breach charged: all Aether ×${fmt(E.breachMult(state))}`);
+    else if (r.reason === "locked") ui.toast("Growing Breach opens after two Lattice Anchors");
+    else ui.toast("Need both aether and Resonance");
+  },
   "buy-harmonic": (d) => {
     const i = Number(d.i);
     const r = E.buyHarmonic(state, i);
