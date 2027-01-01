@@ -21,7 +21,7 @@ const hotLive = (i = 5) => {
 };
 
 test("the save format is v35 and a v33 payload migrates tide charge to a fill fraction", () => {
-  assert.equal(C.SAVE_VERSION, 35);
+  assert.ok(C.SAVE_VERSION >= 35);
   const s = hotLive(5);
   s.unbind = 1;
   s.tideFill[5] = 0.5;
@@ -35,7 +35,7 @@ test("the save format is v35 and a v33 payload migrates tide charge to a fill fr
   v33.tideCharge[5] = cap.div(2).toJSON();
   const back = deserialize(JSON.stringify(v33));
   assert.ok(back, "v33 payload must load");
-  assert.equal(back.v, 35);
+  assert.equal(back.v, C.SAVE_VERSION);
   assert.ok(back.heat.every((h) => h === 0), "migrated saves start cold");
   assert.ok(Math.abs(back.tideFill[5] - 0.5) < 1e-9, "half-full v33 basin keeps its fraction");
 });

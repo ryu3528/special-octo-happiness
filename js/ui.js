@@ -47,6 +47,7 @@ const EXPANSIONS = [
   { name: "Equilibrium", tag: "Nova cycle", desc: "Vows spend banked Essence; Realization restarts every ladder for Novae.", unlock: "novae" },
   { name: "Aetheric Convection", tag: "Stack-depth output", desc: "Every Convection level multiplies a tier by the depth of its own Upgrade and Conduit stack.", unlock: "convection" },
   { name: "Aetheric Prisms", tag: "Cross-tier routing", desc: "Route one source tier's Flux into the next tier as Aether; switching routes changes the whole economy.", unlock: "prisms" },
+  { name: "Aetheric Vigil", tag: "Dark watch", desc: "Keep a dark watch: Aether dims while the kept seconds raise the Thunder that Apotheosis and every rung above it pays.", unlock: "vigil" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
   { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth.", unlock: "aeons" },
   { name: "Apotheosis", tag: "Luminary cycle", desc: "This reset grants Luminaries; Accords spend Aether and Luminaries for permanent growth.", unlock: "luminaries" },
@@ -150,6 +151,10 @@ const HEADER_FIELDS = [
     `×${fmt(E.breachMult(s))}` },
   { key: "breachSub", node: "breachSub", group: "res-breach", unlock: "breach", value: (s) =>
     `${fmtInt(E.breachLevels(s))} conduits` },
+  { key: "vigil", node: "vigil", group: "res-vigil", unlock: "vigil", value: (s) =>
+    `×${fmt(E.vigilThunder(s))}` },
+  { key: "vigilSub", node: "vigilSub", group: "res-vigil", unlock: "vigil", value: (s) =>
+    `${fmtInt(Math.floor(E.watchOf(s)))}s/${fmtInt(C.VIGIL_WATCH_CAP)}s · ${E.vigilLit(s) ? "dark" : "bright"}` },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -515,6 +520,16 @@ const LADDER = [
   },
 ];
 
+/**
+ * Rungs the Aetheric Vigil's Thunder multiplies: the light-bearing rungs, from
+ * Apotheosis (the first Luminary payout) to the Aetheric Loom. Kept as one set so
+ * the reset panel, the records table and the header rail cannot disagree.
+ */
+const DEEP_RESETS = new Set([
+  "apotheosis", "zenith", "eternity", "infinitude", "paragon", "apex", "ultima",
+  "pinnacle", "summit", "horizon", "eschaton", "firmament", "loom",
+]);
+
 // ---- relays ----------------------------------------------------------------
 
 const RELAY_GROUPS = [
@@ -617,6 +632,7 @@ export class UI {
       surge: byId("surgeBtn"),
       surgeLabel: byId("surgeLabel"),
       readiness: byId("readiness"),
+      vigilTile: byId("res-vigil"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -739,6 +755,10 @@ export class UI {
       this._text(field.node, field.value(s, now));
     }
 
+    // The rail tile itself carries the dark state: one class toggle per frame,
+    // never a rebuild, so the lit vigil never costs a layout pass.
+    if (this.el.vigilTile) this.el.vigilTile.classList.toggle("is-dark", E.vigilLit(s));
+
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
     this.el.surge.classList.toggle("active", active);
@@ -792,6 +812,7 @@ export class UI {
       convection: () => this._convection(),
       prisms: () => this._prisms(),
       breach: () => this._breach(),
+      vigil: () => this._vigil(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -988,6 +1009,7 @@ export class UI {
       { id: "convection", label: "Convection", unlock: "convection" },
       { id: "prisms", label: "Prisms", unlock: "prisms" },
       { id: "breach", label: "Breach", unlock: "breach" },
+      { id: "vigil", label: "Vigil", unlock: "vigil" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1039,6 +1061,9 @@ export class UI {
     if (id === "convection") return this._convectionAffordable() ? "1" : "";
     if (id === "prisms") return this._prismsAffordable() ? "1" : "";
     if (id === "breach") return this._breachAffordable() ? "1" : "";
+    // The Vigil badge lights when a full dark watch is waiting to be spent: that
+    // is the one moment the layer needs a decision from the player.
+    if (id === "vigil") return E.vigilUnlocked(s) && E.vigilWatchFrac(s) >= 1 ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1082,6 +1107,7 @@ export class UI {
     if (section === "convection") return nav + this._convection();
     if (section === "prisms") return nav + this._prisms();
     if (section === "breach") return nav + this._breach();
+    if (section === "vigil") return nav + this._vigil();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2029,6 +2055,78 @@ export class UI {
 
   // ---- generic permanent shop ---------------------------------------------
 
+  // ---- Aetheric Vigil ------------------------------------------------------
+
+  /**
+   * One dark watch, one gauge and one Thunder ceiling. Nothing is hidden: the
+   * panel states the Aether multiplier being paid right now, the Thunder being
+   * gathered and the permanent Nightfall ceiling that `umbral` has raised.
+   */
+  _vigil() {
+    const s = this.state;
+    if (!this._unlocked("vigil")) {
+      return `<h2>Aetheric Vigil</h2>${row({
+        title: "Aetheric Vigil",
+        count: "Locked",
+        desc: "Your first Realization reveals the dark watch. Keep it lit and Aether dims, but Apotheosis and every rung above it pays louder.",
+        subs: [
+          `Progress · ${fmtInt(Math.min(s.realize || 0, C.VIGIL_UNLOCK_REALIZE))}/${C.VIGIL_UNLOCK_REALIZE} Realization`,
+          "The light-bearing rungs — Apotheosis, Zenith, Eternity and above — pay the Thunder; Unbinding, Realization and Confluence keep the watch burning untouched.",
+        ],
+        locked: true,
+        parts: { layer: "vigil" },
+      })}`;
+    }
+    const lit = E.vigilLit(s);
+    const watch = E.watchOf(s);
+    const frac = E.vigilWatchFrac(s);
+    const pct = frac * 100;
+    const thunder = E.vigilThunder(s);
+    const ceiling = E.vigilThunderMax(s);
+    const tier = E.vigilTier(s);
+    const dimNow = 1 - C.VIGIL_DIM_MAX * frac;
+    const nextTier = C.VIGIL_TIER_SECONDS * (Math.pow(2, tier + 1) - 1);
+    const umbral = Math.max(0, Math.floor(Number(s.umbral) || 0));
+    const epithet = ["Nightfall", "Duskfall", "Starless", "Voidwatch", "Eclipse", "Abyssal"][
+      Math.min(5, Math.max(0, tier))
+    ];
+    const status = lit
+      ? frac >= 1
+        ? "Watch kept at the cap · Thunder ready to spend"
+        : "Watch kept · gather more darkness"
+      : watch > 0
+        ? "Vigil broken · the watch is fading"
+        : "Vigil bright · no Thunder gathered";
+    return `<h2>Aetheric Vigil <span class="count">×${fmt(thunder)}</span></h2>
+      <p class="hint">A light-bearing reset pays more when the run has been <strong>dark</strong>. Each second the vigil burns adds one second of watch, up to ${fmtInt(C.VIGIL_WATCH_CAP)}s, and the watch becomes the Thunder multiplier on <strong>Apotheosis and every rung above it</strong> — the resets that mint the deep currencies. The price is paid in the primary currency while it is earned: Aether production falls to ×${dimNow.toFixed(2)} right now, ×${(1 - C.VIGIL_DIM_MAX).toFixed(2)} at the cap.</p>
+      <p class="hint">Taking one of those resets spends the whole watch: the Thunder applies to that payout and the kept seconds bank into your permanent <strong>${epithet}</strong> record. Breaking the vigil does not refund it — the watch fades at ${C.VIGIL_FADE_PER_SECOND}s per second, so the dark window has to be timed, not parked.</p>
+      ${row({
+        title: "Dark watch",
+        count: `Thunder ×${fmt(thunder)}`,
+        desc: `Aether ×${dimNow.toFixed(2)} · deep rewards ×${fmt(thunder)} · ceiling ×${fmt(ceiling)}`,
+        subs: [
+          `Watch ${fmtInt(Math.floor(watch))}s / ${fmtInt(C.VIGIL_WATCH_CAP)}s · ${status}`,
+          `Ceiling: base ×${C.VIGIL_THUNDER_BASE} + ${tier} Nightfall tier${tier === 1 ? "" : "s"} = ×${fmt(ceiling)}`,
+        ],
+        afford: lit,
+        extra: `${gauge(pct)}<div class="row-sub readiness-text">${pct >= 100 ? "Watch at the cap" : `${pct.toFixed(1)}% of the watch cap`}</div>`,
+        actions: lit
+          ? `<button data-action="break-vigil">Break vigil</button>`
+          : `<button data-action="light-vigil">Keep vigil</button>`,
+        parts: { layer: "vigil", lit: lit ? 1 : 0 },
+      })}
+      ${row({
+        title: `${epithet} record`,
+        count: `Tier ${fmtInt(tier)}`,
+        desc: `Permanent ${fmtInt(umbral)}s of kept watch. Each Nightfall tier adds +${C.VIGIL_THUNDER_PER_TIER} to the Thunder ceiling forever.`,
+        subs: [
+          `Next tier at ${fmtInt(nextTier)}s kept · ceiling becomes ×${fmt(D(C.VIGIL_THUNDER_BASE).add((tier + 1) * C.VIGIL_THUNDER_PER_TIER))}`,
+          "Claimed by Apotheosis and deeper only — Unbinding, Realization and Confluence neither pay nor spend the watch.",
+        ],
+        parts: { layer: "vigil" },
+      })}`;
+  }
+
   _shop(section) {
     const s = this.state;
     const def = SHOP_BY_SECTION[section];
@@ -2114,6 +2212,11 @@ export class UI {
       `Gain: ${fmt(gain)} ${layer.grant} · ${layer.totalLabel} ${fmt(totalValue)} → aether x${fmt(layer.multOf(s))}`,
     ];
     if (layer.gate) subs.push(layer.gate(s));
+    // Observability: a deep rung's displayed payout already includes the vigil's
+    // Thunder, so say so — the number above is the real payout, not a preview.
+    if (DEEP_RESETS.has(layer.action) && E.vigilUnlocked(s)) {
+      subs.push(`Vigil Thunder ×${fmt(E.vigilThunder(s))}${E.vigilLit(s) ? ` · dark watch ${fmtInt(Math.floor(E.watchOf(s)))}s` : " · vigil bright"}`);
+    }
     const title = `${layer.title}`;
     return row({
       title,
@@ -2244,6 +2347,16 @@ export class UI {
         ],
       });
     }
+    if (this._unlocked("vigil")) {
+      h += row({
+        title: "Aetheric Vigil",
+        subs: [
+          `Thunder ×${fmt(E.vigilThunder(s))} of a ×${fmt(E.vigilThunderMax(s))} ceiling · ${E.vigilLit(s) ? "dark" : "bright"} watch ${fmtInt(Math.floor(E.watchOf(s)))}s`,
+          `Nightfall tier ${fmtInt(E.vigilTier(s))} · ${fmtInt(Math.floor(Number(s.umbral) || 0))}s kept watch banked`,
+        ],
+        parts: { layer: "vigil" },
+      });
+    }
     if (this._unlocked("overdrive")) {
       h += row({
         title: "Aetheric Overdrive",
@@ -2298,6 +2411,7 @@ export class UI {
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
   "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "tides", "tethers", "capacitance",
+  "vigil",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
   "seals", "mandates", "crests", "crowns", "mirrors", "verdicts",

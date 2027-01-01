@@ -15,6 +15,8 @@
   --convection: #ff8a72;
   --prism: #f2c14e;
   --breach: #7ce6d8;
+  --vigil: #a78bfa;
+  --vigil-dark: #463a6b;
   --loom: #ff9fdf;
   --warn: #ffb86b;
   --disabled: #3a4451;
@@ -70,6 +72,11 @@ header {
 .res.tethers .res-rate { color: var(--tether); opacity: 0.8; }
 .res.seeds .res-value { color: var(--seed); }
 .res.seeds .res-rate { color: var(--seed); opacity: 0.8; }
+.res.vigil { position: relative; }
+.res.vigil .res-value { color: var(--vigil); }
+.res.vigil .res-rate { color: var(--muted); }
+.res.vigil.is-dark { background: linear-gradient(160deg, rgba(167, 139, 250, 0.16), transparent 70%); border-radius: 8px; }
+.res.vigil.is-dark .res-value { text-shadow: 0 0 10px rgba(167, 139, 250, 0.55); }
 .res.imprints .res-value { color: var(--imprint); }
 .res.imprints .res-rate { color: var(--imprint); opacity: 0.8; }
 #res-loomshards .res-value { color: var(--loom); }
@@ -248,6 +255,27 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .row[data-layer="prism"] .count { color: var(--prism); }
 .row[data-layer="breach"] { border-left: 3px solid var(--breach); }
 .row[data-layer="breach"] .count { color: var(--breach); }
+.row[data-layer="vigil"] {
+  border-left: 3px solid var(--vigil);
+  background: linear-gradient(120deg, rgba(167, 139, 250, 0.07), transparent 55%), var(--panel);
+}
+.row[data-layer="vigil"] .count { color: var(--vigil); }
+.row[data-layer="vigil"][data-lit="1"] {
+  border-color: rgba(167, 139, 250, 0.65);
+  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.15), inset 0 0 26px rgba(70, 58, 107, 0.35);
+}
+.row[data-layer="vigil"][data-lit="1"] .gauge > i {
+  background: linear-gradient(90deg, var(--vigil-dark), var(--vigil));
+}
+.row[data-layer="vigil"] .gauge.full > i {
+  background: linear-gradient(90deg, var(--vigil), #e9d5ff);
+  animation: vigil-shimmer 2.4s ease-in-out infinite;
+}
+
+@keyframes vigil-shimmer {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
 
 .gauge {
   position: relative;
@@ -271,6 +299,13 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   background: rgba(255, 184, 107, 0.1);
 }
 .readiness-text { color: var(--warn); }
+
+@media (prefers-reduced-motion: reduce) {
+  .row[data-layer="vigil"] .gauge.full > i { animation: none; }
+  .res.vigil.is-dark { background: rgba(167, 139, 250, 0.12); }
+  .gauge > i { transition: none; }
+  .toast { transition: none; }
+}
 
 @media (max-width: 640px) {
   header { gap: 10px; padding: 10px 12px; }

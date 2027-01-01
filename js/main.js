@@ -339,6 +339,15 @@ const ui = new UI(state, {
     else if (r.reason === "cap") ui.toast("This tether is fully linked");
     else ui.toast("Need both aether and Resonance");
   },
+  "light-vigil": () => {
+    const r = E.lightVigil(state);
+    if (r.ok) ui.toast("Vigil kept — Aether dims, Thunder gathers");
+    else if (r.reason === "locked") ui.toast("The vigil opens at your first Realization");
+  },
+  "break-vigil": () => {
+    const r = E.breakVigil(state);
+    if (r.ok) ui.toast("Vigil broken — the watch is fading");
+  },
   "route-prism": (d) => {
     const i = Number(d.i);
     const r = E.routePrism(state, i);
