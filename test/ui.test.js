@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts", "lattice", "tethers", "capacitance", "harmonics", "convection", "prisms", "breach"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts", "lattice", "tethers", "imprints", "capacitance", "harmonics", "convection", "prisms", "breach"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -768,4 +768,38 @@ test("Loom panels render cleanly at googology scale", () => {
   s.loomEdicts = new Array(C.LOOM_EDICTS.length).fill(20);
   E.syncUnlocks(s);
   for (const tab of TABS) assertClean(render(s, tab), `loom/${tab}`);
+});
+
+test("the Imprint Vault is a locked teaser, then exposes one armed conversion", () => {
+  const locked = E.createState(1000);
+  const lockedHtml = render(locked, "imprints");
+  assert.match(lockedHtml, /Imprint Vault/);
+  assert.match(lockedHtml, /first Convergence/);
+  assert.doesNotMatch(lockedHtml, /data-action="buy-imprint"/);
+
+  const s = E.createState(1000);
+  s.conv = 1;
+  s.resonance = D("1e300");
+  E.syncUnlocks(s);
+  s.runAether = E.ascensionReq(s);
+  assert.equal(E.ascend(s).ok, true);
+  const ui = new UI(s, anyAction);
+  ui.tab = "imprints";
+  ui.renderView();
+  ui.renderHeader(1000);
+  const html = ui.el.view.innerHTML;
+  assert.match(html, /Next Imprint/);
+  assert.match(html, /data-action="buy-imprint"/);
+  assert.match(html, /row afford/);
+  assert.match(html, /role="progressbar"/);
+  assert.equal(getEl("res-imprints").classList.contains("hidden"), false);
+  assert.match(getEl("imprintSub").textContent, /slot armed/);
+  assertClean(html, "imprint-vault");
+
+  assert.equal(E.buyImprint(s).ok, true);
+  ui.renderView();
+  ui.renderHeader(1000);
+  assert.match(ui.el.view.innerHTML, /Reset once to arm the next slot/);
+  assert.match(getEl("imprintSub").textContent, /reset to arm/);
+  assertClean(ui.el.view.innerHTML, "imprint-vault-after-buy");
 });

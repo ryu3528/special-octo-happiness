@@ -1588,6 +1588,129 @@ function addHeat(state, i, amount) {
   state.heat[i] = Math.min(C.HEAT_MAX, heatOf(state, i) + amount);
 }
 
+// ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
+// A reset arms exactly one slot. `buyImprint` spends the current threshold and
+// consumes that slot, so a rich bank cannot sweep several events without resets.
+// Event n costs base × 1e12^n Resonance and pays 1e4^n Imprints. The lifetime
+// total after n events is the geometric sum 1 + 1e4 + … + 1e4^(n−1), derived
+// from `vault` rather than stored as a second, drifting accounting ledger.
+
+/** Number of completed Imprint events, tolerant of tampered state. */
+export function imprintLevel(state) {
+  return safeCounter(state.vault);
+}
+
+// Any reset at Unbinding or deeper proves that the player previously passed
+// Convergence, even when an older save has already cleared the Axiom cycle and
+// predates the persisted unlock map. These are counters, not requirement math.
+const DEEP_RESET_EVIDENCE_FIELDS = [
+  "unbind", "realize", "confluence", "apotheosis", "zenith", "eternity",
+  "infinitude", "paragon", "apex", "ultima", "pinnacle", "summit", "horizon",
+  "eschaton", "firmament", "loom",
+];
+function hasDeepResetEvidence(state) {
+  for (const field of DEEP_RESET_EVIDENCE_FIELDS) {
+    if (safeCounter(state[field]) > 0) return true;
+  }
+  return false;
+}
+
+/**
+ * The vault opens at the first Convergence and remains disclosed thereafter.
+ * Axioms are the independent, persistent Convergence record: their flag survives
+ * Unbinding after `conv` and the cycle-local Axiom balances are cleared. Deeper
+ * reset counters also preserve evidence in older saves without an unlock map.
+ * Do not use the Vault's own flag or ledger as its sole evidence, or a hand-edited
+ * save can forge discovery and a permanent multiplier without ever converging.
+ */
+export function imprintsUnlocked(state) {
+  return safeCounter(state.conv) >= C.IMPRINTS_UNLOCK_CONVERGENCE ||
+    !!(state.unlocks && state.unlocks.axioms) ||
+    !!(state.axiomTotal && state.axiomTotal.gt(0)) ||
+    !!(state.axioms && state.axioms.gt(0)) || hasDeepResetEvidence(state);
+}
+
+/** Resonance required for the next reset-synchronised Imprint event. */
+export function imprintReq(state) {
+  return D(C.IMPRINT_REQ_RESONANCE_BASE)
+    .mul(D(C.IMPRINT_REQ_MULT).pow(safeCounter(state.vault)));
+}
+
+const IMPRINT_LEDGER_CACHE = new Map();
+const IMPRINT_LEDGER_CACHE_LIMIT = 128;
+const IMPRINT_GAIN_RATIO = D(C.IMPRINT_REQ_MULT).pow(C.IMPRINT_GAIN_EXP);
+
+/** One immutable ledger snapshot per vault count, shared by all hot-path reads. */
+function imprintLedger(state) {
+  const events = safeCounter(state.vault);
+  const cached = IMPRINT_LEDGER_CACHE.get(events);
+  if (cached) return cached;
+  const thresholdRatio = imprintReq(state).div(D(C.IMPRINT_REQ_RESONANCE_BASE));
+  const nextGain = thresholdRatio.pow(C.IMPRINT_GAIN_EXP).floor();
+  const total = events === 0
+    ? D(0)
+    : nextGain.sub(1).div(IMPRINT_GAIN_RATIO.sub(1));
+  const entry = {
+    gain: nextGain,
+    total,
+    mult: D(1).add(total).pow(C.IMPRINT_MULT_EXP),
+  };
+  if (IMPRINT_LEDGER_CACHE.size >= IMPRINT_LEDGER_CACHE_LIMIT) {
+    IMPRINT_LEDGER_CACHE.clear();
+  }
+  IMPRINT_LEDGER_CACHE.set(events, entry);
+  return entry;
+}
+
+/** Threshold-derived reward; overshoot never increases the gain. */
+export function imprintGain(state) {
+  return imprintLedger(state).gain;
+}
+
+/** Lifetime Imprint total after the current number of vault events. */
+export function imprintTotal(state) {
+  return imprintLedger(state).total;
+}
+
+/** Global Aether multiplier from lifetime Imprints. */
+export function imprintMult(state) {
+  return imprintLedger(state).mult;
+}
+
+/** Scale-free bank/requirement progress for the vault gauge. */
+export function imprintProgress(state) {
+  if (!imprintsUnlocked(state)) return 0;
+  const req = imprintReq(state);
+  if (state.resonance.gte(req)) return 1;
+  const progress = state.resonance.div(req).toNumber();
+  return Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
+}
+
+export function canImprint(state) {
+  return imprintsUnlocked(state) && state.imprintReady === 1 &&
+    safeCounter(state.vault) < Number.MAX_SAFE_INTEGER &&
+    state.resonance.gte(imprintReq(state)) && imprintGain(state).gt(0);
+}
+
+/** Spend one armed slot atomically; no reset or resource is created implicitly. */
+export function buyImprint(state) {
+  if (!imprintsUnlocked(state)) return { ok: false, reason: "locked" };
+  if (state.imprintReady !== 1) return { ok: false, reason: "reset" };
+  if (safeCounter(state.vault) >= Number.MAX_SAFE_INTEGER) {
+    return { ok: false, reason: "limit" };
+  }
+  const cost = imprintReq(state);
+  if (state.resonance.lt(cost)) return { ok: false, reason: "resonance" };
+  const gain = imprintGain(state);
+  if (!gain.gt(0)) return { ok: false, reason: "gain" };
+  charge(state, "resonance", cost);
+  addCounter(state, "vault");
+  state.imprintReady = 0;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.imprints = 1;
+  return { ok: true, gain, cost };
+}
+
 // ---- Aetheric Tethers (relational, cross-tier milestone coupling) ---------
 //
 // A Tether is the Lattice's first rule that connects *two* generator tiers:
@@ -1641,11 +1764,18 @@ const TETHER_TIER_MULT = Array.from(
   { length: C.GEN_COUNT },
   (_, i) => D(C.TETHER_RESONANCE_TIER_MULT).pow(Math.max(0, i - 1))
 );
-
-/** The shared predecessor price depth used by both currency prices. */
-function tetherPredecessorDepth(count) {
-  return genDepthMult(count);
-}
+// Both prices read the same bounded benefit driver: predecessor milestone
+// steps. Precomputing the small step domain keeps cost checks O(1) and makes
+// it structurally impossible for target stacks or raw unit counts to leak back
+// into cross-tier pricing.
+const TETHER_AETHER_STEPS = Array.from(
+  { length: C.GEN_MILESTONE_MAX_STEPS + 1 },
+  (_, steps) => D(C.TETHER_AETHER_STEP_MULT).pow(steps)
+);
+const TETHER_RESONANCE_STEPS = Array.from(
+  { length: C.GEN_MILESTONE_MAX_STEPS + 1 },
+  (_, steps) => D(C.TETHER_RESONANCE_STEP_MULT).pow(steps)
+);
 
 /** Output multiplier link `i` contributes to tier `i` right now. */
 export function tetherMult(state, i) {
@@ -1669,34 +1799,23 @@ export function tetherMult(state, i) {
 /**
  * Aether and Resonance price of the next level of link `i`.
  *
- * The Aether half is anchored to the target tier's unit price and the
- * predecessor's exponential count depth (`GEN_COST_MULT^n`): a link's benefit
- * grows only with the predecessor's logarithmically many milestones, so its
- * exponential count price keeps outrunning the linear coupling. The inherited
- * `4^weaves` / `2^weaves` multipliers were a second throttle from the Lattice
- * weave curve and are gone. The Resonance half is priced from the milestone
- * steps themselves (`TETHER_RESONANCE_STEP_MULT^steps`): steps are the benefit
- * driver, so steps are also the throttle — pricing Resonance from the
- * target's Aether unit cost imported deep-stack surcharges no Resonance bank
- * could reach. The x100 level multiplier on both currencies keeps value per
- * price falling at every step count, including the defensive 96-step cap.
+ * Both halves price the bounded milestone benefit rather than the target's
+ * live stack or the predecessor's exponential unit-count depth. Steps drive
+ * the benefit, so exponential-in-steps prices and the x100 level curve provide
+ * the honest wall without leaking cross-tier exponent drag into adjacent
+ * Lattice, Anchor and Tether investments.
  */
 export function tetherCost(state, i) {
   assertGenerator(i);
   const level = tetherLevel(state, i);
-  const predecessorCount = i > 0
-    ? Math.min(MAX_GEN_COUNT, safeCounter(state.gens[i - 1]))
-    : 0;
-  const predecessorDepth = i > 0
-    ? tetherPredecessorDepth(predecessorCount)
-    : D(1); // link zero is inert; purchases reject it through tetherEligible
-  const target = genUnitCost(state, i).mul(predecessorDepth);
+  const steps = tetherSteps(state, i);
   return {
-    aether: target
-      .mul(D(C.TETHER_AETHER_BASE))
+    aether: D(C.TETHER_AETHER_BASE)
+      .mul(TETHER_AETHER_STEPS[steps])
+      .mul(TETHER_TIER_MULT[i])
       .mul(TETHER_AETHER_LEVEL_MULT[level]),
     resonance: D(C.TETHER_RESONANCE_BASE)
-      .mul(D(C.TETHER_RESONANCE_STEP_MULT).pow(tetherSteps(state, i)))
+      .mul(TETHER_RESONANCE_STEPS[steps])
       .mul(TETHER_TIER_MULT[i])
       .mul(TETHER_RESONANCE_LEVEL_MULT[level]),
   };
@@ -1827,6 +1946,8 @@ const UNLOCK_RULES = [
     when: (s) => s.conv >= C.LATTICE_UNLOCK_CONVERGENCE || s.axiomTotal.gt(0) || s.axioms.gt(0) },
   { id: "seeds", label: "Aetheric Seeds", need: "Converge once",
     when: (s) => s.conv >= C.SEEDS_UNLOCK_CONVERGENCE || !!(s.seeds && s.seeds.some((n) => n > 0)) },
+  { id: "imprints", label: "Imprint Vault", need: "Converge once",
+    when: (s) => imprintsUnlocked(s) },
   { id: "tides", label: "Aetheric Tides", need: "Unbind once",
     when: (s) => s.unbind >= C.TIDES_UNLOCK_UNBIND ||
       !!(s.essenceTotal && s.essenceTotal.gt(0)) || !!(s.essence && s.essence.gt(0)) },
@@ -2312,6 +2433,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(loomshardMult)
     .mul(ampMult)
     .mul(surge)
+    .mul(imprintMult(state))
     .mul(harmonicMult(state))
     .mul(breachMult(state))
     .mul(res.aether)
@@ -3002,6 +3124,8 @@ export function createState(now = Date.now()) {
     sing: 0,
     trans: 0,
     conv: 0,
+    vault: 0,
+    imprintReady: 0,
     unbind: 0,
     realize: 0,
     confluence: 0,
@@ -3075,6 +3199,17 @@ function resetConvergenceCycle(state) {
 }
 
 function resetRun(state, wipeBasins = false) {
+  // Every reset re-arms one Vault slot. Discovery is persisted here as well as
+  // by syncUnlocks so a burst of consecutive resets cannot lose the layer
+  // between the first Convergence and a deeper reset in the same action batch.
+  if (imprintsUnlocked(state)) {
+    state.imprintReady = 1;
+    if (!state.unlocks) state.unlocks = {};
+    state.unlocks.imprints = 1;
+  } else {
+    state.imprintReady = 0;
+    if (state.unlocks) state.unlocks.imprints = 0;
+  }
   state.aether = D(0);
   state.flux = D(0);
   state.runAether = D(0);
@@ -3152,6 +3287,10 @@ export function converge(state) {
   state.axioms = state.axioms.add(gain);
   state.axiomTotal = state.axiomTotal.add(gain);
   addCounter(state, "conv");
+  // Persist the independent Convergence record before any immediate deeper
+  // reset can clear the cycle-local counters. The Vault uses this record as
+  // evidence after Unbinding, so it must not wait for the next animation frame.
+  syncUnlocks(state);
   // Convergence wipes the run, Stardust, Cores and the whole Echo balance, and
   // replaces them with permanent Axioms. The Transcendence counter is *kept*:
   // it is the record of how far up the ladder the player has climbed, and the

@@ -1185,16 +1185,13 @@ export const ANCHOR_RESONANCE_PRICE_MULT = 10;
 //    1e12. At level 3 a link is at most 1 + 0.1 * 3 * 96 = 29.8, finite at every
 //    scale and never an unbounded feedback loop (the coupling is strictly
 //    feed-forward, lower tier -> higher tier).
-//  - Aether price grows exponentially in the predecessor's count and target
-//    tier's unit price, and Resonance price grows exponentially in the
-//    predecessor's milestone steps, while the tether's benefit grows only
-//    linearly in those steps. The live prices eventually outrun the coupling
-//    at every scale. (The old `4^weaves` / `2^weaves` Lattice throttles and
-//    the Aether-unit-priced Resonance half are removed at the root.)
-//  - Each tether level costs Aether anchored to the target unit price and
-//    predecessor depth, and Resonance anchored to predecessor steps, link
-//    depth and level, so both currencies are live inputs. Level prices grow
-//    by 100 in both currencies:
+//  - Both prices grow exponentially in the predecessor's bounded milestone
+//    steps and geometrically in link level, while the tether's benefit grows
+//    only linearly in those same steps and level. No live target stack or
+//    exponential predecessor count leaks into either price. (The old
+//    `4^weaves` / `2^weaves` Lattice throttles are removed at the root.)
+//  - Each tether level is paid in Aether and Resonance, anchored to predecessor
+//    steps, link depth and level. Level prices grow by 100 in both currencies:
 //    each level adds the same milestone-scaled bonus for 100x the price, so
 //    every link stagnates honestly and the 29 links cannot be swept in one sitting.
 //  - Earned in sequence: setting two Lattice Anchors reveals Tethers.
@@ -1202,16 +1199,16 @@ export const TETHER_UNLOCK_ANCHORS = 2;
 export const TETHER_POWER = 0.1;
 export const TETHER_MAX_LEVELS = 3;
 /**
- * Tether prices are anchored to the target tier's own unit price and the
- * predecessor's exponential count depth (`GEN_COST_MULT^n`): the benefit is
- * linear in the predecessor's bounded milestone count, so the predecessor's
- * exponential count price is the throttle that actually bounds it. The old
- * `4^weaves` / `2^weaves` multipliers were a second, unrelated throttle
- * inherited from the Lattice weave curve; they are removed at the root.
- * Level prices still grow x100 in both currencies, so value per level falls.
+ * Both Tether prices use the predecessor's bounded milestone steps, not the
+ * target's live unit cost or the predecessor's exponential unit-count depth.
+ * The benefit is linear in steps and level; exponential-in-steps and x100
+ * level prices therefore outrun it without importing cross-tier stack drag.
  */
-export const TETHER_AETHER_BASE = 1e4;
+export const TETHER_AETHER_BASE = 1e6;
 export const TETHER_AETHER_MULT = 100;
+/** Aether and Resonance both price the bounded milestone benefit, never the
+ * target's live stack or the predecessor's exponential unit-count depth. */
+export const TETHER_AETHER_STEP_MULT = 1e3;
 export const TETHER_RESONANCE_BASE = 1e4;
 /**
  * Resonance price grows by this factor per predecessor milestone step. The
@@ -1523,8 +1520,21 @@ export const HEAT_PER_CONDUIT = 25;
 export const HEAT_DECAY_PER_SECOND = 0.5;
 export const HEAT_POWER = 0.4;
 
+// ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
+// The first Convergence reveals the Vault. Every reset arms one slot; spending
+// the current Resonance threshold converts that slot into one Imprint event.
+// Event n costs base × 1e12^n Resonance and pays 1e4^n Imprints, with no reward
+// for overshoot. The lifetime total is the geometric sum of prior rewards and
+// is derived from `vault`, not duplicated in the save. Its ×3 Aether multiplier
+// therefore grows at the same 1e12 asymptotic rate as the next requirement.
+export const IMPRINTS_UNLOCK_CONVERGENCE = 1;
+export const IMPRINT_REQ_RESONANCE_BASE = "1e6";
+export const IMPRINT_REQ_MULT = "1e12";
+export const IMPRINT_GAIN_EXP = 1 / 3;
+export const IMPRINT_MULT_EXP = 3;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 34;
+export const SAVE_VERSION = 35;
 export const AUTOSAVE_SECONDS = 10;

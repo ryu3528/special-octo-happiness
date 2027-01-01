@@ -1,5 +1,56 @@
 # Aetherbound expansion field report
-# Aetherbound expansion field report
+
+## Expansion 35 — Imprint Vault + bounded Tether pricing (current)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion35.test.js`).**
+
+### Design thesis
+
+1. **Fantasy:** Resonance can be routed through a reset-synchronised Vault, turning each armed conversion into a permanent lifetime Imprint multiplier.
+2. **Loop delta:** Every reset arms one slot; the player spends the current threshold, not overshoot, and cannot sweep a large bank without another reset.
+3. **Bottleneck addressed:** Tether prices no longer import the target's deep-stack Aether surcharge or the predecessor's exponential unit count. Both currencies price the same bounded predecessor-milestone benefit.
+4. **Risk/reward:** Vault requirements grow ×1e12 while threshold-derived rewards grow ×1e4; lifetime Imprints feed a cubed global multiplier. Tether benefits remain linear in bounded steps and level while both prices grow exponentially.
+
+### Implementation and integration
+
+- `SAVE_VERSION` is **35**. `vault` stores completed events and `imprintReady` stores the 0/1 reset slot. `migrateV34` adds both with zero defaults and leaves relay ownership unchanged. Lifetime Imprints and the Aether multiplier are derived, never serialized.
+- Vault event `n` costs `1e6 × (1e12)^n` Resonance and pays `floor((requirement / 1e6)^(1/3)) = (1e4)^n` Imprints. `imprintLedger` derives the geometric lifetime sum and `(1 + lifetime)^3` global Aether multiplier with a bounded cache. `buyImprint` checks discovery, slot, counter limit and bank before charging atomically.
+- Discovery uses current Convergence, the persistent Axioms/Convergence record, or a deeper-reset counter in older saves, so Unbinding cannot erase it. A Vault-only forged flag or positive ledger without that independent evidence is cleared on load. `converge()` persists the Axioms record immediately, covering an immediate Convergence→Unbinding action burst.
+- Tether link `i`, level `L`, with bounded predecessor steps `n`, costs `1e6 × (1e3)^n × 2^(i−1) × 100^L` Aether and `1e4 × (1e4)^n × 2^(i−1) × 100^L` Resonance. Target stack depth and raw predecessor count no longer enter either price.
+- UI/integration: Permanent Vault section, locked teaser, armed/progress rows, header tile, Records row, affordability badge, delegated `buy-imprint` action/toasts, `--imprint` color, and save-field boot coverage. The simulator calls the real `buyImprint` action and reports conversion times, the next gate, Tether eligibility, and an exact ledger invariant.
+
+### Verification
+
+- `npm test`: **696 passed, 0 failed, 0 skipped** in about 8.0 s. The new expansion suite covers v34→v35 migration, older deep-save discovery, immediate Convergence→Unbinding, exact threshold/reward/ledger values, atomic purchases, global multiplier carriage, round-trip/tamper repair, extreme finite values and the counter limit, revised Tether prices, UI codename hygiene, and the Vault panel/header states.
+- `npm run simulate -- --fast`: exit 0; 900 simulated seconds, finite output, `imprint ledger exact (threshold/reward/geometric sum): true`, and `tether value per level falls: true`.
+- `git diff --check` and `node --check` on changed JS/simulator files: clean.
+
+### Genuine 24-hour results
+
+All runs used the default real engine, 10 Hz automation cadence and greedy manual policy; each exited 0. Wall clock was about 9 minutes when the three runs were executed concurrently, so timing is not a standalone performance benchmark.
+
+| Run | Lifetime Aether | Convergences | Vault conversions | Tethers | Deep milestones |
+| --- | ---: | ---: | ---: | --- | --- |
+| Default | `1.661e8020` | 879 | **18**, first **1 h 35 m** | **87/87**, first **1 h 48 m** | Unbinding #1 **2 h 51 m**, #2 **4 h 28 m**; Apotheosis #1 **16 h 09 m** |
+| `SIM_OVERDRIVE=0` | `8.299e8019` | 879 | **18**, first **1 h 36 m** | **87/87**, first **1 h 49 m** | Same Unbinding/Apotheosis times as default; peak heat **0** |
+| `SIM_IMPRINT=0` | `3.817e7784` | 874 | **0** | **87/87**, first **1 h 49 m** | Unbinding #1 **2 h 59 m**, #2 **4 h 36 m**; Apotheosis #1 **16 h 17 m** |
+
+The default final Vault gate is event 18 requiring `1.000e222` Resonance against a `2.438e213` bank; the no-Overdrive arm has the same 18-event ledger with a `2.212e213` bank. The no-Vault arm explicitly reports `Vault conversions disabled by SIM_IMPRINT=0`, rather than pretending a conversion is ready. All three arms maxed Tethers and reached Apotheosis; **Zenith, Eternity, Infinitude, Paragon, Apex, Ultima, Pinnacle, Summit, Horizon, Eschaton, Firmament and Aetheric Loom remained at zero in all three runs**. This is a measured 24-hour non-reachability result for the inherited deep ladder, not a claim that those gates are impossible.
+
+Every arm reported `imprint ledger exact (threshold/reward/geometric sum): true`, `tether value per level falls: true`, and the other stagnation probes as `true`; no `NaN`, `Infinity`, or `undefined` appeared. The matched Vault ablation is load-bearing: it delays the first two Unbindings by eight minutes and lowers the final lifetime total, while the no-Overdrive ablation preserves the Vault's 18-event ledger and deep-ladder timing.
+
+### Tether ablation caveat
+
+A supplementary six-hour greedy-policy A/B completed with exit 0. Tethers enabled reached **87/87 levels** and displayed lifetime `3.704e4089`; `SIM_TETHER=0` reached **0/87** and displayed lifetime `2.971e4090`. Unbinding #1/#2 stayed at **2 h 51 m / 4 h 28 m** in both arms. The paired `SIM_TETHER_POLICY=1` runs produced the same displayed enabled/disabled values, so the deliberate policy did not change this build's outcome. This is **not** presented as a Tether lifetime advantage or as a passing day-scale A/B: it is consistent with the historical greedy-policy/Decimal lifetime-accounting caveat. Exact engine tests separately verify feed-forward output multiplication, marginal cross-tier value, atomic prices, and falling value per price; further balance tuning is an open item rather than a hidden claim.
+
+### Open items
+
+- Zenith-through-Loom remains beyond the 24-hour window in every arm; retest at the next deep-ladder balance boundary rather than hiding the shortfall.
+- Tether lifetime superiority is not established by the supplementary greedy A/B; retain the exact price/output contracts and revisit policy/accounting before tuning constants.
+- The Vault is intentionally manual and reset-gated; there is no new relay or automated conversion. The simulator's conversion policy is a player-policy choice, not an engine bypass.
+- The inherited simulator DOM rebuild and deep-route preparation items remain separate; this expansion does not claim to close them.
+
+---
 
 ## Expansion 34 — Aetheric Overdrive + Tide basin root-fix (24h gate PASSED)
 
