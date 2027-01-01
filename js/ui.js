@@ -39,6 +39,7 @@ const EXPANSIONS = [
   { name: "Convergence", tag: "Axiom cycle", desc: "Convergence grants Axioms; Aether Laws spend Axioms and aether together.", unlock: "axioms" },
   { name: "Aetheric Lattice", tag: "Milestone power", desc: "Weaves, Keystones, Cadence and Anchor reshape the generator curve.", unlock: "lattice" },
   { name: "Aetheric Seeds", tag: "Starting breadth", desc: "Permanent plantings sprout as generator units on every reset, keeping milestones and cross-tier links alive.", unlock: "seeds" },
+  { name: "Imprint Vault", tag: "Reset-synchronised Resonance", desc: "Each reset arms one Resonance-to-Imprint conversion; lifetime Imprints multiply all Aether.", unlock: "imprints" },
   { name: "Aetheric Tides", tag: "Timed Flux basins", desc: "Each tier impounds diverted Flux over run time; dam a full basin for a permanent Aether-and-Flux tide.", unlock: "tides" },
   { name: "Aetheric Tethers", tag: "Cross-tier coupling", desc: "Predecessor milestones multiply the tier above, linking the whole generator ladder.", unlock: "tethers" },
   { name: "Aetheric Harmonics", tag: "Resonance field", desc: "Every Capacitor level raises the Harmonic Order; three Resonance tracks multiply all Aether.", unlock: "harmonics" },
@@ -123,6 +124,10 @@ const HEADER_FIELDS = [
     `${fmtInt(E.seedTotal(s))} planted` },
   { key: "seedSub", node: "seedSub", group: "res-seeds", unlock: "seeds", value: (s) =>
     `${fmtInt(E.seedTiers(s))} tiers` },
+  { key: "imprints", node: "imprints", group: "res-imprints", unlock: "imprints", value: (s) =>
+    `×${fmt(E.imprintMult(s))}` },
+  { key: "imprintSub", node: "imprintSub", group: "res-imprints", unlock: "imprints", value: (s) =>
+    `${fmt(E.imprintTotal(s))} Imprints · ${s.imprintReady === 1 ? "slot armed" : "reset to arm"}` },
   { key: "tides", node: "tides", group: "res-tides", unlock: "tides", value: (s) =>
     `${fmtInt(E.tideTotal(s))} dammed` },
   { key: "tideSub", node: "tideSub", group: "res-tides", unlock: "tides", value: (s) =>
@@ -779,6 +784,7 @@ export class UI {
       res: () => this._res(now),
       lattice: () => this._lattice(now),
       seeds: () => this._seeds(),
+      imprints: () => this._imprints(),
       tides: () => this._tides(),
       tethers: () => this._tethers(),
       capacitance: () => this._capacitance(),
@@ -908,7 +914,7 @@ export class UI {
   _shopsAffordable() {
     const s = this.state;
     let n = this._tethersAffordable() + this._seedsAffordable() +
-      this._tidesAffordable() +
+      this._tidesAffordable() + (E.canImprint(s) ? 1 : 0) +
       (this._convectionAffordable() ? 1 : 0) +
       (this._prismsAffordable() ? 1 : 0) + (this._breachAffordable() ? 1 : 0);
     for (const def of SHOPS) {
@@ -974,6 +980,7 @@ export class UI {
       ...SHOPS.map((def) => ({ id: def.section, label: def.nav, unlock: def.unlock })),
       { id: "lattice", label: "Lattice", unlock: "lattice" },
       { id: "seeds", label: "Seeds", unlock: "seeds" },
+      { id: "imprints", label: "Vault", unlock: "imprints" },
       { id: "tides", label: "Tides", unlock: "tides" },
       { id: "tethers", label: "Tethers", unlock: "tethers" },
       { id: "capacitance", label: "Capacitance", unlock: "capacitance" },
@@ -1012,6 +1019,7 @@ export class UI {
     if (group !== "permanent") return "";
     if (id === "lattice") return E.canWeave(s) || E.canKeystone(s) || E.canCadence(s) || E.canAnchor(s) ? "1" : "";
     if (id === "seeds") return this._seedsAffordable() ? "1" : "";
+    if (id === "imprints") return E.canImprint(s) ? "1" : "";
     if (id === "tides") return this._tidesAffordable() ? "1" : "";
     if (id === "tethers") return this._tethersAffordable() ? "1" : "";
     if (id === "capacitance") {
@@ -1066,6 +1074,7 @@ export class UI {
     if (section === "conduits") return nav + this._conduits(now);
     if (section === "lattice") return nav + this._lattice(now);
     if (section === "seeds") return nav + this._seeds();
+    if (section === "imprints") return nav + this._imprints();
     if (section === "tides") return nav + this._tides();
     if (section === "tethers") return nav + this._tethers();
     if (section === "capacitance") return nav + this._capacitance();
@@ -1530,6 +1539,52 @@ export class UI {
     return h;
   }
 
+  // ---- Imprint Vault -------------------------------------------------------
+
+  /** One visible conversion slot, with the exact threshold and reset arming. */
+  _imprints() {
+    const s = this.state;
+    if (!this._unlocked("imprints")) {
+      return `<h2>Imprint Vault</h2>${row({
+        title: "Imprint Vault",
+        count: "Locked",
+        desc: "The first Convergence reveals a reset-synchronised Resonance conversion.",
+        subs: [`Progress · ${fmtInt(Math.min(s.conv || 0, C.IMPRINTS_UNLOCK_CONVERGENCE))}/${C.IMPRINTS_UNLOCK_CONVERGENCE} Convergence`, "Each reset arms one slot; lifetime Imprints multiply all Aether."],
+        locked: true,
+        parts: { layer: "imprint" },
+      })}`;
+    }
+    const level = E.imprintLevel(s);
+    const req = E.imprintReq(s);
+    const gain = E.imprintGain(s);
+    const total = E.imprintTotal(s);
+    const mult = E.imprintMult(s);
+    const armed = s.imprintReady === 1;
+    const afford = E.canImprint(s);
+    const pct = E.imprintProgress(s) * 100;
+    const gainExponent = C.IMPRINT_GAIN_EXP === 1 / 3 ? "1/3" : fmt(D(C.IMPRINT_GAIN_EXP));
+    const status = afford
+      ? "Slot armed · ready to imprint"
+      : armed
+        ? "Slot armed · gather the Resonance threshold"
+        : "Reset once to arm the next slot";
+    return `<h2>Imprint Vault <span class="count">×${fmt(mult)}</span></h2>
+      <p class="hint">Each reset arms <strong>one</strong> Imprint slot. Spend the current threshold of banked Resonance to convert it; overshoot is not rewarded. Event ${fmtInt(level)} costs ${C.IMPRINT_REQ_RESONANCE_BASE} × ${C.IMPRINT_REQ_MULT}<sup>${fmtInt(level)}</sup> Resonance and pays the threshold ratio raised to ${gainExponent}. Lifetime Imprints are the geometric sum of prior rewards, and all Aether is multiplied by (1 + lifetime)<sup>${C.IMPRINT_MULT_EXP}</sup>.</p>
+      ${row({
+        title: "Next Imprint",
+        count: `Lv ${fmtInt(level)}`,
+        desc: `Spend ${fmt(req)} Resonance → +${fmt(gain)} Imprints.`,
+        subs: [
+          `Banked ${fmt(s.resonance)} Resonance · ${status}`,
+          `Lifetime ${fmt(total)} Imprints · all Aether ×${fmt(mult)}`,
+        ],
+        afford,
+        actions: `<button data-action="buy-imprint" ${afford ? "" : "disabled"}>Imprint</button>`,
+        extra: `${gauge(pct)}<div class="row-sub readiness-text">${pct >= 100 ? "Threshold met" : `${pct.toFixed(1)}% of the Resonance requirement`}</div>`,
+        parts: { layer: "imprint" },
+      })}`;
+  }
+
   // ---- Aetheric Tides ------------------------------------------------------
 
   /**
@@ -1669,7 +1724,7 @@ export class UI {
       });
     }
     return `<h2>Aetheric Tethers</h2>
-      <p class="hint">Tethers link adjacent generator tiers: at level L, n milestones reached by a <strong>predecessor</strong> give the tier above a ×(1 + ${C.TETHER_POWER} × L × n) Aether multiplier, up to ${C.TETHER_MAX_LEVELS} levels per link. They inherit the Lattice's milestone power (×${fmt(power)}), spacing (×${fmt(step)}) and first threshold (${fmtInt(first)} units), so breadth across the whole ladder compounds. Aether price tracks target units and predecessor depth; Resonance tracks tier depth and the same predecessor depth. Both prices outrun the coupling.</p>
+      <p class="hint">Tethers link adjacent generator tiers: at level L, n bounded milestones reached by a <strong>predecessor</strong> give the tier above a ×(1 + ${C.TETHER_POWER} × L × n) Aether multiplier, up to ${C.TETHER_MAX_LEVELS} levels per link. They inherit the Lattice's milestone power (×${fmt(power)}), spacing (×${fmt(step)}) and first threshold (${fmtInt(first)} units), so breadth across the whole ladder compounds. For link i, Aether costs 1e6 × 1e3<sup>n</sup> × 2<sup>i−1</sup> × 100<sup>L</sup> and Resonance costs 1e4 × 1e4<sup>n</sup> × 2<sup>i−1</sup> × 100<sup>L</sup>. Both prices use the same bounded benefit driver, never the target's live stack.</p>
       ${row({
         title: "Installed links",
         count: `${fmtInt(E.tetherCount(s))}/${fmtInt(C.GEN_COUNT - 1)}`,
@@ -2198,6 +2253,16 @@ export class UI {
         parts: { layer: "overdrive" },
       });
     }
+    if (this._unlocked("imprints")) {
+      h += row({
+        title: "Imprint Vault",
+        subs: [
+          `${fmtInt(E.imprintLevel(s))} events · ${fmt(E.imprintTotal(s))} lifetime Imprints`,
+          `all Aether ×${fmt(E.imprintMult(s))} · ${s.imprintReady === 1 ? "slot armed" : "reset to arm"}`,
+        ],
+        parts: { layer: "imprint" },
+      });
+    }
     if (this._unlocked("tethers")) {
       h += row({
         title: "Aetheric Tethers",
@@ -2232,7 +2297,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "seeds", "tides", "tethers", "capacitance",
+  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "tides", "tethers", "capacitance",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
   "seals", "mandates", "crests", "crowns", "mirrors", "verdicts",

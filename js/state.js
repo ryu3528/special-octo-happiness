@@ -134,6 +134,9 @@
  *    is derived against its tier's capacity at load, so accumulated progress
  *    carries over exactly and thereafter survives shallow resets. No relay
  *    layout changes. Older saves start cold with empty basins.
+ *  - v35 adds the Imprint Vault's permanent `vault` event counter and its
+ *    once-per-reset `imprintReady` slot. Both default to zero; lifetime
+ *    Imprints and their Aether multiplier are derived, never persisted.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -143,7 +146,7 @@
 
 import { Decimal, D } from "./decimal.js";
 import * as C from "./config.js";
-import { anchorsUnlocked, cadencesUnlocked, createState, keystonesUnlocked, syncUnlocks, tethersUnlocked, UNLOCK_IDS, capacitorLevels, tideCapacity } from "./engine.js";
+import { anchorsUnlocked, cadencesUnlocked, createState, imprintsUnlocked, keystonesUnlocked, syncUnlocks, tethersUnlocked, UNLOCK_IDS, capacitorLevels, tideCapacity } from "./engine.js";
 
 function safeDec(v, fallback = D(0)) {
   try {
@@ -796,6 +799,16 @@ function migrateV33(o) {
   };
 }
 
+/** v34 -> v35: add the Imprint Vault counter and an unarmed reset slot. */
+function migrateV34(o) {
+  return {
+    ...o,
+    v: 35,
+    vault: 0,
+    imprintReady: 0,
+  };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
@@ -816,6 +829,7 @@ const MIGRATIONS = Object.freeze({
   31: migrateV31,
   32: migrateV32,
   33: migrateV33,
+  34: migrateV34,
 });
 
 /**
@@ -897,6 +911,8 @@ export function serialize(state) {
     sing: state.sing,
     trans: state.trans,
     conv: state.conv,
+    vault: state.vault,
+    imprintReady: state.imprintReady,
     unbind: state.unbind,
     realize: state.realize,
     confluence: state.confluence,
@@ -1070,6 +1086,8 @@ export function deserialize(raw) {
   s.sing = safeInt(o.sing);
   s.trans = safeInt(o.trans);
   s.conv = safeInt(o.conv);
+  s.vault = safeInt(o.vault, Number.MAX_SAFE_INTEGER);
+  s.imprintReady = o.imprintReady === 1 ? 1 : 0;
   s.unbind = safeInt(o.unbind);
   s.realize = safeInt(o.realize);
   s.confluence = safeInt(o.confluence);
@@ -1232,6 +1250,18 @@ export function deserialize(raw) {
   // The Tidal Relay is bought with Resonance, but a payload with no Unbinding
   // record and no earned Tide disclosure cannot own it.
   if (!tidesEarned) s.relays[C.RELAYS.findIndex((r) => r.id === "tide")] = 0;
+  // The Vault has no separate currency to forge: its counter is the complete
+  // lifetime ledger. The persistent Axioms/Convergence record or a deeper-reset
+  // counter in older saves is independent evidence of discovery, including after
+  // Unbinding clears the cycle counters. A save with none of that evidence cannot claim an
+  // armed slot or a positive Vault ledger; earned saves retain only a 0/1 slot.
+  if (!imprintsUnlocked(s)) {
+    s.vault = 0;
+    s.imprintReady = 0;
+    s.unlocks.imprints = 0;
+  } else {
+    s.imprintReady = s.imprintReady === 1 ? 1 : 0;
+  }
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);

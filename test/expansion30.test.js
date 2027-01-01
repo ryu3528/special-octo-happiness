@@ -166,7 +166,7 @@ test("Anchor prices no longer inherit the weave curve or the current deep count"
   assert.ok(second.resonance.lt(D("1e60")));
 });
 
-test("Tether Resonance no longer imports the target's Aether unit cost or weave depth", () => {
+test("Tether prices no longer import target stack depth or weave depth", () => {
   const base = breachLive();
   const woven = breachLive();
   woven.weaves = 800;
@@ -180,7 +180,7 @@ test("Tether Resonance no longer imports the target's Aether unit cost or weave 
   stacked.conduits[1] = 100;
   const c = E.tetherCost(stacked, 1);
   assert.equal(c.resonance.toString(), a.resonance.toString(), "steps, not stack, price Resonance");
-  assert.ok(c.aether.gt(a.aether), "Aether still pays the target's deep-stack price");
+  assert.equal(c.aether.toString(), a.aether.toString(), "Aether also prices bounded steps, not the target stack");
 });
 
 test("the Breach Relay sits before Realization and buys out of reserve", () => {

@@ -300,6 +300,20 @@ const ui = new UI(state, {
     else if (r.reason === "cycle") ui.toast("Earn the next Convergence before lowering again");
     else ui.toast("Need both aether and Resonance");
   },
+  "buy-imprint": () => {
+    const r = E.buyImprint(state);
+    if (r.ok) {
+      ui.toast(`Imprinted: +${fmt(r.gain)} Imprints · all Aether ×${fmt(E.imprintMult(state))}`);
+    } else if (r.reason === "locked") {
+      ui.toast("Imprint Vault opens after your first Convergence");
+    } else if (r.reason === "reset") {
+      ui.toast("Reset once to arm an Imprint slot");
+    } else if (r.reason === "limit") {
+      ui.toast("The Imprint Vault is at its counter limit");
+    } else {
+      ui.toast("Need the Resonance threshold");
+    }
+  },
   "buy-seed": (d) => {
     const i = Number(d.i);
     const r = E.buySeed(state, i);

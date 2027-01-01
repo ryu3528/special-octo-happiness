@@ -23,7 +23,7 @@ const seedLive = () => {
 };
 
 test("the save format gains inert seed tracks and the Seeding Relay is placed after Lattice", () => {
-  assert.equal(C.SAVE_VERSION, 34);
+  assert.equal(C.SAVE_VERSION, 35);
   const s = fresh();
   assert.equal(s.seeds.length, C.GEN_COUNT);
   assert.ok(s.seeds.every((level) => level === 0));

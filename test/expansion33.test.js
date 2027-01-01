@@ -28,8 +28,8 @@ const runFor = (s, seconds) => {
   }
 };
 
-test("the save format is v34 and a v32 payload migrates with empty basins", () => {
-  assert.equal(C.SAVE_VERSION, 34);
+test("the save format is v35 and a v32 payload migrates with empty basins", () => {
+  assert.equal(C.SAVE_VERSION, 35);
   const s = fresh();
   const v32 = JSON.parse(serialize(s));
   v32.v = 32;

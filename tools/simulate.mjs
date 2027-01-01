@@ -21,6 +21,7 @@
  *      SIM_PRISM=0 npm run simulate          (matched control without Aetheric Prisms)
  *      SIM_TIDE=0 npm run simulate           (matched control without Aetheric Tides)
  *      SIM_OVERDRIVE=0 npm run simulate      (matched control without Aetheric Overdrive)
+ *      SIM_IMPRINT=0 npm run simulate        (matched control without Vault conversions)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
@@ -48,6 +49,7 @@ const BREACH = process.env.SIM_BREACH !== "0"; // SIM_BREACH=0 measures the run 
 const PRISM = process.env.SIM_PRISM !== "0"; // SIM_PRISM=0 is the matched no-Prism control
 const TIDE = process.env.SIM_TIDE !== "0"; // SIM_TIDE=0 is the matched no-Tides control
 const OVERDRIVE = process.env.SIM_OVERDRIVE !== "0"; // SIM_OVERDRIVE=0 zeroes heat every sub-tick
+const IMPRINT = process.env.SIM_IMPRINT !== "0"; // SIM_IMPRINT=0 disables only Vault conversions
 const TETHER_POLICY = process.env.SIM_TETHER_POLICY === "1";
 const TETHER_POLICY_BOOST = 25;
 const keystoneTimes = [];
@@ -66,6 +68,8 @@ let firstTideTime = null;
 const tideTimes = [];
 let firstOverdriveTime = null;
 let peakHeat = 0;
+let firstImprintTime = null;
+const imprintTimes = [];
 const breachTimes = [];
 let firstCapacitanceTime = null;
 let firstHarmonicTime = null;
@@ -350,6 +354,19 @@ function prismPolicy(s, t) {
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    // The Vault is a manual, once-per-reset conversion. The bot uses the real
+    // engine action and never writes `vault` or `imprintReady` directly.
+    if (IMPRINT && E.canImprint(s)) {
+      const before = E.imprintLevel(s);
+      const result = E.buyImprint(s);
+      if (result.ok && E.imprintLevel(s) === before + 1) {
+        imprintTimes.push(t);
+        if (firstImprintTime === null) {
+          firstImprintTime = t;
+          note("first imprint", t, s);
+        }
+      }
+    }
     // Keystones are priced above the Lattice Relay's reserve, so the bot buys
     // one as soon as the bank can pay for it. They are checked before generators
     // and upgrades spend the bank, otherwise the run is drained by the time a
@@ -991,6 +1008,15 @@ console.log("  cadences      ", E.cadencesOf(s) + "/" + C.CADENCE_MAX_LEVELS, "m
 console.log("  anchors       ", E.anchorsOf(s) + "/" + C.ANCHOR_MAX_LEVELS, "first milestone at " + E.milestoneFirst(s) + " units");
 console.log("  tethers       ", E.tetherTotal(s) + "/" + ((C.GEN_COUNT - 1) * C.TETHER_MAX_LEVELS), "levels across", E.tetherCount(s) + "/" + (C.GEN_COUNT - 1), "links");
 if (firstTetherTime !== null) console.log("  first tether  ", fmt(firstTetherTime));
+console.log("  imprints      ", E.imprintLevel(s) + " events · " + E.imprintTotal(s).toString() + " lifetime · all Aether ×" + E.imprintMult(s).toString() +
+  " · slot " + (s.imprintReady === 1 ? "armed" : "unarmed"));
+if (firstImprintTime !== null) {
+  const shown = imprintTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log("  first imprint " + fmt(firstImprintTime) + " · conversions " + imprintTimes.length +
+    (imprintTimes.length > 8 ? ` (first eight: ${shown})` : ` (${shown})`));
+} else {
+  console.log("  imprints      not converted in this run");
+}
 console.log("  tides         ", E.tideTotal(s) + " levels across " + E.tideTiers(s) + "/" + C.GEN_COUNT + " tiers" +
   ", basins full " + E.tideReadyCount(s) + "/" + C.GEN_COUNT + ", relay " + (E.relayOwned(s, "tide") ? "installed" : "not installed"));
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
@@ -1010,6 +1036,41 @@ console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MA
       " (bank " + fmtNum(s.aether) + "), banked flux " + fmtNum(E.tideBankFlux(s, deepest)) + " (price " + fmtNum(cost.flux) + ", bank " + fmtNum(s.flux) + "), resonance " +
       fmtNum(cost.resonance) + " (bank " + fmtNum(s.resonance) + ")");
   }
+}
+if (E.imprintsUnlocked(s)) {
+  const req = E.imprintReq(s);
+  const reason = !IMPRINT
+    ? "Vault conversions disabled by SIM_IMPRINT=0"
+    : s.imprintReady !== 1
+    ? "reset required to arm the slot"
+    : s.resonance.lt(req)
+      ? "Resonance shortfall"
+      : "ready";
+  console.log(`  imprint gate     event ${E.imprintLevel(s)} needs ${fmtNum(req)} Resonance (bank ${fmtNum(s.resonance)}); ${reason}`);
+} else {
+  console.log("  imprint gate     locked; reach the first Convergence");
+}
+{
+  let gate = -1;
+  let gateReason = "";
+  for (let i = 1; i < C.GEN_COUNT; i++) {
+    if (E.tetherLevel(s, i) >= C.TETHER_MAX_LEVELS) continue;
+    if (!E.tetherEligible(s, i)) {
+      if (gate < 0) {
+        gate = i;
+        gateReason = `tier counts ${s.gens[i - 1]}/${s.gens[i]}, predecessor steps ${E.tetherSteps(s, i)}`;
+      }
+      continue;
+    }
+    if (!E.canTether(s, i)) {
+      gate = i;
+      const cost = E.tetherCost(s, i);
+      gateReason = `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Resonance ${fmtNum(cost.resonance)}/${fmtNum(s.resonance)}`;
+      break;
+    }
+  }
+  if (gate >= 0) console.log(`  tether gate      first blocked link ${gate}: ${gateReason}`);
+  else if (E.tethersUnlocked(s)) console.log("  tether gate      no eligible unaffordable link");
 }
 if (firstTideTime !== null) {
   const shown = tideTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
@@ -1355,6 +1416,32 @@ for (const check of STAGNATION_SHOPS) {
     if (!falls(shallow, deep)) tetherFalling = false;
   }
   console.log("  tether value per level falls:", tetherFalling);
+}
+
+// ---- Imprint Vault ledger --------------------------------------------------
+// Every threshold ratio is exactly 1e12, each reward is 1e4 times the previous
+// one, and the lifetime sum must equal the geometric ledger. Check both the
+// ratio invariant and the derived total rather than pinning only one example.
+{
+  const state = E.createState(0);
+  state.conv = C.IMPRINTS_UNLOCK_CONVERGENCE;
+  let ledgerExact = true;
+  let previousGain = null;
+  let previousTotal = D(0);
+  for (let level = 0; level <= 128; level++) {
+    state.vault = level;
+    const req = E.imprintReq(state);
+    const expectedReq = D(C.IMPRINT_REQ_RESONANCE_BASE).mul(D(C.IMPRINT_REQ_MULT).pow(level));
+    const gain = E.imprintGain(state);
+    const expectedGain = D(1e4).pow(level).floor();
+    const total = E.imprintTotal(state);
+    if (!req.eq(expectedReq) || !gain.eq(expectedGain) ||
+        (previousGain !== null && !gain.div(previousGain).eq(10000)) ||
+        !total.eq(previousTotal)) ledgerExact = false;
+    previousGain = gain;
+    previousTotal = total.add(gain);
+  }
+  console.log("  imprint ledger exact (threshold/reward/geometric sum):", ledgerExact);
 }
 
 // ---- Growing Breach stagnation ---------------------------------------------

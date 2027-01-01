@@ -11,6 +11,7 @@
   --tide: #78d4ff;
   --overdrive: #ff5d73;
   --seed: #9fe07a;
+  --imprint: #b8c6ff;
   --convection: #ff8a72;
   --prism: #f2c14e;
   --breach: #7ce6d8;
@@ -69,6 +70,8 @@ header {
 .res.tethers .res-rate { color: var(--tether); opacity: 0.8; }
 .res.seeds .res-value { color: var(--seed); }
 .res.seeds .res-rate { color: var(--seed); opacity: 0.8; }
+.res.imprints .res-value { color: var(--imprint); }
+.res.imprints .res-rate { color: var(--imprint); opacity: 0.8; }
 #res-loomshards .res-value { color: var(--loom); }
 #res-loomshards .res-rate { color: var(--loom); opacity: 0.8; }
 
@@ -233,6 +236,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .row[data-layer="tether"] .count { color: var(--tether); }
 .row[data-layer="seed"] { border-left: 3px solid var(--seed); }
 .row[data-layer="seed"] .count { color: var(--seed); }
+.row[data-layer="imprint"] { border-left: 3px solid var(--imprint); }
+.row[data-layer="imprint"] .count { color: var(--imprint); }
 .row[data-layer="overdrive"] { border-left: 3px solid var(--overdrive); }
 .row[data-layer="overdrive"] .count { color: var(--overdrive); }
 .row[data-layer="tide"] { border-left: 3px solid var(--tide); }
