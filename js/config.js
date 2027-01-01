@@ -419,6 +419,11 @@ export const RELAYS = [
   { id: "zenith",   name: "Zenith Relay",       currency: "zeniths",   cost: 1,     desc: "Reaches Zenith automatically when the Luminary requirement is met, restarting every lower ladder." },
   { id: "apotheosis", name: "Apotheosis Relay", currency: "luminaries", cost: 1,   desc: "Apotheoses automatically when the Aeon requirement is met, restarting every lower ladder." },
   { id: "confluence", name: "Confluence Relay", currency: "aeons",   cost: 1,     desc: "Confluences automatically when the Nova requirement is met, restarting every lower ladder." },
+  // Sits in the Nova purchase group, ahead of Realization. Like the Harmonics
+  // Relay it is inserted rather than appended, so the v28 -> v29 migration
+  // remaps every historical flag by identity: Loom stays final and Realization
+  // stays the final legacy slot.
+  { id: "convection", name: "Convection Relay", currency: "novae", cost: 1, desc: "Cools the cheapest affordable tier's Convection level per pass, out of reserve, so depth pays out without draining the run." },
   { id: "realize",  name: "Realization Relay",  currency: "novae",     cost: 1,     desc: "Realizes automatically when the Essence requirement is met, restarting every ladder below." },
   // Appended deliberately: all pre-Loom save payloads use the historical
   // twenty-seven-slot layout, and v26 maps flags by identity before adding this.
@@ -1246,8 +1251,50 @@ export const HARMONICS = [
   { id: "cadenza", name: "Harmonic Cadenza", desc: "Resonates the whole Capacitor ladder into global Aether." },
 ];
 
+// ---- Aetheric Convection (per-tier stack-depth amplifer) -------------------
+// Every other permanent layer multiplies Aether by a number that ignores what
+// the player has actually built inside a run. Convection is different: it reads
+// the *deep-stack* structure that already exists (each tier's Upgrade stack and
+// its permanent Conduit stack) and turns that depth into output.
+//
+//   stack   = UPG_POWER^upgradeLevel x CONDUIT.power^conduitLevel
+//   depth   = log10(1 + stack)                      (a plain number, cheap)
+//   output  = tier Aether x (1 + CONVECTION_POWER x level x depth)
+//
+// This is the one lever that pays more the deeper a tier is stacked, and it is
+// deliberately coupled to the surcharge that prices future units: the same deep
+// stack that makes a tier expensive now also makes it productive. It therefore
+// rewards running a tier deep instead of only spreading breadth, without
+// touching the price curve itself.
+//
+// Balance (the increment law):
+//  - The effect is linear in the level and linear in `depth`, which is only
+//    logarithmic in the stack. The Aether price is anchored to that tier's own
+//    unit price and grows CONVECTION_AETHER_MULT per level, and the Resonance
+//    price grows CONVECTION_RESONANCE_MULT per level, so value per level falls
+//    monotonically at every depth. Levels are unbounded, so the layer never
+//    snaps but always stagnates.
+//  - The tier's unit price still grows GEN_COST_MULT^n with its count, so the
+//    output this buys can never bootstrap the price of the units that buy it.
+//  - Aether is the sovereign half of every price; Resonance is the second half,
+//    so the permanent currency stays a live input instead of a museum piece.
+//  - Earned in sequence: the first Realization (Novae) reveals it. The unlock is
+//    persisted, so a deeper reset that wipes the Realization counter cannot hide
+//    or re-lock a layer the player has already earned.
+export const CONVECTION_POWER = 0.01;
+export const CONVECTION_AETHER_BASE = 1e6;
+export const CONVECTION_AETHER_MULT = 1e6;
+export const CONVECTION_RESONANCE_BASE = 1e8;
+export const CONVECTION_RESONANCE_MULT = 1e6;
+/** Tamper guard: 1e6 levels is already thousands of orders past any real price. */
+export const CONVECTION_MAX_LEVELS = 1e6;
+/** The Convection Relay spends at most 1/N of each bank per level it buys. */
+export const CONVECTION_RELAY_RESERVE = 100;
+/** Convection levels the Convection Relay buys per automation pass. */
+export const CONVECTION_RELAY_LEVELS = 1;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 28;
+export const SAVE_VERSION = 29;
 export const AUTOSAVE_SECONDS = 10;

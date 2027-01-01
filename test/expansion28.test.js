@@ -4,6 +4,7 @@ import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
 import { serialize, deserialize, migrateForTest } from "../js/state.js";
+import { historicalRelays } from "./relay-fixtures.js";
 
 const fresh = () => E.createState(0);
 const finite = (v) => Number.isFinite(v.m) && !v.isNegative() && !/NaN|Infinity/.test(v.toString());
@@ -150,9 +151,8 @@ test("a v27 save migrates to v28 with Harmonics zeroed and relay flags remapped"
   s.loomshards = D(1);
   s.loomshardTotal = D(1);
   s.loom = 1;
-  // Rebuild the historical 28-slot v27 layout with the Loom Relay switched on.
-  const v27relays = C.RELAYS.filter((r) => r.id !== "harmonic")
-    .map((r) => (r.id === "loom" ? 1 : 0));
+  // Rebuild the frozen historical v27 layout with the Loom Relay switched on.
+  const v27relays = historicalRelays(27).map((r) => (r.id === "loom" ? 1 : 0));
   assert.equal(v27relays.length, 28);
   const v27 = { ...JSON.parse(serialize(s)), v: 27, relays: v27relays };
   delete v27.harmonics;
@@ -166,7 +166,8 @@ test("a v27 save migrates to v28 with Harmonics zeroed and relay flags remapped"
 
   const back = deserialize(JSON.stringify(v27));
   assert.ok(back);
-  assert.equal(back.v, 28);
+  // A v27 payload now migrates through v28 to the current version.
+  assert.equal(back.v, C.SAVE_VERSION);
   assert.equal(E.relayOwned(back, "loom"), true);
   assert.equal(E.relayOwned(back, "harmonic"), false);
 });

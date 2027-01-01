@@ -34,6 +34,8 @@ function cachedPow(cache, limit, key, base, exponent) {
 }
 
 const GEN_DEPTH_POW = new Map();
+/** Per-state shop multiplier snapshots (see `shopMods`). */
+const SHOP_MOD_CACHE = new WeakMap();
 const CONDUIT_STACK_CACHE = new Map();
 const GENERATOR_STACK_CACHE = new Map();
 
@@ -264,7 +266,8 @@ export function genAetherOutput(state, i) {
     .mul(conduitAetherMult(state, i))
     .mul(genMilestoneMult(state, i))
     .mul(tetherMult(state, i))
-    .mul(capacitorMult(state, i));
+    .mul(capacitorMult(state, i))
+    .mul(convectionMult(state, i));
 }
 
 /**
@@ -304,6 +307,7 @@ export function genMarginalAether(state, i) {
   // an uncharged one, and ranking generators without it mis-routes both the
   // relays and the simulator's purchases.
   return own.mul(capacitorMult(state, i))
+    .mul(convectionMult(state, i))
     .add(tetherCrossMarginalAether(state, i));
 }
 
@@ -565,10 +569,35 @@ export function shopCost(id, state, i) {
 /** Permanent multipliers of one shop, keyed by track id. */
 function shopMods(id, state) {
   const def = shopDef(id);
+  const levels = state[def.levels];
+  // Every production helper asks for these multipliers several times per frame
+  // (Aether, Flux, Resonance and Condense each walk every shop), and each level
+  // is an integer that changes only when the player buys. Recompute only when a
+  // level actually moves: the check is one integer comparison per track, which
+  // is orders of magnitude cheaper than the `pow` calls it replaces.
+  let perState = SHOP_MOD_CACHE.get(state);
+  if (perState === undefined) {
+    perState = new Map();
+    SHOP_MOD_CACHE.set(state, perState);
+  }
+  const cached = perState.get(id);
+  if (cached !== undefined) {
+    let same = true;
+    for (let i = 0; i < def.tracks.length; i++) {
+      if (cached.levels[i] !== safeCounter(levels && levels[i])) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return cached.mods;
+  }
+  const snapshot = new Array(def.tracks.length);
   const out = {};
   for (let i = 0; i < def.tracks.length; i++) {
-    out[def.tracks[i].id] = D(def.tracks[i].power).pow(shopLevel(state, def, i));
+    snapshot[i] = safeCounter(levels && levels[i]);
+    out[def.tracks[i].id] = D(def.tracks[i].power).pow(snapshot[i]);
   }
+  perState.set(id, { levels: snapshot, mods: out });
   return out;
 }
 
@@ -755,6 +784,122 @@ export function buyHarmonic(state, i) {
   charge(state, "resonance", cost.resonance);
   state.harmonics[i] = safeCounter(state.harmonics[i]) + 1;
   return { ok: true };
+}
+
+// ---- Aetheric Convection (per-tier stack-depth amplification) --------------
+//
+// Convection is the one permanent layer whose payoff is read off the run's own
+// deep-stack structure instead of being another flat multiplier. Each tier's
+// Upgrade stack and permanent Conduit stack already exist — they are what the
+// unit-price surcharge measures — and Convection turns that depth into output:
+//
+//   depth  = log10(1 + UPG_POWER^upgrades x conduitPower^conduits)
+//   output = tier Aether x (1 + CONVECTION_POWER x level x depth)
+//
+// Depth is a plain number computed in log space, so a 4000-level Conduit stack
+// (1e1200 of stack) costs one multiplication instead of a Decimal power. The
+// layer is gated behind the first Realization, is paid in Aether and Resonance,
+// and its value per level falls geometrically because both prices grow by a
+// fixed factor per level while the effect grows linearly (see config.js).
+
+const LOG10_UPG_POWER = Math.log10(C.UPG_POWER);
+const CONVECTION_AETHER_PRICE = new Map();
+const CONVECTION_RESONANCE_PRICE = new Map();
+
+/** log10(1 + this tier's Upgrade/Conduit stack). Cheap and overflow-proof. */
+export function convectionDepth(state, i) {
+  assertGenerator(i);
+  const upg = safeCounter(state.upg[i]);
+  const con = safeCounter(state.conduits[i]);
+  const log = upg * LOG10_UPG_POWER + con * Math.log10(C.CONDUITS[i].power);
+  // Shallow stacks are evaluated exactly; deep ones stay in log space so a
+  // tampered or thousand-level stack can never reach Infinity.
+  return log > 15 ? log : Math.log10(1 + Math.pow(10, log));
+}
+
+/** Convection opens on the first Realization and stays open forever. */
+export function convectionUnlocked(state) {
+  return isUnlocked(state, "convection");
+}
+
+/** Convection levels on tier `i`, tolerant of a short or tampered save. */
+export function convectionLevel(state, i) {
+  assertGenerator(i);
+  return Math.min(C.CONVECTION_MAX_LEVELS, safeCounter(state.convection && state.convection[i]));
+}
+
+/** Aether multiplier Convection contributes to tier `i` right now. */
+export function convectionMult(state, i) {
+  assertGenerator(i);
+  const level = convectionLevel(state, i);
+  if (level === 0 || !convectionUnlocked(state)) return D(1);
+  return D(1).add(D(C.CONVECTION_POWER * level * convectionDepth(state, i)));
+}
+
+/** Total installed Convection levels, for the header, Records and the relay. */
+export function convectionLevels(state) {
+  let total = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) total += convectionLevel(state, i);
+  return total;
+}
+
+/** The strongest single-tier Convection multiplier on the board. */
+export function convectionBestMult(state) {
+  let best = D(1);
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    const level = convectionLevel(state, i);
+    if (level === 0) continue;
+    const mult = convectionMult(state, i);
+    if (mult.gt(best)) best = mult;
+  }
+  return best;
+}
+
+/**
+ * Dual price of the next Convection level on tier `i`.
+ *
+ * The Aether half is anchored to that tier's own unit price, so a level is
+ * always priced against the depth it amplifies and the deep ladder stays
+ * affordable forever; both halves then grow CONVECTION_*_MULT per level, which
+ * is what makes the value per level fall at every depth.
+ */
+export function convectionCost(state, i) {
+  assertGenerator(i);
+  if (!convectionUnlocked(state)) return { aether: D(0), resonance: D(0) };
+  const level = convectionLevel(state, i);
+  const aether = genUnitCost(state, i)
+    .mul(C.CONVECTION_AETHER_BASE)
+    .mul(cachedPow(CONVECTION_AETHER_PRICE, 1024, level,
+      C.CONVECTION_AETHER_MULT, level));
+  const resonance = D(C.CONVECTION_RESONANCE_BASE)
+    .mul(cachedPow(CONVECTION_RESONANCE_PRICE, 1024, level,
+      C.CONVECTION_RESONANCE_MULT, level));
+  return { aether, resonance };
+}
+
+export function canConvection(state, i) {
+  assertGenerator(i);
+  if (!convectionUnlocked(state)) return false;
+  if (convectionLevel(state, i) >= C.CONVECTION_MAX_LEVELS) return false;
+  const cost = convectionCost(state, i);
+  return state.aether.gte(cost.aether) && state.resonance.gte(cost.resonance);
+}
+
+/** Buy one Convection level on tier `i`, paying both currencies atomically. */
+export function buyConvection(state, i) {
+  assertGenerator(i);
+  if (!convectionUnlocked(state)) return { ok: false, reason: "locked" };
+  if (convectionLevel(state, i) >= C.CONVECTION_MAX_LEVELS) {
+    return { ok: false, reason: "cap" };
+  }
+  const cost = convectionCost(state, i);
+  if (state.aether.lt(cost.aether) || state.resonance.lt(cost.resonance)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "resonance", cost.resonance);
+  state.convection[i] = convectionLevel(state, i) + 1;
+  return { ok: true, cost };
 }
 
 // ---- Aetheric Lattice (permanent, rule-changing) --------------------------
@@ -1350,6 +1495,10 @@ const UNLOCK_RULES = [
     when: (s) => s.weaves >= C.CAPACITANCE_UNLOCK_WEAVES },
   { id: "harmonics", label: "Aetheric Harmonics", need: "charge your first Capacitor",
     when: (s) => capacitorLevels(s) >= C.HARMONICS_UNLOCK_CAPACITORS },
+  // Convection is earned by the first Realization. The flag is persisted, so a
+  // deeper reset that wipes the Realization counter leaves the layer unlocked.
+  { id: "convection", label: "Aetheric Convection", need: "Realize once",
+    when: (s) => s.realize > 0 || s.novaTotal.gt(0) || s.novae.gt(0) },
 ];
 
 const UNLOCK_BY_ID = Object.fromEntries(UNLOCK_RULES.map((r) => [r.id, r]));
@@ -2234,6 +2383,7 @@ export function createState(now = Date.now()) {
     loomEdicts: new Array(C.LOOM_EDICTS.length).fill(0),
     capacitors: new Array(C.GEN_COUNT).fill(0),
     harmonics: new Array(C.HARMONICS.length).fill(0),
+    convection: new Array(C.GEN_COUNT).fill(0),
     relays: new Array(C.RELAYS.length).fill(0),
     weaves: 0,
     keystones: 0,
@@ -3699,6 +3849,32 @@ export function runAutomation(state, now = Date.now(), options = {}) {
           actions++;
           break;
         }
+      }
+    }
+  }
+
+  // The Convection Relay buys one level on the cheapest eligible tier per pass,
+  // out of reserve. Convection prices are anchored to a tier's unit price, which
+  // the Conduit Relay is also driving up, so an unbounded drip would otherwise
+  // drain the run into a single level and starve the generators it amplifies.
+  if (owned("convection") && convectionUnlocked(state)) {
+    let best = -1;
+    let bestCost = null;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      if (!state.gens[i]) continue;
+      if (convectionLevel(state, i) >= C.CONVECTION_MAX_LEVELS) continue;
+      const cost = convectionCost(state, i);
+      if (cost.aether.mul(C.CONVECTION_RELAY_RESERVE).gt(state.aether)) continue;
+      if (cost.resonance.mul(C.CONVECTION_RELAY_RESERVE).gt(state.resonance)) continue;
+      if (bestCost === null || cost.aether.lt(bestCost)) {
+        bestCost = cost.aether;
+        best = i;
+      }
+    }
+    if (best >= 0) {
+      for (let i = 0; i < C.CONVECTION_RELAY_LEVELS; i++) {
+        if (!buyConvection(state, best).ok) break;
+        actions++;
       }
     }
   }

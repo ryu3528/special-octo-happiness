@@ -62,6 +62,23 @@ const LAYOUTS = Object.freeze({
     "eschaton", "horizon", "summit", "pinnacle", "ultima", "apex", "paragon",
     "infinitude", "eternity", "zenith", "apotheosis", "confluence", "realize",
   ]),
+  // v26 appended the Loom Relay; v27 added Capacitance (no relay); v28 inserted
+  // the Harmonics Relay at the head of the Resonance group. Both layouts are
+  // frozen here so a later registry insertion can never rewrite history.
+  27: Object.freeze([
+    "prime", "gen", "resonator", "upgrade", "amplifier", "conduit", "condense",
+    "lattice", "ascend", "singularity", "transcend", "converge", "unbind",
+    "firmament", "eschaton", "horizon", "summit", "pinnacle", "ultima", "apex",
+    "paragon", "infinitude", "eternity", "zenith", "apotheosis", "confluence",
+    "realize", "loom",
+  ]),
+  28: Object.freeze([
+    "prime", "harmonic", "gen", "resonator", "upgrade", "amplifier", "conduit",
+    "condense", "lattice", "ascend", "singularity", "transcend", "converge",
+    "unbind", "firmament", "eschaton", "horizon", "summit", "pinnacle", "ultima",
+    "apex", "paragon", "infinitude", "eternity", "zenith", "apotheosis",
+    "confluence", "realize", "loom",
+  ]),
 });
 
 export function historicalRelays(version) {

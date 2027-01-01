@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts", "lattice", "tethers", "capacitance", "harmonics"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts", "lattice", "tethers", "capacitance", "harmonics", "convection"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -554,6 +554,58 @@ test("the Harmonics panel is a locked teaser until a Capacitor is charged", () =
   assert.doesNotMatch(html, /Expansion\s*\[?28\]?/i);
   assertClean(html, "harmonics");
   assert.match(ui.el.expansions.innerHTML, /Aetheric Harmonics/);
+});
+
+test("the Convection panel is a locked teaser until the first Realization", () => {
+  const fresh = E.createState(1000);
+  const lockedUI = new UI(fresh, anyAction);
+  lockedUI.tab = "convection";
+  lockedUI.renderView();
+  const locked = lockedUI.el.view.innerHTML;
+  assert.match(locked, /Aetheric Convection/);
+  assert.match(locked, /first time you Realize/i);
+  assert.doesNotMatch(locked, /buy-convection/);
+  assert.doesNotMatch(freshUI_strip(fresh), /Aetheric Convection/);
+
+  // The header tile and the chip appear together the moment the layer is earned.
+  const s = E.createState(1000);
+  s.realize = 1;
+  s.gens = [60, 0, ...new Array(C.GEN_COUNT - 2).fill(0)];
+  s.upg = [12, 0, ...new Array(C.GEN_COUNT - 2).fill(0)];
+  s.conduits = [9, 0, ...new Array(C.GEN_COUNT - 2).fill(0)];
+  s.aether = D("1e1000");
+  s.runAether = s.aether;
+  s.lifeAether = s.aether;
+  s.resonance = D("1e1000");
+  E.syncUnlocks(s);
+  const ui = new UI(s, anyAction);
+  ui.renderHeader(1000);
+  assert.equal(getEl("res-convection").classList.contains("hidden"), false);
+  assert.match(getEl("convection").textContent, /^×1\.00$/);
+  assert.equal(getEl("convectionSub").textContent, "0 levels");
+
+  ui.tab = "convection";
+  ui.renderView();
+  const html = ui.el.view.innerHTML;
+  assert.match(html, /Stack depth/);
+  assert.match(html, /data-action="buy-convection" data-i="0"\s*>Stoke</);
+  // Only the next dormant tier is teased, never the whole locked ladder.
+  assert.equal((html.match(/Next tier/g) || []).length, 1);
+  assert.doesNotMatch(html, /data-action="buy-convection" data-i="5"/);
+  assert.doesNotMatch(html, /Expansion\s*\[?29\]?/i);
+  assertClean(html, "convection");
+  assert.match(ui.el.expansions.innerHTML, /Aetheric Convection/);
+
+  // One purchase moves the header and the row in the same render.
+  s.convection[0] = 3;
+  ui.state = s;
+  ui.renderHeader(1000);
+  assert.equal(getEl("convectionSub").textContent, "3 levels");
+  ui.renderView();
+  const after = ui.el.view.innerHTML;
+  assert.match(after, /Lv 3/);
+  assert.match(after, /3 levels/);
+  assertClean(after, "convection-live");
 });
 
 function freshUI_strip(s) {

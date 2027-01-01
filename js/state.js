@@ -107,6 +107,10 @@
  *    inserted at the head of the Resonance purchase group; v27 relay flags are
  *    remapped by identity so Loom stays final and Realization the final legacy
  *    slot).
+ *  - v29 adds Aetheric Convection (`convection`, one permanent level track per
+ *    generator tier) and the Convection Relay, inserted ahead of Realization in
+ *    the Nova purchase group. The v28 layout is frozen by identity, so every
+ *    historical relay flag keeps its meaning and the new slot starts off.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -623,6 +627,34 @@ function migrateV27(o) {
   };
 }
 
+// The v28 relay layout is frozen by identity. The Convection Relay is inserted
+// ahead of Realization, so v28 flags are remapped by ID into the current
+// layout; Loom stays final and Realization stays the final legacy slot.
+const V28_RELAY_IDS = [
+  "prime", "harmonic", "gen", "resonator", "upgrade", "amplifier", "conduit",
+  "condense", "lattice", "ascend", "singularity", "transcend", "converge",
+  "unbind", "firmament", "eschaton", "horizon", "summit", "pinnacle", "ultima",
+  "apex", "paragon", "infinitude", "eternity", "zenith", "apotheosis",
+  "confluence", "realize", "loom",
+];
+
+/** v28 -> v29: add the Aetheric Convection per-tier track and its Relay. */
+function migrateV28(o) {
+  let relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  if (relays.length === V28_RELAY_IDS.length) {
+    const byIdentity = new Map(V28_RELAY_IDS.map((id, i) => [id, relays[i]]));
+    relays = C.RELAYS.map((r) => (byIdentity.has(r.id) ? byIdentity.get(r.id) : 0));
+  }
+  return {
+    ...o,
+    v: 29,
+    convection: Array.isArray(o.convection) && o.convection.length === C.GEN_COUNT
+      ? o.convection.slice()
+      : new Array(C.GEN_COUNT).fill(0),
+    relays,
+  };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
@@ -637,6 +669,7 @@ const MIGRATIONS = Object.freeze({
   21: migrateV21, 22: migrateV22, 23: migrateV23, 24: migrateV24, 25: migrateV25,
   26: migrateV26,
   27: migrateV27,
+  28: migrateV28,
 });
 
 /**
@@ -747,6 +780,9 @@ export function serialize(state) {
     loomEdicts: state.loomEdicts.slice(),
     capacitors: state.capacitors.slice(),
     harmonics: state.harmonics.slice(),
+    convection: Array.isArray(state.convection)
+      ? state.convection.slice()
+      : new Array(C.GEN_COUNT).fill(0),
     relays: state.relays.slice(),
     weaves: state.weaves,
     keystones: state.keystones,
@@ -899,6 +935,14 @@ export function deserialize(raw) {
   s.harmonics = harmEarned
     ? safeArr(o.harmonics, C.HARMONICS.length)
     : new Array(C.HARMONICS.length).fill(0);
+  // Convection is earned by the first Realization. The persisted unlock flag is
+  // evidence (a deeper reset wipes the Realization counter but never the flag),
+  // and so is any Nova record; without one of them the levels are tampered.
+  const convEarned = !!s.unlocks.convection || s.realize > 0 ||
+    s.novaTotal.gt(0) || s.novae.gt(0);
+  s.convection = convEarned
+    ? safeArr(o.convection, C.GEN_COUNT, C.CONVECTION_MAX_LEVELS)
+    : new Array(C.GEN_COUNT).fill(0);
   // Keystone levels are earned from the Lattice: a payload claiming them without
   // the weaves to justify them is tampered, so its levels are dropped.
   s.keystones = keystonesUnlocked(s) ? safeInt(o.keystones, C.KEYSTONE_MAX_LEVELS) : 0;
@@ -946,6 +990,9 @@ export function deserialize(raw) {
   // Harmonics are earned by a Capacitor level, independently of Loom: a payload
   // with no Capacitor levels cannot own the Harmonics Relay.
   if (!harmEarned) s.relays[C.RELAYS.findIndex((r) => r.id === "harmonic")] = 0;
+  // The Convection Relay is bought with a Nova, so a payload with no Nova record
+  // and no Convection unlock cannot own it.
+  if (!convEarned) s.relays[C.RELAYS.findIndex((r) => r.id === "convection")] = 0;
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);

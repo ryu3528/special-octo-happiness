@@ -10,6 +10,11 @@
  */
 
 const MAX_SIG = 15; // significant digits kept when aligning exponents
+/** Exact powers of ten used by the integer fast paths in `toNumber`. */
+const POW10 = [
+  1, 10, 100, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13,
+  1e14, 1e15,
+];
 
 export class Decimal {
   /**
@@ -49,6 +54,14 @@ export class Decimal {
       return;
     }
     this._cleanExp();
+    // Fast path: the overwhelmingly common shape is a canonical mantissa in
+    // [1, 10) with an integer exponent. Nothing below can change such a value,
+    // so skip the log/pow scaling pass entirely. This is the single hottest
+    // branch in the game: every economy value is a Decimal, and the deep
+    // simulation builds hundreds of thousands of them.
+    const absFast = Math.abs(this.m);
+    if (absFast >= 1 && absFast < 10 && Number.isInteger(this.e) &&
+        Math.abs(this.e) < 1e15) return;
     // Fold any fractional part of the exponent into the mantissa so `e` is
     // always an integer for plain numbers. Comparisons assume that: two
     // normalized mantissas in [1,10) can only be ordered by exponent when the
@@ -59,6 +72,15 @@ export class Decimal {
       const floorE = Math.floor(this.e);
       this.m *= Math.pow(10, this.e - floorE);
       this.e = floorE;
+    }
+    // Fast path for the shape arithmetic produces most often: one order of
+    // magnitude out of range, which needs exactly one scale step. Dividing by
+    // `Math.pow(10, 1)` below is the identical operation, so this only skips
+    // the logarithm.
+    if (absFast >= 10 && absFast < 100) {
+      this.m /= 10;
+      this.e += 1;
+      return;
     }
     // Scale the mantissa into [1, 10) in one exponent-aligned step when
     // possible. Dividing by 10 repeatedly compounds a rounding error per
@@ -107,6 +129,11 @@ export class Decimal {
    */
   _cleanExp() {
     if (typeof this.e !== "number") return;
+    // Fast path: an exponent that is already a whole number has no residue to
+    // strip, and integer exponents are the shape every normalized value has.
+    // `toPrecision` allocates a string, so guarding it here removes the single
+    // largest cost in the game's number layer.
+    if (Number.isInteger(this.e)) return;
     const r = Number(this.e.toPrecision(12));
     if (Number.isFinite(r)) this.e = r;
   }
@@ -504,6 +531,20 @@ export class Decimal {
     }
     if (e > 308) return signedInf;
     if (e < -324) return 0;
+    // Fast paths for the shapes the economy produces most often: an exponent of
+    // zero returns the mantissa untouched, and a small non-negative exponent
+    // whose product lands exactly on a safe integer cannot carry the double
+    // rounding dust the decimal-literal path exists to avoid.
+    if (e === 0) {
+      // Round away far-under-precision residue exactly the way the decimal
+      // literal below does (2.9999999999999996 -> 3), without allocating a
+      // string. The mantissa is in [1, 10), so the product stays a safe integer.
+      return Math.round(this.m * 1e14) / 1e14;
+    }
+    if (e > 0 && e <= 15) {
+      const scaled = this.m * POW10[e];
+      if (Number.isSafeInteger(scaled)) return scaled;
+    }
     // Reconstruct through the decimal literal rather than a binary multiply:
     // `m * 10^e` rounds twice (once when the mantissa was stored, once in the
     // product) and printed dust like 456.00000000000006 or 455.99999999999994,
