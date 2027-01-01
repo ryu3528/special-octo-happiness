@@ -1,5 +1,85 @@
 # Aetherbound expansion field report
 
+## Expansion 33 — Aetheric Tides (OPEN: 24h deep-ladder gate not met)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion33.test.js`).**
+
+### Design thesis (4 lines)
+
+1. **Fantasy:** each generator tier has a basin that quietly impounds a slice of its own live Flux until it is dammed into a permanent channel.
+2. **Loop delta:** Flux gains a third permanent destination beside Amplifiers/Condense and Capacitors. A basin fills from run time (25% of that tier's raw Flux; the charge is wiped by resets); damming a full basin spends Aether, Resonance and basin-covered Flux for a permanent `×(1 + 0.25L)` to that tier's Aether and Flux.
+3. **Bottleneck addressed:** a run-scoped timing lever (holding a reset versus banking it), and the Seed Vault that was unreachable in Permanent navigation.
+4. **Risk/reward:** basins are wiped by any reset that precedes the dam, and the deeper dam prices (`1e4^L` Flux, `1e5^L` Aether, `1e3^L` Resonance) outrun the linear effect forever.
+
+### (a) Files read and ARCHITECTURE/FIELD_REPORT delta
+
+Read: `ARCHITECTURE.md`, `FIELD_REPORT.md` (head/tail and Expansion 31/32 sections), `package.json`, `js/config.js`, `js/engine.js`, `js/state.js`, `js/decimal.js` (`isFinite` path), `js/format.js`, `js/ui.js`, `js/main.js`, `index.html`, `css/style.css`, `tools/serve.mjs`, `tools/simulate.mjs`, `test/boot.test.js`, `test/expansion31.test.js`, `test/expansion32.test.js`, `test/expansion3.test.js`, `test/ui.test.js` (grep). `AUDIT.md` and `README.md` were size-counted only.
+
+`ARCHITECTURE.md` was updated: save v33, 33 relays, the Tides paragraph (capacity, Flux-bank rule, hold rule), the v32→v33 migration, and the Section/badge registry note. The canonical ledger is this file; no `AUDIT.md` split.
+
+### (b) Loop and integration
+
+- `SAVE_VERSION` **33**. `tides` (levels) and `tideCharge` (Decimal per tier) are persisted; `migrateV32` remaps the frozen v32 relay layout by identity, inserts the **Tidal Relay** after the Seeding Relay, and keeps Loom final and Realization the final legacy slot.
+- `UNLOCK_RULES.tides` opens at the first Unbinding and persists through resets (`unlocks.tides`).
+- `tick` fills basins from `genFluxOutput × 0.25 × dt`, clamped to capacity. `fluxPS` subtracts both Prism and Tide diversion; the combined worst case is 45% of one stream, so it stays non-negative (tested).
+- `buyTide` charges Aether and Resonance plus `tideBankFlux` (Flux price minus the basin's charge), then empties the basin and increments the level.
+- `runAutomation` dams one full, reserve-affordable basin per pass (Tidal Relay). `resetRun` empties all basins and keeps installed levels.
+- UI: locked panel, per-tier basin rows with a fill percentage and Dam button (`buy-tide`), a header tile (`res-tides`), a `--tide: #78d4ff` signature, and a `.row[data-layer="tide"]` accent.
+
+### (c) Rot and bottlenecks alleviated
+
+- **Stranded Seed Vault (fixed):** `PERMANENT_ORDER` and `_permanentSections()` now include `seeds` and `tides` in progression order; `_sectionBadge` gained `seeds` and `tides`.
+- **Cross-tier exponent drag (not touched):** no new exponent throttle was introduced. Tide prices are geometric and the effect is linear, so value per price falls monotonically.
+- **Reset-tempo blind spot (found, partly fixed):** the simulator's manual policy fires every shallow reset the instant it is available (Transcend about every 10 s early in the run). This bypasses the engine's existing `RELAY_MIN_RUN_SECONDS` floor. It is the root of the basin conflict below. Not yet fixed in the manual policy (see open items).
+- **Observability:** the simulator now prints a `tides` line and a `tide gate` line (basin fill %, and the Aether, banked-Flux and Resonance dam costs against the bank), so the first false dam gate is visible in one line.
+- **Numerical hygiene:** `safeDecArr` sanitizes basin charge (NaN, negative and oversize values are quarantined, and the charge is clamped to capacity); `tideCapacity` returns 0 for empty or Flux-less tiers and the dam checks guard that.
+
+### (d) Bugs found and root curves
+
+1. **Instant-fill bug:** capacity scaled with base Flux while charge accrued from live output, so all 1,191 levels were bought at 3 h 00 m. Fixed: capacity is `TIDE_CHARGE_SECONDS × live tier output`, a fixed scale-free clock.
+2. **Bank double-count:** the dam required banked Flux equal to its full price even though the basin had already impounded it. Fixed: the basin pays the first `charge` of the Flux price and the bank pays only the excess, so level 0 is basin-paid and deeper levels remain geometric.
+3. **Fill clock vs reset tempo:** at 120 s, 30 tiers' basins were always wiped by the manual shallow-reset loop, and the trace showed exactly one tick of charge per sample. Fill time was reduced (current `TIDE_FLUX_FRACTION 0.1`, `TIDE_CHARGE_SECONDS 12`, a 120 s fill). The divert rate change (0.25→0.10) did not move the deep-ladder result, which is evidence the Flux tax is not the cause.
+4. **Unit-label error in the simulator:** `fmt` is the time formatter in `simulate.mjs`; currency lines use `fmtNum` from `js/format.js`.
+5. **Expansion 31/32 tests pinned `SAVE_VERSION` 32:** moved to 33. `expansion3` relay-fixture indices are now keyed by relay id.
+6. **Copy error:** the Tides copy said a dam "accelerates the next fill"; with a fixed clock it does not. Corrected to "a permanent lift to that tier's output".
+
+### (e) New mechanics and gating
+
+- **Basin (timed Flux impoundment)** per tier, 25%→10% divert of that tier's raw output, 12 s capacity (120 s fill), wiped by every reset.
+- **Dam** (permanent `×(1 + 0.25L)` to that tier's Aether and Flux). Prices: Aether `1e8 × 1e5^L × 1.5^tier`; Resonance `10 × 1e3^L × 1.5^tier`; Flux `capacity × 1e4^L` (the basin pays the first `charge`).
+- **Tidal Relay** (Resonance group, after Seeding): dams one full, reserve-affordable basin per pass (`TIDE_RELAY_*_RESERVE`).
+- **Tide hold (bounded):** a payable dam holds shallow automatic resets (`converge`, `transcend`, `singularity`, `ascend`) only for the first `TIDE_HOLD_SECONDS = 150` of run age, and only while the dam is affordable from the bank. Deeper resets are never held. The no-Tides control disables the hold and the relay together (`tides: TIDE` option).
+
+### (f) Visual craft, disclosure and navigation
+
+Progressive disclosure: the Tides tile is hidden until the first Unbinding (persisted). The Permanent panel shows a locked teaser until then and only the first few unbasined tiers afterwards. Navigation: Seeds and Tides are in `PERMANENT_ORDER` and both show an affordability badge. Codename: guarded by a test that scans `index.html` and `ui.js` for `Expansion 33`.
+
+### (g) Tests and simulation outcomes
+
+- `npm test`: **672 passed, 0 failed** (662 prior plus 10 new in `test/expansion33.test.js`), about 6.8 s. The new tests cover the v32→v33 migration, the Unbinding unlock persisting through resets, capacity/fill clock, basin clamp and dam, level-0 bank-free dam, deeper banked-Flux requirement, the non-negative Flux bound, the bounded hold, tampered-charge sanitization, and the codename guard.
+- Default 24h, current config (`0.10 / 12 s`), real bot policy, exit 0, runtime 2 m 40 s:
+  - Unbinding #1 at 3 h 00 m; **first Tidal dam at 3 h 02 m**; **866 tide levels across 26/30 tiers**; Tidal Relay installed (relays `111111111111111100000000000000000`).
+  - Transcend 153, Convergence 43, Unbinding **1**, Realization **0**, Confluence **0**, Apotheosis **0**; Prisms **0**; lifetime Aether `1.673e4008`; unlock flags 20/51.
+  - Deepest-tier gate at the report point: tier 29 basin 91.67% full, but its next dam needs **1.97e408 banked Flux** against a bank of 5.07e404 (the `1e4^L` Flux price dwarfs the basin), so deep dams are bank-limited and the bot does not save Flux for them.
+- Matched control `SIM_TIDE=0`, exit 0, runtime 3 m 51 s: **identical to the Expansion 32 baseline**: Unbinding #5 at 16 h 18 m, Realization #2, Confluence #1, Apotheosis #1, Prisms **431** levels across 29/29 links, Breaches 102, Tethers 87/87, lifetime `1.289e7784`, unlock flags 27/51. This confirms the control is clean.
+- Diagnostic (temporary switch, removed): with the reset hold disabled, the deep ladder **returns to the control baseline** (Unbinding #5, Realization #1, lifetime `1.289e7784`), but tides stay at **0 levels**, because basins never fill while the bot resets about every 10 s.
+
+**Shortfall math and gate verdict.** The 24h gate requires reaching and triggering the newest tier and all intermediate reset layers. Newest tier (Tides): **met** (unlocked at 3 h 00 m, dammed at 3 h 02 m, relay installed). Intermediate layers: Unbinding 1× met; Unbinding #2 expected at 4 h 37 m (control) but **not reached**; Realization, Confluence and Apotheosis **not reached** (control: 13–16 h). First false gate: the reset hold suppresses shallow-reset tempo, so Unbinding #2 does not fire. The hold is required for a 120 s basin to fill under this reset tempo. That is a genuine conflict between the run-scoped basin and the existing reset cadence, not a bug in one formula.
+
+**Invariant checks:** `fluxPS` non-negative with heavy Tides (tested). No NaN/Infinity in basin charge after tampering (tested). `safeDecArr` clamps to capacity (tested). Save round-trip for v32 payloads (tested).
+
+**Status: OPEN.** The Tides layer is implemented, tested, and exercised end-to-end at 24 h, but the default 24 h run regresses the deep ladder. I am not claiming the gate passed.
+
+### Open items and inherited debt
+
+1. **Basin vs reset-tempo conflict (blocker for the 24 h gate):** the candidate root fix is to store a basin scale at fill time so basin charge survives shallow resets (wiped only at Unbinding and deeper). That requires persisting a capacity field and a migration, and is the next slice.
+2. **Manual reset policy bypasses `RELAY_MIN_RUN_SECONDS`** (simulator blind spot). Fixing it changes the matched baseline for every earlier expansion, so it is deferred as a deliberate re-baseline rather than a silent change.
+3. Seeds are planted only by the Seeding Relay in the simulator; there is no manual Seed purchase in the bot policy.
+4. Carried from Expansion 32: Zenith-through-Loom is still beyond 24 h; Prism eligibility is run-scoped; the simulator's route-preparation policy is still documented only.
+5. `--fast` was not added (the `SIM_SECONDS` smoke check was used instead).
+
+---
+
 ## Expansion 32 — Aetheric Seeds
 
 **Internal codename only; never rendered in the game UI.**

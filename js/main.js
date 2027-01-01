@@ -308,6 +308,15 @@ const ui = new UI(state, {
     else if (r.reason === "cap") ui.toast("This tier is fully seeded");
     else ui.toast("Need both aether and Resonance");
   },
+  "buy-tide": (d) => {
+    const i = Number(d.i);
+    const r = E.buyTide(state, i);
+    if (r.ok) ui.toast(`Dammed: ${C.GENERATORS[i].name} gains a permanent tide`);
+    else if (r.reason === "locked") ui.toast("Aetheric Tides open after your first Unbinding");
+    else if (r.reason === "cap") ui.toast("This basin is fully dammed");
+    else if (r.reason === "charge") ui.toast("The basin is not full yet");
+    else ui.toast("Need Aether, Flux and Resonance to dam");
+  },
   "buy-tether": (d) => {
     const r = E.buyTether(state, Number(d.i));
     if (r.ok) ui.toast(`Tether linked: ${C.GENERATORS[Number(d.i)].name} ×${fmt(E.tetherMult(state, Number(d.i)))} from ${C.GENERATORS[Number(d.i) - 1].name}`);

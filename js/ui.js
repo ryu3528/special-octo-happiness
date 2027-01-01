@@ -38,6 +38,7 @@ const EXPANSIONS = [
   { name: "Convergence", tag: "Axiom cycle", desc: "Convergence grants Axioms; Aether Laws spend Axioms and aether together.", unlock: "axioms" },
   { name: "Aetheric Lattice", tag: "Milestone power", desc: "Weaves, Keystones, Cadence and Anchor reshape the generator curve.", unlock: "lattice" },
   { name: "Aetheric Seeds", tag: "Starting breadth", desc: "Permanent plantings sprout as generator units on every reset, keeping milestones and cross-tier links alive.", unlock: "seeds" },
+  { name: "Aetheric Tides", tag: "Timed Flux basins", desc: "Each tier impounds diverted Flux over run time; dam a full basin for a permanent Aether-and-Flux tide.", unlock: "tides" },
   { name: "Aetheric Tethers", tag: "Cross-tier coupling", desc: "Predecessor milestones multiply the tier above, linking the whole generator ladder.", unlock: "tethers" },
   { name: "Aetheric Harmonics", tag: "Resonance field", desc: "Every Capacitor level raises the Harmonic Order; three Resonance tracks multiply all Aether.", unlock: "harmonics" },
   { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence.", unlock: "essence" },
@@ -121,6 +122,10 @@ const HEADER_FIELDS = [
     `${fmtInt(E.seedTotal(s))} planted` },
   { key: "seedSub", node: "seedSub", group: "res-seeds", unlock: "seeds", value: (s) =>
     `${fmtInt(E.seedTiers(s))} tiers` },
+  { key: "tides", node: "tides", group: "res-tides", unlock: "tides", value: (s) =>
+    `${fmtInt(E.tideTotal(s))} dammed` },
+  { key: "tideSub", node: "tideSub", group: "res-tides", unlock: "tides", value: (s) =>
+    `${fmtInt(E.tideReadyCount(s))}/${fmtInt(C.GEN_COUNT)} basins full` },
   { key: "convection", node: "convection", group: "res-convection", unlock: "convection", value: (s) =>
     `×${fmt(E.convectionBestMult(s))}` },
   { key: "convectionSub", node: "convectionSub", group: "res-convection", unlock: "convection", value: (s) =>
@@ -767,6 +772,7 @@ export class UI {
       res: () => this._res(now),
       lattice: () => this._lattice(now),
       seeds: () => this._seeds(),
+      tides: () => this._tides(),
       tethers: () => this._tethers(),
       capacitance: () => this._capacitance(),
       harmonics: () => this._harmonics(),
@@ -895,6 +901,7 @@ export class UI {
   _shopsAffordable() {
     const s = this.state;
     let n = this._tethersAffordable() + this._seedsAffordable() +
+      this._tidesAffordable() +
       (this._convectionAffordable() ? 1 : 0) +
       (this._prismsAffordable() ? 1 : 0) + (this._breachAffordable() ? 1 : 0);
     for (const def of SHOPS) {
@@ -930,6 +937,15 @@ export class UI {
     return 0;
   }
 
+  _tidesAffordable() {
+    const s = this.state;
+    if (!this._unlocked("tides")) return 0;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      if (E.canTide(s, i)) return 1;
+    }
+    return 0;
+  }
+
   _relaysAffordable() {
     const s = this.state;
     let n = 0;
@@ -950,6 +966,8 @@ export class UI {
       { id: "conduits", label: "Conduits", unlock: "conduits" },
       ...SHOPS.map((def) => ({ id: def.section, label: def.nav, unlock: def.unlock })),
       { id: "lattice", label: "Lattice", unlock: "lattice" },
+      { id: "seeds", label: "Seeds", unlock: "seeds" },
+      { id: "tides", label: "Tides", unlock: "tides" },
       { id: "tethers", label: "Tethers", unlock: "tethers" },
       { id: "capacitance", label: "Capacitance", unlock: "capacitance" },
       { id: "harmonics", label: "Harmonics", unlock: "harmonics" },
@@ -986,6 +1004,8 @@ export class UI {
     const s = this.state;
     if (group !== "permanent") return "";
     if (id === "lattice") return E.canWeave(s) || E.canKeystone(s) || E.canCadence(s) || E.canAnchor(s) ? "1" : "";
+    if (id === "seeds") return this._seedsAffordable() ? "1" : "";
+    if (id === "tides") return this._tidesAffordable() ? "1" : "";
     if (id === "tethers") return this._tethersAffordable() ? "1" : "";
     if (id === "capacitance") {
       for (let i = 0; i < C.GEN_COUNT; i++) {
@@ -1038,6 +1058,8 @@ export class UI {
     this.sections.permanent = section;
     if (section === "conduits") return nav + this._conduits(now);
     if (section === "lattice") return nav + this._lattice(now);
+    if (section === "seeds") return nav + this._seeds();
+    if (section === "tides") return nav + this._tides();
     if (section === "tethers") return nav + this._tethers();
     if (section === "capacitance") return nav + this._capacitance();
     if (section === "harmonics") return nav + this._harmonics();
@@ -1490,6 +1512,67 @@ export class UI {
         count: "Unseeded",
         desc: "No tiers are affordable right now. Grow Aether and Resonance to plant.",
         parts: { layer: "seed" },
+      });
+    }
+    return h;
+  }
+
+  // ---- Aetheric Tides ------------------------------------------------------
+
+  /**
+   * One row per tier that is impounding Flux or already dammed. A basin fills
+   * from diverted Flux during the run; damming it spends Aether, banked Flux and
+   * Resonance for a permanent tide. Unreached tiers stay hidden, with one teaser.
+   */
+  _tides() {
+    const s = this.state;
+    if (!this._unlocked("tides")) {
+      return row({
+        title: "Aetheric Tides",
+        count: "Locked",
+        desc: "Opens at your first Unbinding. Tides impound a slice of each tier's live Flux into a basin; a full basin can be dammed for a permanent Aether-and-Flux tide.",
+        locked: true,
+        parts: { layer: "tide" },
+      });
+    }
+    const relayOwned = E.relayOwned(s, "tide");
+    let h = `<h2>Aetheric Tides</h2>\n      <p class="hint">Each generator tier has a basin. While it fills, ${fmt(C.TIDE_FLUX_FRACTION * 100)}% of that tier's raw Flux is impounded instead of being spent, so a basin charges with run time and is wiped by resets. A full basin can be dammed for a permanent ×(1 + ${C.TIDE_POWER} per level) to that tier's Aether and Flux, and the basin restarts empty. Each basin fills on a fixed clock, so what a tide buys is the permanent lift to that tier's output.</p>\n      <p class="hint">Damming costs Aether, banked Flux and Resonance, each grown geometrically. The Tidal Relay ${relayOwned ? "is installed: it dams one full basin per pass out of reserve, and resets still wipe unfilled basins." : "dams one full basin per pass out of reserve once installed."}</p>`;
+    let shown = 0;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      const level = E.tideLevel(s, i);
+      const charge = E.tideChargeOf(s, i);
+      const cap = E.tideCapacity(s, i);
+      const full = charge.gte(cap);
+      const can = E.canTide(s, i);
+      if (level > 0 || charge.gt(0) || (i < 5 && shown < 3)) {
+        const pct = Math.min(100, Math.floor(charge.div(cap).mul(100).toNumber()));
+        const cost = E.tideCost(s, i);
+        h += row({
+          title: `Tide: ${C.GENERATORS[i].name}`,
+          count: level > 0 ? `Lv ${fmtInt(level)}` : "Unbasined",
+          desc: full
+            ? "Basin full. Dam it to lock in a permanent tide."
+            : `Basin ${pct}% full. Impounds ${fmt(C.TIDE_FLUX_FRACTION * 100)}% of this tier's Flux until it is full.`,
+          subs: [
+            `Aether: ${fmt(cost.aether)}`,
+            `Flux: ${fmt(E.tideBankFlux(s, i))} from the bank (basin supplies the rest of ${fmt(cost.flux)})`,
+            `Resonance: ${fmt(cost.resonance)}`,
+          ],
+          afford: can,
+          actions: can
+            ? `<button data-action="buy-tide" data-i="${i}">Dam</button>`
+            : "",
+          parts: { layer: "tide" },
+        });
+        shown++;
+      }
+    }
+    if (shown === 0) {
+      h += row({
+        title: "Aetheric Tides",
+        count: "Dry",
+        desc: "No basin holds Flux yet. Tiers fill their basins as they produce.",
+        parts: { layer: "tide" },
       });
     }
     return h;
@@ -2127,7 +2210,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "tethers", "capacitance",
+  "res", "conduits", "attune", "laws", "lattice", "seeds", "tides", "tethers", "capacitance",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
   "seals", "mandates", "crests", "crowns", "mirrors", "verdicts",

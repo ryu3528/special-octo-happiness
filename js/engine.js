@@ -267,21 +267,24 @@ export function genAetherOutput(state, i) {
     .mul(genMilestoneMult(state, i))
     .mul(tetherMult(state, i))
     .mul(capacitorMult(state, i))
-    .mul(convectionMult(state, i));
+    .mul(convectionMult(state, i))
+    .mul(tideMult(state, i));
 }
 
 /**
  * Flux per second produced by tier `i` on its own (upgrades do not lift flux).
  * Capacitance Rule 1: generator count milestones also lift Flux, so the Lattice's
  * weave/keystone/cadence/anchor/tether investments compound into the Flux stream
- * that funds Capacitor purchases.
+ * that funds Capacitor purchases. Tide levels lift both Aether and Flux, so a
+ * dammed basin also fills its own successor faster.
  */
 export function genFluxOutput(state, i) {
   assertGenerator(i);
   return D(C.GENERATORS[i].flux)
     .mul(state.gens[i])
     .mul(conduitFluxMult(state, i))
-    .mul(genMilestoneMult(state, i));
+    .mul(genMilestoneMult(state, i))
+    .mul(tideMult(state, i));
 }
 
 /**
@@ -308,6 +311,7 @@ export function genMarginalAether(state, i) {
   // relays and the simulator's purchases.
   return own.mul(capacitorMult(state, i))
     .mul(convectionMult(state, i))
+    .mul(tideMult(state, i))
     .add(tetherCrossMarginalAether(state, i));
 }
 
@@ -1314,6 +1318,212 @@ function seedReserveCost(state, i) {
   return cost;
 }
 
+// ---- Aetheric Tides (timed, per-tier Flux basins) ------------------------
+//
+// A Tide is a permanent channel that damns a *full* run-scoped basin of a
+// tier's diverted Flux. While a basin is filling it diverts TIDE_FLUX_FRACTION
+// of that tier's raw Flux, charging at capacity TIDE_CHARGE_SECONDS x baseFlux
+// x (1 + level). Charge is wiped by every reset, so the player chooses between
+// holding a reset to fill basins and banking the reset currency promptly.
+// Damming is atomic across Aether, banked Flux and Resonance; the permanent
+// level multiplies both that tier's Aether and its Flux by 1 + TIDE_POWER x L,
+// which feeds the next fill and the whole Flux-driven economy.
+
+/** Tides open at the first Unbinding and stay disclosed thereafter. */
+export function tidesUnlocked(state) {
+  return state.unbind >= C.TIDES_UNLOCK_UNBIND ||
+    !!(state.unlocks && state.unlocks.tides) ||
+    !!(state.essenceTotal && state.essenceTotal.gt(0)) ||
+    !!(state.essence && state.essence.gt(0));
+}
+
+/** Permanent Tide level on tier `i`, tolerant of a short or tampered save. */
+export function tideLevel(state, i) {
+  assertGenerator(i);
+  return Math.min(C.TIDE_MAX_LEVELS, safeCounter(state.tides && state.tides[i]));
+}
+
+/** Global multiplier from tier `i`'s permanent Tide channels. */
+export function tideMult(state, i) {
+  const level = tideLevel(state, i);
+  return level === 0 ? Decimal.ONE : D(1).add(D(C.TIDE_POWER * level));
+}
+
+/** Basin capacity: baseFlux-seconds scaled linearly by installed levels. */
+export function tideCapacity(state, i) {
+  assertGenerator(i);
+  // A basin holds TIDE_CHARGE_SECONDS of the tier's own live Flux. Charge and
+  // capacity share one unit, so the fill time is a fixed scale-free clock; a
+  // base-Flux capacity would empty every basin within a tick at late scale.
+  if (!state.gens || !state.gens[i] || C.GENERATORS[i].flux <= 0) return D(0);
+  return genFluxOutput(state, i).mul(C.TIDE_CHARGE_SECONDS);
+}
+
+/** Run-scoped charge stored in tier `i`'s basin, clamped to capacity. */
+export function tideChargeOf(state, i) {
+  const cap = tideCapacity(state, i);
+  const v = state.tideCharge && state.tideCharge[i];
+  if (!(v instanceof Decimal) || v.isNegative()) return D(0);
+  return Decimal.min(v, cap);
+}
+
+/** Raw Flux diverted by tier `i`'s filling basin this tick. */
+export function tideDivertedFlux(state, i) {
+  if (!tidesUnlocked(state)) return D(0);
+  if (!state.gens[i] || C.GENERATORS[i].flux <= 0) return D(0);
+  if (tideChargeOf(state, i).gte(tideCapacity(state, i))) return D(0);
+  return genFluxOutput(state, i).mul(C.TIDE_FLUX_FRACTION);
+}
+
+/** Total raw Flux diverted by every filling basin. */
+export function tideTotalDivertedFlux(state) {
+  if (!tidesUnlocked(state)) return D(0);
+  let total = D(0);
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    if (!state.gens[i]) continue;
+    total = total.add(tideDivertedFlux(state, i));
+  }
+  return total;
+}
+
+const TIDE_TIER_MULT = Array.from(
+  { length: C.GEN_COUNT },
+  (_, i) => D(C.TIDE_TIER_MULT).pow(i)
+);
+const TIDE_AETHER_PRICE = new Map();
+const TIDE_FLUX_PRICE = new Map();
+const TIDE_RESONANCE_PRICE = new Map();
+
+/** Triple price of damming tier `i`'s next Tide level. */
+export function tideCost(state, i) {
+  assertGenerator(i);
+  if (!tidesUnlocked(state)) return { aether: D(0), flux: D(0), resonance: D(0) };
+  const level = tideLevel(state, i);
+  return {
+    aether: D(C.TIDE_AETHER_BASE)
+      .mul(cachedPow(TIDE_AETHER_PRICE, 1024, `a|${level}`, C.TIDE_AETHER_MULT, level))
+      .mul(TIDE_TIER_MULT[i]),
+    flux: tideCapacity(state, i)
+      .mul(cachedPow(TIDE_FLUX_PRICE, 1024, `f|${level}`, C.TIDE_FLUX_BASE_MULT, level)),
+    resonance: D(C.TIDE_RESONANCE_BASE)
+      .mul(cachedPow(TIDE_RESONANCE_PRICE, 1024, `r|${level}`, C.TIDE_RESONANCE_MULT, level))
+      .mul(TIDE_TIER_MULT[i]),
+  };
+}
+
+/**
+ * Banked Flux a dam must draw. The full basin has already impounded its own
+ * Flux, so the basin pays the first `charge` of the Flux price and the bank
+ * covers only the excess. Level 0 is therefore paid by the basin alone, while
+ * the geometric Flux price still has to be earned from banked Flux at depth.
+ */
+export function tideBankFlux(state, i) {
+  const cost = tideCost(state, i).flux;
+  const fromBasin = Decimal.min(cost, tideChargeOf(state, i));
+  return cost.sub(fromBasin);
+}
+
+/** Shallow resets a pending, payable dam may hold (never the deeper layers). */
+const TIDE_HOLD_RESETS = new Set(["converge", "transcend", "singularity", "ascend"]);
+
+/**
+ * True while a payable dam is still filling or waiting to be dammed early in
+ * the run. Shallow resets wait for it, bounded by TIDE_HOLD_SECONDS of run age,
+ * so a reset can never wipe a basin that was one fill away from damming.
+ */
+export function tideHoldsReset(state) {
+  if (!tidesUnlocked(state) || state.runSeconds >= C.TIDE_HOLD_SECONDS) return false;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    if (!state.gens[i] || C.GENERATORS[i].flux <= 0) continue;
+    if (tideLevel(state, i) >= C.TIDE_MAX_LEVELS) continue;
+    const cost = tideCost(state, i);
+    if (state.aether.lt(cost.aether) || state.resonance.lt(cost.resonance)) continue;
+    // Banked Flux needed once the basin is full: the basin's capacity covers the rest.
+    const bankAtFull = cost.flux.sub(Decimal.min(cost.flux, tideCapacity(state, i)));
+    if (state.flux.lt(bankAtFull)) continue;
+    return true;
+  }
+  return false;
+}
+
+/** Full basin and all three balances, checked atomically before any charge. */
+export function canTide(state, i) {
+  assertGenerator(i);
+  if (!tidesUnlocked(state) || tideLevel(state, i) >= C.TIDE_MAX_LEVELS) return false;
+  if (!state.gens[i] || C.GENERATORS[i].flux <= 0) return false;
+  if (tideChargeOf(state, i).lt(tideCapacity(state, i))) return false;
+  const cost = tideCost(state, i);
+  return state.aether.gte(cost.aether) &&
+    state.flux.gte(tideBankFlux(state, i)) &&
+    state.resonance.gte(cost.resonance);
+}
+
+/** Dam one full basin on tier `i`, paying Aether, Flux and Resonance atomically. */
+export function buyTide(state, i) {
+  assertGenerator(i);
+  if (!tidesUnlocked(state)) return { ok: false, reason: "locked" };
+  if (tideLevel(state, i) >= C.TIDE_MAX_LEVELS) return { ok: false, reason: "cap" };
+  if (!state.gens[i] || C.GENERATORS[i].flux <= 0) return { ok: false, reason: "empty" };
+  if (tideChargeOf(state, i).lt(tideCapacity(state, i))) return { ok: false, reason: "charge" };
+  const cost = tideCost(state, i);
+  const bankFlux = tideBankFlux(state, i);
+  if (state.aether.lt(cost.aether) || state.flux.lt(bankFlux) ||
+      state.resonance.lt(cost.resonance)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "flux", bankFlux);
+  charge(state, "resonance", cost.resonance);
+  if (!Array.isArray(state.tides)) state.tides = new Array(C.GEN_COUNT).fill(0);
+  state.tides[i] = tideLevel(state, i) + 1;
+  if (!Array.isArray(state.tideCharge)) state.tideCharge = new Array(C.GEN_COUNT).fill(D(0));
+  state.tideCharge[i] = D(0);
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.tides = 1;
+  return { ok: true, cost };
+}
+
+/** Total installed Tide levels and number of tiers with at least one level. */
+export function tideTotal(state) {
+  const track = state.tides;
+  if (!Array.isArray(track)) return 0;
+  let total = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) total += tideLevel(state, i);
+  return total;
+}
+
+export function tideTiers(state) {
+  const track = state.tides;
+  if (!Array.isArray(track)) return 0;
+  let n = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) if (safeCounter(track[i]) > 0) n++;
+  return n;
+}
+
+/** Number of basins that are full and ready to dam. */
+export function tideReadyCount(state) {
+  if (!tidesUnlocked(state)) return 0;
+  let n = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    if (tideChargeOf(state, i).gte(tideCapacity(state, i))) n++;
+  }
+  return n;
+}
+
+/**
+ * Return the price only when the Tidal Relay may dam out of reserve, so an
+ * idle basin never drains the Flux and Aether banks that generators need.
+ */
+function tideReserveCost(state, i) {
+  if (!canTide(state, i)) return null;
+  const cost = tideCost(state, i);
+  if (cost.aether.mul(C.TIDE_RELAY_AETHER_RESERVE).gt(state.aether)) return null;
+  const bankFlux = tideBankFlux(state, i);
+  if (bankFlux.mul(C.TIDE_RELAY_FLUX_RESERVE).gt(state.flux)) return null;
+  if (cost.resonance.mul(C.TIDE_RELAY_RESONANCE_RESERVE).gt(state.resonance)) return null;
+  return cost;
+}
+
 // ---- Aetheric Tethers (relational, cross-tier milestone coupling) ---------
 //
 // A Tether is the Lattice's first rule that connects *two* generator tiers:
@@ -1550,6 +1760,9 @@ const UNLOCK_RULES = [
     when: (s) => s.conv >= C.LATTICE_UNLOCK_CONVERGENCE || s.axiomTotal.gt(0) || s.axioms.gt(0) },
   { id: "seeds", label: "Aetheric Seeds", need: "Converge once",
     when: (s) => s.conv >= C.SEEDS_UNLOCK_CONVERGENCE || !!(s.seeds && s.seeds.some((n) => n > 0)) },
+  { id: "tides", label: "Aetheric Tides", need: "Unbind once",
+    when: (s) => s.unbind >= C.TIDES_UNLOCK_UNBIND ||
+      !!(s.essenceTotal && s.essenceTotal.gt(0)) || !!(s.essence && s.essence.gt(0)) },
   { id: "keystones", label: "Lattice Keystones", need: `weave the Lattice ${C.KEYSTONE_UNLOCK_WEAVES} times`,
     when: (s) => keystonesUnlocked(s) || safeCounter(s.keystones) > 0 },
   { id: "cadence", label: "Lattice Cadence", need: `set ${C.CADENCE_UNLOCK_KEYSTONES} Lattice Keystone`,
@@ -2084,10 +2297,10 @@ export function fluxPS(state) {
     if (!state.gens[i] || C.GENERATORS[i].flux === 0) continue;
     total = total.add(genFluxOutput(state, i));
   }
-  // A prism taps raw source Flux before the global Flux modifiers. The
-  // subtraction is bounded by the source tier's own contribution, so the
-  // remaining Flux stream can never become negative.
-  const diverted = prismDivertedFlux(state);
+  // Prisms and filling Tide basins tap raw Flux before the global Flux
+  // modifiers. Their combined diversion is bounded by the raw stream, so the
+  // remaining Flux can never become negative.
+  const diverted = prismDivertedFlux(state).add(tideTotalDivertedFlux(state));
   return total.sub(diverted)
     .mul(D(1).add(D(0.25).mul(state.amp)))
     .mul(resonanceMods(state).flux)
@@ -2768,6 +2981,8 @@ export function createState(now = Date.now()) {
     anchors: 0,
     anchorCycle: 0,
     seeds: new Array(C.GEN_COUNT).fill(0),
+    tides: new Array(C.GEN_COUNT).fill(0),
+    tideCharge: new Array(C.GEN_COUNT).fill(D(0)),
     tethers: new Array(C.GEN_COUNT).fill(0),
     breaches: new Array(C.BREACH_COUNT).fill(0),
     prisms: new Array(C.GEN_COUNT).fill(0),
@@ -2805,6 +3020,9 @@ function resetRun(state) {
   state.surgeEnd = 0;
   state.surgeReadyAt = 0;
   state.runSeconds = 0;
+  // Tide basins are run-scoped charge gauges; installed Tide levels survive,
+  // but every basin starts empty on the new run's first tick.
+  state.tideCharge = new Array(C.GEN_COUNT).fill(D(0));
   // Aetheric Seeds are permanent plantings rather than permanent production:
   // every fresh run starts with the seeded unit counts, so their milestones,
   // Tether coupling and Prism eligibility rebuild immediately while Aether,
@@ -4126,6 +4344,8 @@ export function runAutomation(state, now = Date.now(), options = {}) {
   // on every 100 ms tick.
   if (!relays || relays.length === 0 || !relays.some((flag) => flag > 0)) return 0;
   const tethersEnabled = !options || options.tethers !== false;
+  // The matched no-Tides control disables the Tidal Relay and its reset hold together.
+  const tidesEnabled = !options || options.tides !== false;
   const generatorValue = options && options.generatorValue;
   let actions = 0;
   const owned = (id) => relays[relayIndex(id)] > 0;
@@ -4144,7 +4364,8 @@ export function runAutomation(state, now = Date.now(), options = {}) {
   // this floor a fully automated game resets every fraction of a second, and
   // the run-scoped halves of the economy (flux for amplifiers, resonators for
   // Resonance) never accumulate — the tracks silently die out late-game.
-  if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS) {
+  if (pending && owned(pending) && state.runSeconds >= C.RELAY_MIN_RUN_SECONDS &&
+      !(tidesEnabled && TIDE_HOLD_RESETS.has(pending) && tideHoldsReset(state))) {
     if (pending === "loom") loom(state);
     else if (pending === "firmament") firmament(state);
     else if (pending === "eschaton") eschaton(state);
@@ -4233,6 +4454,28 @@ export function runAutomation(state, now = Date.now(), options = {}) {
       }
       if (best < 0 || !buySeed(state, best).ok) break;
       actions++;
+    }
+  }
+
+  // The Tidal Relay dams one full, affordable basin per pass out of the same
+  // triple reserve discipline, so an automatic reset cannot wipe impounded Flux
+  // while the run's Aether and Flux banks stay funded.
+  if (tidesEnabled && owned("tide") && tidesUnlocked(state)) {
+    let best = -1;
+    let bestCost = null;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      const cost = tideReserveCost(state, i);
+      if (!cost) continue;
+      if (bestCost === null || cost.flux.lt(bestCost.flux)) {
+        bestCost = cost;
+        best = i;
+      }
+    }
+    if (best >= 0) {
+      for (let n = 0; n < C.TIDE_RELAY_LEVELS; n++) {
+        if (!buyTide(state, best).ok) break;
+        actions++;
+      }
     }
   }
 
@@ -4415,6 +4658,19 @@ export function tick(state, dt, now = Date.now()) {
   const run = safeDuration(state.runSeconds);
   state.playSeconds = Math.min(MAX_SAFE_INT, play + capped);
   state.runSeconds = Math.min(MAX_SAFE_INT, run + capped);
+  // Fill each Tide basin from the raw Flux it diverts this tick. Charge is
+  // clamped to capacity so a full basin stops diverting Flux until dammed.
+  if (tidesUnlocked(state)) {
+    if (!Array.isArray(state.tideCharge)) state.tideCharge = new Array(C.GEN_COUNT).fill(D(0));
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      if (!state.gens[i] || C.GENERATORS[i].flux <= 0) continue;
+      const cap = tideCapacity(state, i);
+      const cur = tideChargeOf(state, i);
+      if (cur.gte(cap)) continue;
+      const next = Decimal.min(cap, cur.add(genFluxOutput(state, i).mul(C.TIDE_FLUX_FRACTION).mul(capped)));
+      state.tideCharge[i] = next;
+    }
+  }
   return { aether: a, flux: f, resonance: res };
 }
 
