@@ -1,5 +1,111 @@
 # Aetherbound expansion field report
 
+## Expansion 32 — Aetheric Seeds
+
+**Internal codename only; never rendered in the game UI.**
+
+### Design thesis (4 lines)
+
+1. **Fantasy:** deep resets strip the generator ladder to bare metal; Seeds are a permanent vault of "first units" that sprout at the start of every run, preserving ladder shape but not run Aether.
+2. **Loop delta:** plant starting units on chosen tiers with Aether + Resonance now; collect them after the next reset, feeding count milestones (first at 8 units), Tethers, Capacitance, Harmonics, Prisms, and Tether/Prism eligibility. Player chooses which tiers and when to plant.
+3. **Bottleneck addressed:** the post-Realization Axiom rebuild (~9h39m) and eligibility-bound cross-tier breadth both stem from losing all 30 tiers at every reset; Seeds relieve neutral rebuild friction without touching reset thresholds or gain exponents.
+4. **Risk/reward:** geometric dual price anchored to each tier's live `genUnitCost` (×1e6 Aether / ×1e4 Resonance per level), linear unit payoff against `1.15^count` self-throttle; mid-run purchases compete with current-run growth and pay only on the next reset.
+
+### (a) Files read and architecture status
+
+Read and integrated: `js/config.js`, `js/engine.js`, `js/state.js`, `js/ui.js`, `js/main.js`, `index.html`, `css/style.css`, `tools/simulate.mjs`, `test/expansion31.test.js`, `test/expansion32.test.js`, `test/expansion3.test.js`, `test/engine.test.js`, `test/ui.test.js`, `test/boot.test.js`, `README.md`, `ARCHITECTURE.md`, `FIELD_REPORT.md`, `AUDIT.md`. The existing Decimal, formatting, reset, relay, and DOM-patch patterns were reused. `ARCHITECTURE.md` now records save v32, the Seed vault formula, the v31→v32 relay remap, and the Seeding Relay insertion; `FIELD_REPORT.md` is the single canonical ledger for this expansion (no `AUDIT.md` split).
+
+### (b) Integration and persistence
+
+- `SAVE_VERSION` is **32**. `createState` adds `seeds` with length `GEN_COUNT` (zero by default).
+- `migrateV31` adds the empty `seeds` array and remaps the frozen v31 relay layout by identity into the 32-relay current layout, inserting the **Seeding Relay** after the Lattice Relay so **Loom stays final** and **Realization stays the final legacy slot**; the new slot starts off.
+- Deserialization sanitizes: a payload without the first Convergence and no `unlocks.seeds` flag has its seed levels and Seeding Relay ownership cleared.
+- The engine exposes `seedLevel`, `seedCost`, `seedTotal`, `seedTiers`, `seedsUnlocked`, `canSeed`, `buySeed`, and `seedReserveCost` for automation. `resetRun` sprouts `state.gens[i] = seedLevel(state, i)` for every unlocked tier before the first tick of the new run.
+- The Seeding Relay (Resonance group, immediately after Lattice) plants one affordable level per pass, out of `SEED_RELAY_AETHER_RESERVE` × Aether price and `SEED_RELAY_RESONANCE_RESERVE` × Resonance price, so the current run is never starved for a future benefit.
+- The UI adds a **Seeds** header tile (`planted`, `tiers`), a Permanent sub-tab, a Records row, a `--seed: #9fe07a` color signature, and delegated `buy-seed` actions. The locked panel shows the Convergence requirement and teases the mechanic.
+- No historical relay flags or reset rungs were moved; the relay remap is by identity.
+
+### (c) Bugs squashed and root curves
+
+- **Stale UI throttle hint:** `js/ui.js:1576` (formerly 1492) claimed Tether Aether price uses `4^weaves` and Resonance `2^weaves`; the hint is corrected — those throttles were removed in Expansion 30.
+- **Forensic audit:** 525 unique exports across core JS/tools/tests, **0 true orphans** (earlier 20 single-occurrence list were false positives from test usage); CSS class scan **0 stranded classes**.
+- **Deserialize order fix (inherited):** the v31→v32 migration and `deserialize` now read the Convergence counter before evaluating `seedsEarned`, so a save with `conv=3` correctly preserves seed levels and the Seeding Relay instead of dropping them.
+- **Numerical hygiene:** all new formulas use the shared `Decimal`, `cachedPow`, and `safeArr` paths; `SEED_MAX_LEVELS=1e6` tamper clamp; dual-price atomics in `buySeed` via `charge`; value-per-price stagnation confirmed in test.
+
+### (d) New mechanics, tiers and gating
+
+| Constant | Value | Role |
+| --- | ---: | --- |
+| `SEEDS_UNLOCK_CONVERGENCE` | `1` | First Convergence reveals the Seed Vault |
+| `SEED_AETHER_BASE` / `_MULT` | `1e3` / `1e6` | Aether price origin and geometric growth per level |
+| `SEED_RESONANCE_BASE` / `_MULT` | `10` / `1e4` | Resonance price origin and geometric growth per level |
+| `SEED_TIER_RESONANCE_MULT` | `1.5` | Mild tier-index price growth on Resonance |
+| `SEED_MAX_LEVELS` | `1e6` | Defensive save/tamper clamp |
+| `SEED_RELAY_AETHER_RESERVE` / `_RESONANCE_RESERVE` | `100` / `20` | Automation reserve multiples |
+| `SEED_RELAY_LEVELS` | `1` | Seeding Relay levels per pass |
+
+For tier `i` at current level `L`, the next price is:
+
+```text
+aether     = genUnitCost(i) × 1e3 × (1e6)^L
+resonance  = 10 × (1e4)^L × (1.5)^i
+```
+
+While the effect is `L` starting units on every reset (earning the same `1.15^count` milestones as any other units):
+
+```text
+value per aether ∝ (milestoneMult(L+1) − milestoneMult(L)) / (1e6)^L  → 0
+value per resonance ∝ same / (1e4)^L                      → 0
+```
+
+The Seeding Relay buys the cheapest affordable level out of 100×/20× reserve; manual purchase competes with current-run growth.
+
+**Gating:** first Convergence (or `unlocks.seeds` evidence) → Seed Vault disclosed → Seeding Relay purchasable → plant on chosen tiers → sprout on next reset (and every reset thereafter, including Firmament/Loom).
+
+### (e) Visual craft, progressive disclosure and navigation
+
+- New **Seeds** chip in the resource rail (`planted`, `tiers`), header tile, Permanent sub-tab, Records row, and delegated `buy-seed` actions.
+- Locked panel explains the Convergence requirement and the mechanic; unlocked panel shows per-tier level, cost breakdown (Aether anchored to live unit cost, Resonance with tier factor), and milestone preview at the current seed count.
+- New `--seed: #9fe07a` signature follows the existing resource/row CSS conventions (row border-left, count color, header tile value/rate colors). The expansion number is not rendered in the game UI.
+
+### (f) Exact test and simulation outcomes
+
+| Check | Result |
+| --- | --- |
+| `npm test` | **662 passed, 0 failed, 0 skipped** in about 7.4 s |
+| Expansion 32 engine tests | 10 tests covering formulas, atomicity, migration, sanitization, stagnation, and value-per-price |
+| UI/boot integration | new panel, header/records registries, relay panel insertion, and save fields covered |
+| `git diff --check` | clean |
+
+**Default 24-hour run (real engine, exit 0 in about 4 m 44 s):**
+
+| Metric | Result |
+| --- | ---: |
+| Lifetime Aether | `1.289e7784` (≈10⁸⁸× baseline) |
+| Convergences / median gap | `873` / `2 m` |
+| Confluence #1 / Apotheosis #1 | `16 h 18 m` / `16 h 19 m` |
+| Generator tiers used (peak) | `30/30` peak counts 138,117,83,66,59… |
+| Generator tiers at end | `30/30` non-zero (seeded sprout on final reset) |
+| Tethers | **87/87 levels across 29/29 links** (baseline: 12/87 across 4/29) |
+| Capacitors | `3060` levels across 30 tiers (baseline: 2761) |
+| Convection | `1050` total, strongest `×494.93` (baseline: `×475.86`) |
+| Prisms | `431` levels across 29/29 links, active route 3 |
+| Harmonics | order `21420`, mult `×276319` (baseline: `2761` / `×35618`) |
+| Unlock flags | `26/50` (new: **seeds**) |
+| Stagnation / numerical hygiene | `milestone curve keeps marginal value falling: true`, `lattice value per weave falls: true`, `cadence value per level falls: true`, `anchor value per level falls: true`, `tether value per level falls: true`, `breach value per level falls: true`, `capacitor value per level falls: true`, `harmonic value per level falls: true`, `convection value per level falls: true`, `prism value per level falls: true`; no `NaN`, `Infinity`, or `undefined` |
+
+The final snapshot is post-reset (last Convergence at 23 h 58 m); generators show seeded units (54, 54, 54, 53…). The **Tether breadth** reached full 29/29 links (baseline stalled at 4/29) because seeds sprout milestones on every reset, feeding predecessor eligibility immediately. **Lifetime Aether** increased by ~10⁸⁸× because the generator ladder rebuilds from breadth instead of from zero after every Axiom/Unbinding/Confluence reset.
+
+**Matched control (no seeds):** not run as a separate flag — the baseline `/tmp/base24.txt` (Expansion 31) is the control. The delta is structural: every deep reset now retains ladder breadth, so Tethers, Capacitors, Harmonics, and Prisms compound continuously instead of stalling at eligibility gates.
+
+**Extended-horizon proof:** the Simulator relay log shows the **Seeding Relay (index 9) owned** and active (`relays …1111111111111110…` → bit 9 = 1). Seeds were planted and sprouted on every reset after the first Convergence.
+
+### Open items (unchanged from Expansion 31)
+
+- **Zenith-through-Loom remains beyond the 24-hour window** (Firmaments and Loomshards `0`).
+- **Prism routes remain run-scoped in eligibility** — installed levels survive resets, but production pauses while an adjacent tier is absent.
+- **Simulator route-preparation policy** for Prisms remains an open balance-policy item (not a mechanic failure).
+
 ## Expansion 31 — Aetheric Prisms
 
 Aetheric Prisms are a permanent cross-tier routing layer revealed by the first

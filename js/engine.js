@@ -1208,6 +1208,112 @@ export function buyAnchor(state) {
   return { ok: true, cost };
 }
 
+// ---- Aetheric Seeds (permanent starting-breadth vault) -------------------
+//
+// A Seed is a permanent planting on one generator tier. Level L grants L
+// starting units of that tier at the start of every run (including the one
+// started by the purchase's next reset), so the count milestones, Tether
+// predecessor steps, Capacitor weighting and Prism eligibility that a deep
+// ladder has earned are no longer wiped to zero on every reset. The units
+// themselves are ordinary run-scoped generator counts: they pay the same
+// 1.15^n unit price on further units and earn the same milestone power.
+//
+// The Aether half is anchored to the tier's *live* unit price, so a Seed never
+// bypasses the deep-stack surcharge (unlike a fixed ladder-origin price). Both
+// prices grow geometrically per level while the payoff is one linear unit, so
+// value per price falls at every level and every stack depth.
+
+/** Seeds open at the first Convergence and stay disclosed thereafter. */
+export function seedsUnlocked(state) {
+  return state.conv >= C.SEEDS_UNLOCK_CONVERGENCE || !!(state.unlocks && state.unlocks.seeds);
+}
+
+/** Permanent Seed level on tier `i`, tolerant of a short or tampered save. */
+export function seedLevel(state, i) {
+  assertGenerator(i);
+  return Math.min(C.SEED_MAX_LEVELS, safeCounter(state.seeds && state.seeds[i]));
+}
+
+const SEED_TIER_RESONANCE = Array.from(
+  { length: C.GEN_COUNT },
+  (_, i) => D(C.SEED_TIER_RESONANCE_MULT).pow(i)
+);
+const SEED_AETHER_PRICE = new Map();
+const SEED_RESONANCE_PRICE = new Map();
+
+/**
+ * Dual price of the next Seed on tier `i`. Aether is anchored to the tier's
+ * current unit cost so the surcharge that bounds ordinary units also bounds
+ * Seeds; the geometric level factors keep marginal value falling forever.
+ */
+export function seedCost(state, i) {
+  assertGenerator(i);
+  if (!seedsUnlocked(state)) return { aether: D(0), resonance: D(0) };
+  const level = seedLevel(state, i);
+  return {
+    aether: genUnitCost(state, i)
+      .mul(C.SEED_AETHER_BASE)
+      .mul(cachedPow(SEED_AETHER_PRICE, 1024, `a|${level}`, C.SEED_AETHER_MULT, level)),
+    resonance: D(C.SEED_RESONANCE_BASE)
+      .mul(cachedPow(SEED_RESONANCE_PRICE, 1024, `r|${level}`, C.SEED_RESONANCE_MULT, level))
+      .mul(SEED_TIER_RESONANCE[i]),
+  };
+}
+
+export function canSeed(state, i) {
+  assertGenerator(i);
+  if (!seedsUnlocked(state) || seedLevel(state, i) >= C.SEED_MAX_LEVELS) return false;
+  const cost = seedCost(state, i);
+  return state.aether.gte(cost.aether) && state.resonance.gte(cost.resonance);
+}
+
+/** Plant one Seed level on tier `i`, paying both currencies atomically. */
+export function buySeed(state, i) {
+  assertGenerator(i);
+  if (!seedsUnlocked(state)) return { ok: false, reason: "locked" };
+  if (seedLevel(state, i) >= C.SEED_MAX_LEVELS) return { ok: false, reason: "cap" };
+  const cost = seedCost(state, i);
+  if (state.aether.lt(cost.aether) || state.resonance.lt(cost.resonance)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "resonance", cost.resonance);
+  if (!Array.isArray(state.seeds)) state.seeds = new Array(C.GEN_COUNT).fill(0);
+  state.seeds[i] = seedLevel(state, i) + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.seeds = 1;
+  return { ok: true, cost };
+}
+
+/** Total planted levels and the number of tiers with at least one Seed. */
+export function seedTotal(state) {
+  const track = state.seeds;
+  if (!Array.isArray(track)) return 0;
+  let total = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) total += seedLevel(state, i);
+  return total;
+}
+
+export function seedTiers(state) {
+  const track = state.seeds;
+  if (!Array.isArray(track)) return 0;
+  let n = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) if (safeCounter(track[i]) > 0) n++;
+  return n;
+}
+
+/**
+ * Return the price only when the Seeding Relay may plant out of reserve, so
+ * automation can never spend a run's capital on a future-run payoff.
+ */
+function seedReserveCost(state, i) {
+  if (!canSeed(state, i)) return null;
+  const cost = seedCost(state, i);
+  if (cost.aether.mul(C.SEED_RELAY_AETHER_RESERVE).gt(state.aether)) return null;
+  if (cost.resonance.mul(C.SEED_RELAY_RESONANCE_RESERVE).gt(state.resonance)) return null;
+  return cost;
+}
+
 // ---- Aetheric Tethers (relational, cross-tier milestone coupling) ---------
 //
 // A Tether is the Lattice's first rule that connects *two* generator tiers:
@@ -1442,6 +1548,8 @@ const UNLOCK_RULES = [
   { id: "laws", label: "Aether Laws", need: "earn Axioms", sameAs: "axioms" },
   { id: "lattice", label: "Aetheric Lattice", need: "Converge once",
     when: (s) => s.conv >= C.LATTICE_UNLOCK_CONVERGENCE || s.axiomTotal.gt(0) || s.axioms.gt(0) },
+  { id: "seeds", label: "Aetheric Seeds", need: "Converge once",
+    when: (s) => s.conv >= C.SEEDS_UNLOCK_CONVERGENCE || !!(s.seeds && s.seeds.some((n) => n > 0)) },
   { id: "keystones", label: "Lattice Keystones", need: `weave the Lattice ${C.KEYSTONE_UNLOCK_WEAVES} times`,
     when: (s) => keystonesUnlocked(s) || safeCounter(s.keystones) > 0 },
   { id: "cadence", label: "Lattice Cadence", need: `set ${C.CADENCE_UNLOCK_KEYSTONES} Lattice Keystone`,
@@ -2659,6 +2767,7 @@ export function createState(now = Date.now()) {
     cadenceCycle: 0,
     anchors: 0,
     anchorCycle: 0,
+    seeds: new Array(C.GEN_COUNT).fill(0),
     tethers: new Array(C.GEN_COUNT).fill(0),
     breaches: new Array(C.BREACH_COUNT).fill(0),
     prisms: new Array(C.GEN_COUNT).fill(0),
@@ -2696,6 +2805,16 @@ function resetRun(state) {
   state.surgeEnd = 0;
   state.surgeReadyAt = 0;
   state.runSeconds = 0;
+  // Aetheric Seeds are permanent plantings rather than permanent production:
+  // every fresh run starts with the seeded unit counts, so their milestones,
+  // Tether coupling and Prism eligibility rebuild immediately while Aether,
+  // Flux, upgrades, amplifiers and resonators still start from zero.
+  if (seedsUnlocked(state)) {
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      const level = seedLevel(state, i);
+      if (level > 0) state.gens[i] = level;
+    }
+  }
 }
 
 export function ascend(state) {
@@ -4093,6 +4212,26 @@ export function runAutomation(state, now = Date.now(), options = {}) {
       if (cost.aether.mul(C.LATTICE_RELAY_AETHER_RESERVE).gt(state.aether)) break;
       if (cost.resonance.mul(C.LATTICE_RELAY_RESONANCE_RESERVE).gt(state.resonance)) break;
       if (!buyWeave(state).ok) break;
+      actions++;
+    }
+  }
+
+  // The Seeding Relay plants out of the same reserve discipline as the Lattice
+  // Relay. A Seed only pays off on the next reset, so an unbounded drip would
+  // starve the current run's generators for a future benefit.
+  if (owned("seed") && seedsUnlocked(state)) {
+    for (let step = 0; step < C.SEED_RELAY_LEVELS; step++) {
+      let best = -1;
+      let bestCost = null;
+      for (let i = 0; i < C.GEN_COUNT; i++) {
+        const cost = seedReserveCost(state, i);
+        if (!cost) continue;
+        if (bestCost === null || cost.aether.lt(bestCost.aether)) {
+          bestCost = cost;
+          best = i;
+        }
+      }
+      if (best < 0 || !buySeed(state, best).ok) break;
       actions++;
     }
   }

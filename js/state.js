@@ -118,6 +118,11 @@
  *  - v31 adds Aetheric Prisms (`prisms`, permanent per-link levels) and the
  *    single persisted `prismRoute`. The relay layout is unchanged; older saves
  *    start with no prism levels and the shallowest route selected.
+ *  - v32 adds Aetheric Seeds (`seeds`, permanent starting generator units
+ *    granted on every reset) and the Seeding Relay, inserted after the Lattice
+ *    Relay in the Resonance purchase group. The frozen v31 relay layout is
+ *    remapped by identity, so Loom stays final and Realization stays the final
+ *    legacy slot. Older saves start with no seeds.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -702,6 +707,34 @@ function migrateV30(o) {
   };
 }
 
+// The v31 relay layout is frozen by identity. The Seeding Relay is inserted
+// after the Lattice Relay, so v31 flags are remapped by ID into the current
+// layout; Loom stays final and Realization stays the final legacy slot.
+const V31_RELAY_IDS = [
+  "prime", "harmonic", "gen", "resonator", "upgrade", "amplifier", "conduit",
+  "condense", "lattice", "ascend", "singularity", "transcend", "converge",
+  "unbind", "firmament", "eschaton", "horizon", "summit", "pinnacle", "ultima",
+  "apex", "paragon", "infinitude", "eternity", "zenith", "apotheosis",
+  "confluence", "convection", "breach", "realize", "loom",
+];
+
+/** v31 -> v32: add permanent starting-breadth Seeds and the Seeding Relay. */
+function migrateV31(o) {
+  let relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  if (relays.length === V31_RELAY_IDS.length) {
+    const byIdentity = new Map(V31_RELAY_IDS.map((id, i) => [id, relays[i]]));
+    relays = C.RELAYS.map((r) => (byIdentity.has(r.id) ? byIdentity.get(r.id) : 0));
+  }
+  return {
+    ...o,
+    v: 32,
+    seeds: Array.isArray(o.seeds) && o.seeds.length === C.GEN_COUNT
+      ? o.seeds.slice()
+      : new Array(C.GEN_COUNT).fill(0),
+    relays,
+  };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
@@ -719,6 +752,7 @@ const MIGRATIONS = Object.freeze({
   28: migrateV28,
   29: migrateV29,
   30: migrateV30,
+  31: migrateV31,
 });
 
 /**
@@ -839,6 +873,9 @@ export function serialize(state) {
     cadenceCycle: state.cadenceCycle,
     anchors: state.anchors,
     anchorCycle: state.anchorCycle,
+    seeds: Array.isArray(state.seeds)
+      ? state.seeds.slice()
+      : new Array(C.GEN_COUNT).fill(0),
     tethers: Array.isArray(state.tethers)
       ? state.tethers.slice()
       : new Array(C.GEN_COUNT).fill(0),
@@ -888,6 +925,11 @@ export function deserialize(raw) {
   if (o.v !== C.SAVE_VERSION) return null;
 
   const s = createState(Number.isFinite(o.last) ? o.last : Date.now());
+  // Sanitize the persisted unlock map first: every earned-prerequisite check
+  // below reads it as evidence that a deeper reset wiped the underlying counter
+  // ( Convection, Prisms, Seeds ). Deferring this until after those checks made
+  // those flags read as always false on load.
+  s.unlocks = safeUnlocks(o.unlocks, UNLOCK_IDS);
   s.aether = safeDec(o.aether);
   s.flux = safeDec(o.flux);
   s.resonance = safeDec(o.resonance);
@@ -1019,6 +1061,14 @@ export function deserialize(raw) {
   s.anchorCycle = anchorsUnlocked(s)
     ? Math.min(safeInt(o.anchorCycle, Number.MAX_SAFE_INTEGER), s.conv)
     : 0;
+  // Seeds are permanent plantings earned by the first Convergence. A persisted
+  // disclosure flag is evidence (a deeper reset wipes conv), but a hand-edited
+  // save with neither conv nor a legitimate unlock cannot claim planted levels.
+  const seedsEarned = s.conv >= C.SEEDS_UNLOCK_CONVERGENCE || !!s.unlocks.seeds;
+  s.seeds = seedsEarned
+    ? safeArr(o.seeds, C.GEN_COUNT, C.SEED_MAX_LEVELS)
+    : new Array(C.GEN_COUNT).fill(0);
+  if (!seedsEarned) s.unlocks.seeds = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must
@@ -1035,9 +1085,6 @@ export function deserialize(raw) {
   s.breaches = tethersUnlocked(s)
     ? safeArr(o.breaches, C.BREACH_COUNT, C.BREACH_MAX_LEVELS)
     : new Array(C.BREACH_COUNT).fill(0);
-  // Unknown unlock keys from an older or hand-edited payload are dropped here:
-  // the map is rebuilt from the registry so it can never accumulate rot.
-  s.unlocks = safeUnlocks(o.unlocks, UNLOCK_IDS);
   // Prisms are permanent route levels, but their disclosure flag is evidence
   // just like Convection's: a deeper reset may wipe Novae while the player must
   // keep the earned panel. Without any such evidence, drop fabricated levels
@@ -1073,6 +1120,9 @@ export function deserialize(raw) {
   // The Breach Relay is bought with Essence, so a payload with no Essence record
   // and no earned Tether prerequisite cannot own it.
   if (!tethersUnlocked(s)) s.relays[C.RELAYS.findIndex((r) => r.id === "breach")] = 0;
+  // The Seeding Relay is bought with Resonance, but a payload with no Convergence
+  // record and no earned Seed disclosure cannot own it.
+  if (!seedsEarned) s.relays[C.RELAYS.findIndex((r) => r.id === "seed")] = 0;
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);

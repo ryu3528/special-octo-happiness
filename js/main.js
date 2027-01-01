@@ -300,6 +300,14 @@ const ui = new UI(state, {
     else if (r.reason === "cycle") ui.toast("Earn the next Convergence before lowering again");
     else ui.toast("Need both aether and Resonance");
   },
+  "buy-seed": (d) => {
+    const i = Number(d.i);
+    const r = E.buySeed(state, i);
+    if (r.ok) ui.toast(`Seeded: ${C.GENERATORS[i].name} starts with ${E.seedLevel(state, i)} units after the next reset`);
+    else if (r.reason === "locked") ui.toast("Aetheric Seeds open after your first Convergence");
+    else if (r.reason === "cap") ui.toast("This tier is fully seeded");
+    else ui.toast("Need both aether and Resonance");
+  },
   "buy-tether": (d) => {
     const r = E.buyTether(state, Number(d.i));
     if (r.ok) ui.toast(`Tether linked: ${C.GENERATORS[Number(d.i)].name} ×${fmt(E.tetherMult(state, Number(d.i)))} from ${C.GENERATORS[Number(d.i) - 1].name}`);

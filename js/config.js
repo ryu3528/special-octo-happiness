@@ -37,6 +37,10 @@
  *    -> stagnate.
  *  - Loom Edicts cost 1e102x Aether / 1e84x Loomshards and give at most 2x
  *    -> stagnate.
+ *  - Aetheric Seeds grant starting generator units on every reset. Their price
+ *    is anchored to the tier's live unit cost and grows 1e6x (Aether) / 1e4x
+ *    (Resonance) per level, while the payoff is only one linear unit subject to
+ *    the same 1.15^n unit-price curve -> stagnate.
  *  - Aetheric Capacitance lets generator count milestones lift Flux as well as
  *    Aether, and per-tier Capacitor levels multiply that tier's Aether by
  *    1 + CAP_POWER x level x (1 + milestones). Aether cost grows 1e12x and Flux
@@ -391,6 +395,10 @@ export const RELAYS = [
   { id: "conduit",  name: "Conduit Relay",      currency: "resonance", cost: 3e5,  desc: "Buys Conduit levels in measured batches while reserving room for generator growth." },
   { id: "condense", name: "Condense Relay",     currency: "resonance", cost: 8e5,  desc: "Condenses surplus flux into aether." },
   { id: "lattice",  name: "Lattice Relay",      currency: "resonance", cost: 4e5,   desc: "Weaves the Aetheric Lattice and links one Tether per pass, out of reserve, while both Aether and Resonance allow." },
+  // Sits in the Resonance purchase group right after the Lattice Relay, so the
+  // v31 -> v32 migration remaps every historical flag by identity and Loom
+  // stays final with Realization the final legacy slot.
+  { id: "seed",    name: "Seeding Relay",       currency: "resonance", cost: 2e6,   desc: "Plants one affordable Aetheric Seed level per pass, out of reserve, so every reset begins with the ladder breadth you built." },
   { id: "ascend",   name: "Ascension Relay",    currency: "echoes",    cost: 5,     desc: "Ascends automatically when the requirement is met." },
   { id: "singularity", name: "Singularity Relay", currency: "echoes",  cost: 50,    desc: "Collapses automatically when the requirement is met." },
   { id: "transcend", name: "Transcendence Relay", currency: "echoes",  cost: 2000,  desc: "Transcends automatically when the requirement is met." },
@@ -1390,8 +1398,41 @@ export const PRISM_FALLBACK_RATE = 1;
 /** Tamper guard; normal progression reaches this only after an enormous price. */
 export const PRISM_MAX_LEVELS = 1e6;
 
+// ---- Aetheric Seeds (permanent starting-breadth vault) ---------------------
+// Every reset wipes generator counts, and with them the count milestones,
+// Tether predecessor depth, Capacitor weighting and Prism eligibility that the
+// whole mid/late game is built on. Seeds are permanent plantings on each tier:
+// level L grants L starting units of that tier at the start of *every* run,
+// paid for up front in Aether and Resonance. The units themselves are still
+// run-scoped, so they cost 1.15^L more to extend and cannot outrun their own
+// price curve.
+//
+// Balance:
+//  - Aether price is anchored to the tier's live `genUnitCost` (so a seed can
+//    never bypass the deep-stack surcharge) times SEED_AETHER_BASE ×
+//    SEED_AETHER_MULT^L. Resonance grows SEED_RESONANCE_MULT^L × a mild tier
+//    factor. Both grow geometrically while the effect adds one linear unit per
+//    level, so value per price falls at every level and every stack depth.
+//  - Buying a Seed does nothing until the next reset: the player chooses
+//    between current-run growth and post-reset breadth, and chooses which tiers
+//    to plant (shallow milestones vs deep base output).
+//  - Earned in sequence: the first Convergence reveals the Seed Vault. Levels
+//    persist through every reset, including Firmament and Loom.
+export const SEEDS_UNLOCK_CONVERGENCE = 1;
+export const SEED_AETHER_BASE = 1e3;
+export const SEED_AETHER_MULT = 1e6;
+export const SEED_RESONANCE_BASE = 10;
+export const SEED_RESONANCE_MULT = 1e4;
+export const SEED_TIER_RESONANCE_MULT = 1.5;
+/** Tamper guard; geometric prices make this unreachable in normal play. */
+export const SEED_MAX_LEVELS = 1e6;
+/** The Seeding Relay buys out of the same reserve discipline as the Lattice. */
+export const SEED_RELAY_AETHER_RESERVE = 100;
+export const SEED_RELAY_RESONANCE_RESERVE = 20;
+export const SEED_RELAY_LEVELS = 1;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 31;
+export const SAVE_VERSION = 32;
 export const AUTOSAVE_SECONDS = 10;
