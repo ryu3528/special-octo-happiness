@@ -1,6 +1,85 @@
 # Aetherbound code audit
 
-## Expansion 35 — Imprint Vault and bounded Tether pricing (current)
+## Expansion 36 — Aetheric Vigil and the Zenith entry-gate root fix (current)
+
+### Read before wiring
+
+Repo tree, package manifest, all four living documents, `config.js`, `engine.js`
+(production, `globalMult`, `aetherPS`, `tick`, `createState`, `resetRun`, the
+sixteen deep gain/action pairs, unlock and reset registries, automation),
+`state.js` (version history, migrations v31-v34, serialize, deserialize and
+sanitize), `format.js`, `decimal.js` (surface), `ui.js` (registries, reset-row
+rendering, records, header rail, row/gauge helpers), `main.js` action map,
+`index.html`, `css/style.css`, the simulator and the existing expansion/UI
+suites. This file is a second view of the same findings recorded in
+`FIELD_REPORT.md`; the field report stays the single canonical caveat ledger.
+
+### Findings and root fixes
+
+- **Zenith entry gate was mis-scaled against its own documentation.** The 24-hour
+  run pays `1.78e20` lifetime Luminaries at the first Apotheosis; the shipped
+  `1e24` entry gate was therefore roughly ×5.6e3 away and demanded several more
+  Apotheosis cycles, each 36 orders of Aeons deeper. The retune to `1e21`
+  restores the intended one-rung gap (×5.62) without touching any exponent, so
+  `(1/10) × 10 = 1` and every threshold-derived reward are unchanged.
+- **The new layer must not be spendable one rung early.** Thunder pays and is
+  spent only on Apotheosis and deeper, so the `Unbinding → Realization →
+  Confluence → Apotheosis` burst that this build performs inside one automation
+  pass cannot burn the watch below the payout it was gathered for.
+- **A free multiplier is not a mechanic.** The watch is bought with Aether
+  (dim to ×0.4), capped, and consumed by the payout; the dim scales with the same
+  watch, so parking in the dark costs more production than the Thunder returns
+  (measured: parked arm ends at `3.3e8019` lifetime Aether vs `1.66e8020`, with
+  identical deep timing).
+- **`claimVigil` ordering.** Inserted first ahead of the `gain.lte(0)` guard,
+  which would have spent a watch on a reset that never fired. It now runs only
+  after the payout is fixed and non-zero.
+
+### Save, UI and simulator audit
+
+- **v35 → v36** adds `watch` (run-scoped seconds, clamped to the cap), the
+  `vigilLit` 0/1 flag and the permanent `umbral` counter; `migrateV35` adds all
+  three at zero and touches no relay slot. Deserialization clears the layer when
+  there is no Realization/Nova/flag evidence, so a forged watch, lit flag or
+  `umbral` record can never pay Thunder.
+- `js/ui.js`, `js/main.js`, `index.html` and `css/style.css` add the locked
+  teaser, the gauge/dark-watch row, the Nightfall record row, a header tile with
+  a dark-state class, the Permanent navigation entry and badge, `light-vigil` /
+  `break-vigil` actions with toasts, `--vigil`/`--vigil-dark` tokens, a scoped
+  row treatment, a composited shimmer and a `prefers-reduced-motion` block. The
+  reset panel now prints the Thunder that the displayed payout already includes.
+- `tools/simulate.mjs` lights and breaks the vigil through the real engine
+  actions, estimates the next deep gate's time-to-close from its own continuous
+  log-growth (rejecting ≥10-order payout jumps), and reports the watch, ceiling,
+  Nightfall tier, claims, peak Thunder, the next deep gate and the Zenith gate.
+  `SIM_VIGIL=0` is the matched control; `SIM_VIGIL_LOOKAHEAD` sets the window.
+
+### Verification
+
+- `npm test`: **718 passed, 0 failed, 0 skipped** (~9.5 s), including the new
+  `test/expansion36.test.js`. The five older suites that asserted a hard
+  `SAVE_VERSION === 35` now assert `>= 35` (round-trip assertions read
+  `C.SAVE_VERSION`), because those checks were about their own migration epoch,
+  not about freezing the version forever.
+- `node --check` on every changed file and `git diff --check`: clean.
+- `npm run simulate -- --fast`: exit 0, every Vigil invariant `true`.
+- Default 24-hour run: **Zenith #1 at 16 h 09 m**; the newest layer was lit at
+  6 h 29 m, held at the 300 s cap, and paid exactly one ×8 Thunder reset.
+  `SIM_VIGIL=0`: **0 Zeniths**, lifetime Luminaries `1.78e20`, short ×5.62.
+- No `NaN`, `Infinity` or `undefined` in either log.
+
+### Open items
+
+- Eternity through Loom remain beyond 24 h in both arms; the matched control and
+  the shortfall math are recorded in `FIELD_REPORT.md` with an Expansion 40
+  sunset.
+- The Vigil is intentionally manual (no relay); automating it would delete the
+  timing decision that is the mechanic.
+- Inherited simulator DOM-rebuild and deep-route preparation items remain open.
+
+---
+
+## Expansion 35 — Imprint Vault and bounded Tether pricing
 
 ### Read before wiring
 

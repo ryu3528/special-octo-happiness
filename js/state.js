@@ -809,6 +809,17 @@ function migrateV34(o) {
   };
 }
 
+/** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
+function migrateV35(o) {
+  return {
+    ...o,
+    v: 36,
+    watch: 0,
+    vigilLit: 0,
+    umbral: 0,
+  };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
@@ -830,6 +841,7 @@ const MIGRATIONS = Object.freeze({
   32: migrateV32,
   33: migrateV33,
   34: migrateV34,
+  35: migrateV35,
 });
 
 /**
@@ -913,6 +925,9 @@ export function serialize(state) {
     conv: state.conv,
     vault: state.vault,
     imprintReady: state.imprintReady,
+    watch: state.watch,
+    vigilLit: state.vigilLit,
+    umbral: state.umbral,
     unbind: state.unbind,
     realize: state.realize,
     confluence: state.confluence,
@@ -1193,6 +1208,27 @@ export function deserialize(raw) {
     ? safeArr(o.heat, C.GEN_COUNT, C.HEAT_MAX)
     : new Array(C.GEN_COUNT).fill(0);
   if (!heatEarned) s.unlocks.overdrive = 0;
+  // The Aetheric Vigil is earned by the first Realization. A persisted
+  // disclosure flag is evidence (a deeper reset wipes the Realization counter
+  // but never the flag), and so is any Nova record; without either, the watch,
+  // the lit flag and the permanent umbral record are tampered claims and are
+  // cleared. An earned watch is clamped to the cap, the lit flag accepts only
+  // 0/1 and cannot outlive the layer, and the umbral record stays a finite
+  // non-negative counter.
+  const vigilEarned = s.realize >= C.VIGIL_UNLOCK_REALIZE || !!s.unlocks.vigil ||
+    s.novaTotal.gt(0) || s.novae.gt(0);
+  const watchClaim = Number(o.watch);
+  s.watch = vigilEarned && Number.isFinite(watchClaim) && watchClaim > 0
+    ? Math.min(C.VIGIL_WATCH_CAP, watchClaim)
+    : 0;
+  s.vigilLit = vigilEarned ? (o.vigilLit === 1 ? 1 : 0) : 0;
+  s.umbral = vigilEarned ? safeInt(o.umbral, Number.MAX_SAFE_INTEGER) : 0;
+  if (!vigilEarned) {
+    s.unlocks.vigil = 0;
+    s.watch = 0;
+    s.vigilLit = 0;
+    s.umbral = 0;
+  }
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

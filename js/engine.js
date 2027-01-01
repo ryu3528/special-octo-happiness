@@ -1588,6 +1588,120 @@ function addHeat(state, i, amount) {
   state.heat[i] = Math.min(C.HEAT_MAX, heatOf(state, i) + amount);
 }
 
+// ---- Aetheric Vigil (deep-cycle timing layer) -----------------------------
+// The vigil is a *dark watch*: while it is lit, Aether output is dimmed, but the
+// watch it keeps raises the Thunder that every deep reset (Unbinding and
+// deeper) pays. Watch grows one second per second while lit, caps at
+// VIGIL_WATCH_CAP and fades at VIGIL_FADE_PER_SECOND once broken, so the bonus
+// only exists while the darkness is kept. The reset that spends the Thunder
+// consumes the watch and banks the kept seconds into the permanent `umbral`
+// record, which raises the Thunder ceiling by one step per doubling. Nothing is
+// banked twice: two deep resets can never split one watch.
+
+/** The vigil opens at the first Realization and stays disclosed thereafter. */
+export function vigilUnlocked(state) {
+  return state.realize >= C.VIGIL_UNLOCK_REALIZE ||
+    !!(state.unlocks && state.unlocks.vigil) ||
+    !!(state.novaTotal && state.novaTotal.gt(0)) ||
+    !!(state.novae && state.novae.gt(0));
+}
+
+/** Seconds of watch kept right now, clamped to the cap (0 before the unlock). */
+export function watchOf(state) {
+  if (!vigilUnlocked(state)) return 0;
+  const v = state.watch;
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return 0;
+  return Math.min(C.VIGIL_WATCH_CAP, v);
+}
+
+/** Nightfall tier: one per doubling of the lifetime `umbral` record. */
+export function vigilTier(state) {
+  const umbral = safeCounter(state.umbral);
+  if (umbral <= 0) return 0;
+  const tier = Math.floor(Math.log2(1 + umbral / C.VIGIL_TIER_SECONDS));
+  return Math.max(0, Math.min(C.VIGIL_MAX_TIER, tier));
+}
+
+/** Ceiling of the Thunder multiplier at this Nightfall tier. */
+export function vigilThunderMax(state) {
+  return D(C.VIGIL_THUNDER_BASE).add(vigilTier(state) * C.VIGIL_THUNDER_PER_TIER);
+}
+
+/** 0..1 share of the watch cap currently kept. */
+export function vigilWatchFrac(state) {
+  return watchOf(state) / C.VIGIL_WATCH_CAP;
+}
+
+/** Deep-reset reward multiplier: x1 bright, up to `vigilThunderMax` at the cap. */
+export function vigilThunder(state) {
+  if (!vigilUnlocked(state)) return Decimal.ONE;
+  const max = vigilThunderMax(state);
+  return Decimal.ONE.add(max.sub(1).mul(vigilWatchFrac(state)));
+}
+
+export function vigilLit(state) {
+  return vigilUnlocked(state) && state.vigilLit === 1;
+}
+
+/** Aether multiplier paid for the darkness: x1 bright, down to x0.4 at the cap. */
+export function vigilAetherMult(state) {
+  if (!vigilLit(state)) return Decimal.ONE;
+  return D(1 - C.VIGIL_DIM_MAX * vigilWatchFrac(state));
+}
+
+/** Light the vigil. Idempotent; refused before the layer is earned. */
+export function lightVigil(state) {
+  if (!vigilUnlocked(state)) return { ok: false, reason: "locked" };
+  if (vigilLit(state)) return { ok: false, reason: "lit" };
+  state.vigilLit = 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.vigil = 1;
+  return { ok: true };
+}
+
+/** Break the vigil: the watch starts fading instead of growing. */
+export function breakVigil(state) {
+  if (!vigilLit(state)) return { ok: false, reason: "bright" };
+  state.vigilLit = 0;
+  return { ok: true };
+}
+
+/** Tick hook: grow the watch while lit, fade it while broken. */
+export function advanceVigil(state, dt) {
+  if (!(dt > 0) || !Number.isFinite(dt)) return;
+  if (!vigilUnlocked(state)) {
+    state.watch = 0;
+    state.vigilLit = 0;
+    return;
+  }
+  const cur = watchOf(state);
+  state.watch = vigilLit(state)
+    ? Math.min(C.VIGIL_WATCH_CAP, cur + dt)
+    : Math.max(0, cur - C.VIGIL_FADE_PER_SECOND * dt);
+}
+
+/**
+ * Deep resets call this the instant their reward is fixed: bank the kept watch
+ * into the permanent record, extinguish the vigil and return the Thunder that
+ * the payout was multiplied by. Shallow resets never call it — a player keeps
+ * farming Ascensions under the same dark watch.
+ */
+export function claimVigil(state) {
+  if (!vigilUnlocked(state)) {
+    state.watch = 0;
+    state.vigilLit = 0;
+    return Decimal.ONE;
+  }
+  const thunder = vigilThunder(state);
+  const kept = Math.floor(watchOf(state));
+  if (kept > 0) {
+    state.umbral = Math.min(Number.MAX_SAFE_INTEGER, safeCounter(state.umbral) + kept);
+  }
+  state.watch = 0;
+  state.vigilLit = 0;
+  return thunder;
+}
+
 // ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
 // A reset arms exactly one slot. `buyImprint` spends the current threshold and
 // consumes that slot, so a rich bank cannot sweep several events without resets.
@@ -2018,6 +2132,8 @@ const UNLOCK_RULES = [
     when: (s) => s.realize > 0 || s.novaTotal.gt(0) || s.novae.gt(0) },
   { id: "breach", label: "Growing Breach", need: `set ${C.BREACH_UNLOCK_ANCHORS} Lattice Anchors`,
     when: (s) => anchorsOf(s) >= C.BREACH_UNLOCK_ANCHORS },
+  { id: "vigil", label: "Aetheric Vigil", need: "Realize once",
+    when: (s) => vigilUnlocked(s) },
 ];
 
 const UNLOCK_BY_ID = Object.fromEntries(UNLOCK_RULES.map((r) => [r.id, r]));
@@ -2471,12 +2587,15 @@ export function baseAetherPS(state) {
 
 export function aetherPS(state, now = Date.now()) {
   const global = globalMult(state, now);
-  return baseAetherPS(state).add(prismRawAetherPS(state)).mul(global);
+  // The vigil dims the primary stream only: Flux and Resonance keep flowing, so
+  // a dark watch slows the deep gates without silencing the secondary economy.
+  return baseAetherPS(state).add(prismRawAetherPS(state)).mul(global)
+    .mul(vigilAetherMult(state));
 }
 
 /** Final Aether contribution of the active prism, for the panel and telemetry. */
 export function prismAetherPS(state, now = Date.now()) {
-  return prismRawAetherPS(state).mul(globalMult(state, now));
+  return prismRawAetherPS(state).mul(globalMult(state, now)).mul(vigilAetherMult(state));
 }
 
 /** Flux per second. Scales with generators, conduits and a mild amplifier bonus. */
@@ -2941,6 +3060,7 @@ export function apotheosisGain(state) {
     .mul(firmamentEdictMods(state).prestige)
     .mul(loomEdictMods(state).prestige)
     .mul(decreeMods(state).luminary)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -2980,6 +3100,7 @@ export function zenithGain(state) {
     .mul(verdictMods(state).prestige)
     .mul(firmamentEdictMods(state).prestige)
     .mul(loomEdictMods(state).prestige)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -3020,6 +3141,7 @@ export function eternityGain(state) {
     .mul(firmamentEdictMods(state).prestige)
     .mul(loomEdictMods(state).prestige)
     .mul(tenetMods(state).eternity)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -3060,6 +3182,7 @@ export function infinitudeGain(state) {
     .mul(firmamentEdictMods(state).prestige)
     .mul(loomEdictMods(state).prestige)
     .mul(sigilMods(state).infinitude)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -3126,6 +3249,9 @@ export function createState(now = Date.now()) {
     conv: 0,
     vault: 0,
     imprintReady: 0,
+    watch: 0,
+    vigilLit: 0,
+    umbral: 0,
     unbind: 0,
     realize: 0,
     confluence: 0,
@@ -3400,6 +3526,7 @@ export function apotheosis(state) {
   if (!canApotheosis(state)) return { ok: false, reason: "requirement" };
   const gain = apotheosisGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.luminaries = state.luminaries.add(gain);
   state.luminaryTotal = state.luminaryTotal.add(gain);
   addCounter(state, "apotheosis");
@@ -3435,6 +3562,7 @@ export function zenith(state) {
   if (!canZenith(state)) return { ok: false, reason: "requirement" };
   const gain = zenithGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.zeniths = state.zeniths.add(gain);
   state.zenithTotal = state.zenithTotal.add(gain);
   addCounter(state, "zenith");
@@ -3472,6 +3600,7 @@ export function eternity(state) {
   if (!canEternity(state)) return { ok: false, reason: "requirement" };
   const gain = eternityGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.eternities = state.eternities.add(gain);
   state.eternityTotal = state.eternityTotal.add(gain);
   addCounter(state, "eternity");
@@ -3513,6 +3642,7 @@ export function infinitude(state) {
   if (!canInfinitude(state)) return { ok: false, reason: "requirement" };
   const gain = infinitudeGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.infinitudes = state.infinitudes.add(gain);
   state.infinitudeTotal = state.infinitudeTotal.add(gain);
   addCounter(state, "infinitude");
@@ -3584,6 +3714,7 @@ export function paragonGain(state) {
     .mul(firmamentEdictMods(state).prestige)
     .mul(loomEdictMods(state).prestige)
     .mul(sealMods(state).paragon)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -3596,6 +3727,7 @@ export function paragon(state) {
   if (!canParagon(state)) return { ok: false, reason: "requirement" };
   const gain = paragonGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.paragons = state.paragons.add(gain);
   state.paragonTotal = state.paragonTotal.add(gain);
   addCounter(state, "paragon");
@@ -3672,6 +3804,7 @@ export function apexGain(state) {
     .mul(firmamentEdictMods(state).prestige)
     .mul(loomEdictMods(state).prestige)
     .mul(mandateMods(state).apex)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -3684,6 +3817,7 @@ export function apex(state) {
   if (!canApex(state)) return { ok: false, reason: "requirement" };
   const gain = apexGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.apexes = state.apexes.add(gain);
   state.apexTotal = state.apexTotal.add(gain);
   addCounter(state, "apex");
@@ -3762,6 +3896,7 @@ export function ultimaGain(state) {
     .mul(firmamentEdictMods(state).prestige)
     .mul(loomEdictMods(state).prestige)
     .mul(crestMods(state).ultima)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -3774,6 +3909,7 @@ export function ultima(state) {
   if (!canUltima(state)) return { ok: false, reason: "requirement" };
   const gain = ultimaGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.ultimates = state.ultimates.add(gain);
   state.ultimaTotal = state.ultimaTotal.add(gain);
   addCounter(state, "ultima");
@@ -3855,6 +3991,7 @@ export function pinnacleGain(state) {
     .mul(firmamentEdictMods(state).prestige)
     .mul(loomEdictMods(state).prestige)
     .mul(crownMods(state).pinnacle)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -3867,6 +4004,7 @@ export function pinnacle(state) {
   if (!canPinnacle(state)) return { ok: false, reason: "requirement" };
   const gain = pinnacleGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.pinnacles = state.pinnacles.add(gain);
   state.pinnacleTotal = state.pinnacleTotal.add(gain);
   addCounter(state, "pinnacle");
@@ -3951,6 +4089,7 @@ export function summitGain(state) {
     .mul(firmamentEdictMods(state).prestige)
     .mul(loomEdictMods(state).prestige)
     .mul(mirrorMods(state).summit)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -3963,6 +4102,7 @@ export function summit(state) {
   if (!canSummit(state)) return { ok: false, reason: "requirement" };
   const gain = summitGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.summits = state.summits.add(gain);
   state.summitTotal = state.summitTotal.add(gain);
   addCounter(state, "summit");
@@ -4051,6 +4191,7 @@ export function horizonGain(state) {
     .mul(firmamentEdictMods(state).prestige)
     .mul(loomEdictMods(state).prestige)
     .mul(verdictMods(state).horizon)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -4063,6 +4204,7 @@ export function horizon(state) {
   if (!canHorizon(state)) return { ok: false, reason: "requirement" };
   const gain = horizonGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.horizons = state.horizons.add(gain);
   state.horizonTotal = state.horizonTotal.add(gain);
   addCounter(state, "horizon");
@@ -4154,6 +4296,7 @@ export function eschatonGain(state) {
     .mul(firmamentEdictMods(state).prestige)
     .mul(loomEdictMods(state).prestige)
     .mul(firmamentEdictMods(state).eschaton)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -4166,6 +4309,7 @@ export function eschaton(state) {
   if (!canEschaton(state)) return { ok: false, reason: "requirement" };
   const gain = eschatonGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.eschatons = state.eschatons.add(gain);
   state.eschatonTotal = state.eschatonTotal.add(gain);
   addCounter(state, "eschaton");
@@ -4250,6 +4394,7 @@ export function firmamentGain(state) {
     .mul(mods.prestige)
     .mul(loomEdictMods(state).prestige)
     .mul(loomEdictMods(state).firmament)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -4261,6 +4406,7 @@ export function firmament(state) {
   if (!canFirmament(state)) return { ok: false, reason: "requirement" };
   const gain = firmamentGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.firmaments = state.firmaments.add(gain);
   state.firmamentTotal = state.firmamentTotal.add(gain);
   addCounter(state, "firmament");
@@ -4303,6 +4449,7 @@ export function loomGain(state) {
     .pow(C.LOOM_GAIN_EXP)
     .mul(recurrence)
     .mul(mods.prestige)
+    .mul(vigilThunder(state))
     .floor();
 }
 
@@ -4314,6 +4461,7 @@ export function loom(state) {
   if (!canLoom(state)) return { ok: false, reason: "requirement" };
   const gain = loomGain(state);
   if (gain.lte(0)) return { ok: false, reason: "gain" };
+  claimVigil(state);
   state.loomshards = state.loomshards.add(gain);
   state.loomshardTotal = state.loomshardTotal.add(gain);
   addCounter(state, "loom");
@@ -4884,6 +5032,9 @@ export function tick(state, dt, now = Date.now()) {
       state.tideFill[i] = Math.min(1, cur + step);
     }
   }
+  // The vigil keeps (or fades) its watch in real run time, like tide basins,
+  // so a backgrounded tab cannot bank free darkness.
+  advanceVigil(state, capped);
   // Overdrive heat cools linearly every tick, on every tier, earned or not.
   if (Array.isArray(state.heat)) {
     const loss = C.HEAT_DECAY_PER_SECOND * capped;

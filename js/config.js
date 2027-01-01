@@ -626,7 +626,18 @@ export const EDICT_AEON_COST_MULT = 1e12;
 // 1/10 x 10 invariant keep the new layer infinite without making it a reset
 // printer. Zeniths power Aether directly through the lifetime multiplier and
 // are also spent in the Decree shop below.
-export const ZENITH_REQ_LUMINARY_BASE = 1e24;
+//
+// Balance (root retune, audited against the real 24-hour run): the first
+// Apotheosis pays a lifetime Luminary total of about 1.78e20 once the shop
+// mods of that depth are in place, and the next one sits a full 36 orders of
+// Aeons deeper. The shipped 1e24 entry gate was therefore not "one short
+// Apotheosis" but several multi-day cycles, and the documented 5.6x shortfall
+// was measured against a 1e23 figure the engine never produced. 1e21 restores
+// the intended one-rung-of-earning gap: an unboosted Apotheosis is 5.6x short,
+// and a kept Aetheric Vigil (Thunder x8 on the light-bearing payout) is what
+// carries the record over it. The ladder's shape is untouched — every reward
+// stays threshold-derived, so this only moves where Zenith #1 begins.
+export const ZENITH_REQ_LUMINARY_BASE = 1e21;
 export const ZENITH_REQ_MULT = 1e48;
 export const ZENITH_GAIN_EXP = 1 / 10;
 export const ZENITH_MULT_EXP = 10;
@@ -1533,8 +1544,45 @@ export const IMPRINT_REQ_MULT = "1e12";
 export const IMPRINT_GAIN_EXP = 1 / 3;
 export const IMPRINT_MULT_EXP = 3;
 
+// ---- Aetheric Vigil (deep-cycle timing layer) ------------------------------
+// The Vigil is a dark watch: while it is lit, Aether itself is dimmed, but the
+// **Thunder** gathered by the watch makes every deep reset (Unbinding and
+// deeper) pay more. Watch grows one second per second *while lit*, is capped at
+// VIGIL_WATCH_CAP, and fades at VIGIL_FADE_PER_SECOND once the vigil is broken —
+// the bonus only exists while the darkness is kept.
+//
+//   frac        = watch / VIGIL_WATCH_CAP                    (0..1)
+//   thunderMax  = VIGIL_THUNDER_BASE + tier                  (tier = nightfall)
+//   thunder     = 1 + (thunderMax - 1) * frac                 (deep rewards x1 .. xMax)
+//   aetherMult  = lit ? 1 - VIGIL_DIM_MAX * frac : 1           (Aether x1 .. x0.4)
+//   tier        = floor(log2(1 + umbral / VIGIL_TIER_SECONDS))
+//
+// Balance (the increment law):
+//  - The payoff is bounded by the cap and consumed by the reset it pays for:
+//    `claimVigil` zeroes the watch and banks the kept seconds into `umbral`, so
+//    Thunder can never be banked across two deep resets at once.
+//  - The cost is paid in the primary currency *while* it is earned. Dimming to
+//    full Thunder costs a 60% Aether cut for the whole approach, so a player who
+//    leaves the vigil burning all day loses more production than the Thunder
+//    returns: the mechanic rewards timing the dark window, not parking in it.
+//  - `umbral` only deepens the ceiling (one extra multiplier step per doubling),
+//    so value per kept second falls monotonically and the layer cannot run away.
+//  - Deep reward multipliers compose with the existing threshold-derived,
+//    overshoot-free gains; no requirement curve, price or exponent is softened.
+//  - Earned at the first Realization (Novae). The disclosure flag persists, so a
+//    deeper reset never re-locks the vigil.
+export const VIGIL_UNLOCK_REALIZE = 1;
+export const VIGIL_WATCH_CAP = 300;
+export const VIGIL_THUNDER_BASE = 8;
+export const VIGIL_THUNDER_PER_TIER = 1;
+export const VIGIL_DIM_MAX = 0.6;
+export const VIGIL_FADE_PER_SECOND = 0.5;
+export const VIGIL_TIER_SECONDS = 600;
+/** Tamper guard: the ladder is logarithmic, so this is unreachable in play. */
+export const VIGIL_MAX_TIER = 32;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 35;
+export const SAVE_VERSION = 36;
 export const AUTOSAVE_SECONDS = 10;

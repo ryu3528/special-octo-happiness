@@ -15,7 +15,7 @@ The game saves to `localStorage` every ten seconds and on `beforeunload`. Return
 The main navigation is deliberately limited to five workspaces:
 
 - **Produce** — Generators (with Aetheric Overdrive heat once earned), Upgrades, Amplifier, and Flux sections.
-- **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice with Keystones, Cadence, Anchor, Imprint Vault, Aetheric Tethers, Aetheric Capacitance, Aetheric Harmonics, Aetheric Convection, Aetheric Prisms and the Growing Breach, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, Firmament Edicts, and Loom Edicts.
+- **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice with Keystones, Cadence, Anchor, Imprint Vault, Aetheric Vigil, Aetheric Tethers, Aetheric Capacitance, Aetheric Harmonics, Aetheric Convection, Aetheric Prisms and the Growing Breach, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, Firmament Edicts, and Loom Edicts.
 - **Automation** — every Relay in one place.
 - **Resets** — the complete reset ladder, shallowest to deepest.
 - **Records** — statistics, save, and hard reset.
@@ -37,6 +37,7 @@ Produce and Permanent use a second scrollable section bar instead of adding more
 - **Amplifiers** spend both Aether and Flux to double all Aether.
 - **Condense** converts Flux directly into 30 seconds of Aether production. Its Flux price grows ×1.5 after every use in a run, so stockpiles buy only logarithmically many conversions.
 - **Resonators** are bought with Aether and produce permanent Resonance; their ten tiers reach from the first minutes to the deep ladder.
+- **Aetheric Vigil** (after your first Realization): keep a dark watch. While the vigil burns, Aether production is dimmed (down to ×0.4 at the cap) and the kept seconds become **Thunder** — up to ×8 on Apotheosis and every rung above it, the light-bearing resets where the deep ladder actually pays. Taking one of those resets spends the whole watch and banks the kept seconds into a permanent Nightfall record that raises the ceiling by one step per doubling. Break the vigil and the watch fades at half a second per second, so the dark window has to be timed against the next deep gate rather than parked all day. Unbinding, Realization and Confluence neither pay nor spend Thunder, so a reset chain cannot burn the watch below the payout it was gathered for.
 - **Imprint Vault** (after the first Convergence): every reset arms one conversion. Spend the current Resonance threshold to gain Imprints; lifetime Imprints multiply all Aether, while the slot prevents a large bank from being swept without resets.
 - **Conduits** are permanent, per-generator multipliers bought with Aether.
 - **Aether Laws** spend both Aether and Axioms, explicitly keeping the primary currency in an infinite upgrade system.
@@ -525,6 +526,7 @@ SIM_CONVECTION=0 SIM_SECONDS=21600 npm run simulate  # same run, Convection off 
 SIM_BREACH=0 SIM_SECONDS=21600 npm run simulate      # same run, Growing Breach off (relay too)
 SIM_PRISM=0 npm run simulate                         # matched no-Prism control
 SIM_OVERDRIVE=0 npm run simulate                     # matched no-Overdrive control
+SIM_VIGIL=0 npm run simulate                         # matched no-Vigil control
 SIM_IMPRINT=0 npm run simulate                       # matched no-Vault-conversion control
 ```
 
@@ -539,6 +541,6 @@ as an inconclusive balance/accounting diagnostic, not a passing A/B; see
 
 `SIM_PRISM=0` is the matched no-Prism control. With Prisms enabled, the simulator reserves the first Nova from Nova-funded relays until the first route is installed. Its route policy runs after automation and may buy missing adjacent generator units only when the complete route, including the Prism price, is affordable; this is simulator policy, not a new live-game relay or an engine bypass. Pre-tick flow telemetry records actual production before a later reset can empty the route.
 
-`SIM_IMPRINT=0` disables only the simulator's manual Vault conversions; it does not bypass the engine or fabricate a ledger. `SIM_OVERDRIVE=0` zeroes heat every sub-tick while leaving the rest of the economy unchanged. Use these paired runs for Vault and Overdrive balance measurements.
+`SIM_IMPRINT=0` disables only the simulator's manual Vault conversions; it does not bypass the engine or fabricate a ledger. `SIM_OVERDRIVE=0` zeroes heat every sub-tick while leaving the rest of the economy unchanged. `SIM_VIGIL=0` never lights the vigil and drains the watch, leaving every other policy identical. Use these paired runs for Vault, Overdrive and Vigil balance measurements; `SIM_VIGIL_LOOKAHEAD` (seconds, default 420) sets how early the bot dims before the next deep gate.
 
 The engine (`js/engine.js`) is DOM-free; `js/ui.js` renders; `js/main.js` wires actions and timers. All balance constants are in `js/config.js`. See [AUDIT.md](AUDIT.md) for the complete pre/post implementation audit history.

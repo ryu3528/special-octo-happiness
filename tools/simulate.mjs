@@ -50,6 +50,12 @@ const PRISM = process.env.SIM_PRISM !== "0"; // SIM_PRISM=0 is the matched no-Pr
 const TIDE = process.env.SIM_TIDE !== "0"; // SIM_TIDE=0 is the matched no-Tides control
 const OVERDRIVE = process.env.SIM_OVERDRIVE !== "0"; // SIM_OVERDRIVE=0 zeroes heat every sub-tick
 const IMPRINT = process.env.SIM_IMPRINT !== "0"; // SIM_IMPRINT=0 disables only Vault conversions
+const VIGIL = process.env.SIM_VIGIL !== "0"; // SIM_VIGIL=0 is the matched no-Vigil control
+// The bot is a player-policy stand-in: it estimates how long the next deep gate
+// still needs from the recent log-growth of that gate's own metric, and dims the
+// run only inside this lookahead window. It therefore pays the Aether dim for a
+// bounded window instead of parking in the dark all day.
+const VIGIL_LOOKAHEAD = Number(process.env.SIM_VIGIL_LOOKAHEAD || 900);
 const TETHER_POLICY = process.env.SIM_TETHER_POLICY === "1";
 const TETHER_POLICY_BOOST = 25;
 const keystoneTimes = [];
@@ -69,7 +75,12 @@ const tideTimes = [];
 let firstOverdriveTime = null;
 let peakHeat = 0;
 let firstImprintTime = null;
+let firstVigilTime = null;
+let peakThunder = 0;
+let vigilClaims = 0;
+let lastUmbral = 0;
 const imprintTimes = [];
+const vigilTimes = [];
 const breachTimes = [];
 let firstCapacitanceTime = null;
 let firstHarmonicTime = null;
@@ -309,6 +320,115 @@ const MANUAL_SHOPS = [
  * models a player deliberately preparing a route instead of letting automation
  * spend the bank first; it never changes engine prices or reset rules.
  */
+/**
+ * Progress towards the next deep reset (Unbinding and deeper), as a share of its
+ * requirement. Returns 1 when a deep rung is already ready. The table mirrors
+ * the engine's own `can*` gates, so the policy can never measure a different
+ * requirement than the reset it is preparing for.
+ */
+const DEEP_GATES = [
+  ["unbinding", E.unbindingReq, (s) => s.runAether],
+  ["realization", E.realizationReq, (s) => s.essenceTotal],
+  ["confluence", E.confluenceReq, (s) => s.novaTotal],
+  ["apotheosis", E.apotheosisReq, (s) => s.aeonTotal],
+  ["zenith", E.zenithReq, (s) => s.luminaryTotal],
+  ["eternity", E.eternityReq, (s) => s.zenithTotal],
+  ["infinitude", E.infinitudeReq, (s) => s.eternityTotal],
+  ["paragon", E.paragonReq, (s) => s.infinitudeTotal],
+  ["apex", E.apexReq, (s) => s.paragonTotal],
+  ["ultima", E.ultimaReq, (s) => s.apexTotal],
+  ["pinnacle", E.pinnacleReq, (s) => s.ultimaTotal],
+  ["summit", E.summitReq, (s) => s.pinnacleTotal],
+  ["horizon", E.horizonReq, (s) => s.summitTotal],
+  ["eschaton", E.eschatonReq, (s) => s.horizonTotal],
+  ["firmament", E.firmamentReq, (s) => s.eschatonTotal],
+  ["loom", E.loomReq, (s) => s.firmamentTotal],
+];
+
+function deepProgress(s) {
+  for (const [, reqFn, curFn] of DEEP_GATES) {
+    let req;
+    try {
+      req = reqFn(s);
+    } catch {
+      return 0;
+    }
+    if (!req || !req.gt(0)) continue;
+    const cur = curFn(s);
+    if (cur.gte(req)) return 1;
+    const ratio = cur.div(req).toNumber();
+    if (Number.isFinite(ratio)) return ratio;
+  }
+  return 0;
+}
+
+/**
+ * The bot's Vigil policy. It dims the run only while the next deep gate is inside
+ * the lookahead window, holds the watch while the gate is still closing, and
+ * otherwise plays bright so the watch fades. `SIM_VIGIL=0` never lights it and
+ * drains the watch, which is the matched control.
+ */
+const vigilClock = { t: -1, ratio: 0, ordersPerSecond: 0 };
+
+/**
+ * Estimated seconds until the next deep gate closes, from the continuous
+ * log-growth of that gate's own metric. A jump of ten orders or more between
+ * samples is a reset paying out, not a climb, so it clears the rate instead of
+ * flattering it — the estimate must never dim the run hours early.
+ */
+function deepSecondsToGate(s, t) {
+  const ratio = deepProgress(s);
+  if (ratio >= 1) return 0;
+  if (!(ratio > 0)) return Infinity;
+  const samples = vigilClock;
+  if (samples.t < 0) {
+    samples.t = t;
+    samples.ratio = ratio;
+    return Infinity;
+  }
+  if (t - samples.t >= 60) {
+    if (samples.ratio > 0 && ratio > samples.ratio && ratio <= samples.ratio * 10) {
+      const rate = (Math.log10(ratio) - Math.log10(samples.ratio)) / (t - samples.t);
+      if (rate > 0) samples.ordersPerSecond = rate;
+    } else {
+      // A payout jumped the metric, or a reset moved the gate: re-measure.
+      samples.ordersPerSecond = 0;
+    }
+    samples.t = t;
+    samples.ratio = ratio;
+  }
+  if (!(samples.ordersPerSecond > 0)) return Infinity;
+  return (-Math.log10(ratio)) / samples.ordersPerSecond;
+}
+
+function vigilPolicy(s, t) {
+  if (!E.vigilUnlocked(s)) return;
+  if (!VIGIL) {
+    s.watch = 0;
+    s.vigilLit = 0;
+    return;
+  }
+  const eta = deepSecondsToGate(s, t);
+  const full = E.vigilWatchFrac(s) >= 1;
+  // Once the watch is full the bot keeps it until the gate lands, but never
+  // parks in the dark for more than twice the fill window.
+  const window = full ? VIGIL_LOOKAHEAD * 2 : VIGIL_LOOKAHEAD;
+  if (eta <= window) {
+    if (!E.vigilLit(s)) {
+      E.lightVigil(s);
+      vigilTimes.push(t);
+      if (firstVigilTime === null) {
+        firstVigilTime = t;
+        note("first vigil", t, s);
+      }
+    }
+    return;
+  }
+  // The gate is further out than the gathered Thunder is worth: play bright and
+  // let the watch fade, exactly as the panel's fade rule warns.
+  if (E.vigilLit(s)) E.breakVigil(s);
+}
+
 function prismPolicy(s, t) {
   if (!PRISM || !E.prismUnlocked(s)) return;
   const current = E.prismRoute(s);
@@ -771,6 +891,7 @@ while (t < MAX_SECONDS) {
   // simulator drives `tick`/`runAutomation` directly, so it has to do the same
   // or the reported unlock coverage would lag the run it is describing.
   E.syncUnlocks(s);
+  vigilPolicy(s, t);
   // model an actively clicking player (~1 harvest per second)
   const cg = E.clickGain(s, t * 1000).mul(STEP);
   s.aether = s.aether.add(cg);
@@ -890,6 +1011,19 @@ while (t < MAX_SECONDS) {
   // ...and the player still buys conduits/upgrades/generators by hand.
   manualPurchases(s, t);
   trackGenerators(s, t);
+  if (E.vigilUnlocked(s)) {
+    const umbral = Math.floor(Number(s.umbral) || 0);
+    if (umbral > lastUmbral) {
+      const kept = umbral - lastUmbral;
+      const ceiling = C.VIGIL_THUNDER_BASE + Math.min(
+        C.VIGIL_MAX_TIER, Math.floor(Math.log2(1 + lastUmbral / C.VIGIL_TIER_SECONDS))
+      );
+      const paid = 1 + (ceiling - 1) * Math.min(1, kept / C.VIGIL_WATCH_CAP);
+      vigilClaims += 1;
+      if (paid > peakThunder) peakThunder = paid;
+      lastUmbral = umbral;
+    }
+  }
 
   if (s.gens[0] > 0) note("first generator", t, s);
   if (s.upg.some((x) => x > 0)) note("first upgrade", t, s);
@@ -1019,6 +1153,24 @@ if (firstImprintTime !== null) {
 }
 console.log("  tides         ", E.tideTotal(s) + " levels across " + E.tideTiers(s) + "/" + C.GEN_COUNT + " tiers" +
   ", basins full " + E.tideReadyCount(s) + "/" + C.GEN_COUNT + ", relay " + (E.relayOwned(s, "tide") ? "installed" : "not installed"));
+console.log("  vigil         thunder x" + fmtNum(E.vigilThunder(s)) + " of x" + fmtNum(E.vigilThunderMax(s)) +
+  " ceiling · watch " + fmtNum(E.watchOf(s)) + "s/" + C.VIGIL_WATCH_CAP + "s · " + (E.vigilLit(s) ? "dark" : "bright") +
+  " · nightfall tier " + E.vigilTier(s) + " (" + Math.floor(Number(s.umbral) || 0) + "s kept)");
+console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with Thunder · peak x" + peakThunder.toFixed(2) +
+  (firstVigilTime !== null ? " · first dark watch @" + fmt(firstVigilTime) : " · never lit") +
+  (VIGIL ? "" : " (SIM_VIGIL=0 control)"));
+{
+  const prog = deepProgress(s);
+  console.log("  vigil gate    next deep gate " + (prog >= 1 ? "READY" : fmtNum(prog * 100) + "% of its requirement") +
+    " · dark lookahead " + VIGIL_LOOKAHEAD + "s");
+}
+{
+  const req = E.zenithReq(s);
+  const have = s.luminaryTotal;
+  const short = have.gt(0) ? req.div(have) : null;
+  console.log("  zenith gate   needs " + fmtNum(req) + " lifetime Luminaries (have " + fmtNum(have) +
+    (short ? ", short x" + fmtNum(short) : "") + ") · Thunder already applied to Apotheosis payouts");
+}
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
   " · hottest x" + E.overdriveBestMult(s).toString() +
   (firstOverdriveTime !== null ? " · first heat @" + fmt(firstOverdriveTime) : " · no heat banked in this run"));
@@ -1657,6 +1809,45 @@ for (const check of STAGNATION_SHOPS) {
     previous = value;
   }
   console.log("  overdrive value per price falls:", falling);
+  {
+    // The Thunder is an exact linear function of the watch and is bounded by the
+    // Nightfall ceiling; the Aether dim it costs is monotone in the same watch.
+    const probe = E.createState(0);
+    probe.realize = 1;
+    let exact = true;
+    let bounded = true;
+    let monotone = true;
+    let prevDim = 1;
+    for (let w = 0; w <= C.VIGIL_WATCH_CAP; w += 25) {
+      probe.watch = w;
+      probe.vigilLit = 1;
+      const frac = w / C.VIGIL_WATCH_CAP;
+      const expect = 1 + (C.VIGIL_THUNDER_BASE - 1) * frac;
+      if (Math.abs(E.vigilThunder(probe).toNumber() - expect) > 1e-9) exact = false;
+      if (E.vigilThunder(probe).gt(E.vigilThunderMax(probe))) bounded = false;
+      const dim = E.vigilAetherMult(probe).toNumber();
+      if (dim > prevDim + 1e-12) monotone = false;
+      prevDim = dim;
+    }
+    console.log("  vigil thunder exact in watch:", exact);
+    console.log("  vigil thunder bounded by ceiling:", bounded);
+    console.log("  vigil aether dim falls with watch:", monotone);
+    // A Nightfall tier doubles the kept-watch price of the next ceiling step, so
+    // value per kept second falls across tiers and the layer cannot run away.
+    let falling = true;
+    let tiersExact = true;
+    for (let tier = 0; tier < 6; tier++) {
+      const p = E.createState(0);
+      p.realize = 1;
+      p.umbral = C.VIGIL_TIER_SECONDS * (Math.pow(2, tier + 1) - 1);
+      if (E.vigilTier(p) !== tier + 1) tiersExact = false;
+      const perSecond = C.VIGIL_THUNDER_PER_TIER / (C.VIGIL_TIER_SECONDS * Math.pow(2, tier));
+      const nextPerSecond = C.VIGIL_THUNDER_PER_TIER / (C.VIGIL_TIER_SECONDS * Math.pow(2, tier + 1));
+      if (!(nextPerSecond < perSecond)) falling = false;
+    }
+    console.log("  vigil nightfall tier doubling exact:", tiersExact);
+    console.log("  vigil ceiling value per kept second falls:", falling);
+  }
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;

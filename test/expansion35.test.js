@@ -19,7 +19,7 @@ const vaultLive = () => {
 };
 
 test("v35 adds an empty Vault ledger and migrates v34 without moving relays", () => {
-  assert.equal(C.SAVE_VERSION, 35);
+  assert.ok(C.SAVE_VERSION >= 35);
   const s = fresh();
   assert.equal(s.vault, 0);
   assert.equal(s.imprintReady, 0);
@@ -40,7 +40,7 @@ test("v35 adds an empty Vault ledger and migrates v34 without moving relays", ()
   assert.equal(step.imprintReady, 0);
   const back = deserialize(JSON.stringify(old));
   assert.ok(back);
-  assert.equal(back.v, 35);
+  assert.equal(back.v, C.SAVE_VERSION);
   assert.equal(back.vault, 0);
   assert.equal(back.imprintReady, 0);
 });
