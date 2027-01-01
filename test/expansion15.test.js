@@ -4,6 +4,7 @@ import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
 import { serialize, deserialize } from "../js/state.js";
+import { historicalRelays } from "./relay-fixtures.js";
 
 const fresh = () => E.createState(1000);
 const EPS = 1e-9;
@@ -14,7 +15,7 @@ test("Ultima keeps the sharp threshold and multiplier invariant", () => {
   assert.ok(C.SAVE_VERSION >= 15);
   assert.ok(C.ULTIMA_REQ_MULT > C.APEX_REQ_MULT, "the new layer must scale more sharply");
   assert.ok(Math.abs(C.ULTIMA_GAIN_EXP * C.ULTIMA_MULT_EXP - 1) < EPS);
-  assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "realize");
+  assert.equal(C.RELAYS[C.RELAYS.length - 2].id, "realize", "historical Realization Relay remains the final legacy slot");
   assert.ok(E.relayIndex("ultima") < E.relayIndex("apex"), "Ultima is the deepest relay");
   assert.equal(C.RELAYS[E.relayIndex("ultima")].currency, "ultimates");
 });
@@ -420,7 +421,7 @@ test("v14 saves migrate forward, insert the Ultima slot and keep legacy relay fl
   old.apexTotal = "9";
   old.apex = 2;
   old.seals[0] = 3;
-  const legacyOrder = C.RELAYS.filter((r) => !["ultima", "pinnacle", "summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id));
+  const legacyOrder = historicalRelays(14);
   assert.equal(legacyOrder.length, 20, "v14 payloads carry twenty relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "apex", "infinitude", "realize"]) {
@@ -470,7 +471,7 @@ test("older saves still migrate cleanly through the new version", () => {
   delete old.ultimaTotal;
   delete old.ultima;
   delete old.mandates;
-  const v13Order = C.RELAYS.filter((r) => !["apex", "ultima", "pinnacle", "summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id));
+  const v13Order = historicalRelays(13);
   old.relays = v13Order.map(() => 0);
   old.relays[v13Order.findIndex((r) => r.id === "infinitude")] = 1;
   const back = deserialize(JSON.stringify(old));

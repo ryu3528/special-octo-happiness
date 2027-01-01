@@ -4,6 +4,7 @@ import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
 import { serialize, deserialize } from "../js/state.js";
+import { historicalRelays } from "./relay-fixtures.js";
 
 function fresh() {
   return E.createState(0);
@@ -280,7 +281,7 @@ test("v18 saves migrate forward, insert the Eschaton slot and keep legacy relay 
   old.mirrors[0] = 3;
   old.gens = old.gens.slice(0, 26);
   old.resGens = old.resGens.slice(0, 12);
-  const legacyOrder = C.RELAYS.filter((r) => r.id !== "eschaton" && r.id !== "firmament" && r.id !== "lattice");
+  const legacyOrder = historicalRelays(18);
   assert.equal(legacyOrder.length, 24, "v18 payloads carry twenty-four relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "horizon", "summit", "realize"]) {
@@ -316,7 +317,7 @@ test("v17 saves chain through both deep relay insertions", () => {
   for (const f of ["horizons", "horizonTotal", "horizon", "mirrors", "eschatons", "eschatonTotal", "eschaton", "verdicts"]) {
     delete old[f];
   }
-  const v17Order = C.RELAYS.filter((r) => !["horizon", "eschaton", "firmament", "lattice"].includes(r.id));
+  const v17Order = historicalRelays(17);
   assert.equal(v17Order.length, 23, "v17 payloads carry twenty-three relay entries");
   old.relays = v17Order.map(() => 0);
   old.relays[v17Order.findIndex((r) => r.id === "summit")] = 1;

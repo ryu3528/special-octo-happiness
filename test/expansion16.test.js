@@ -4,6 +4,7 @@ import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
 import { serialize, deserialize } from "../js/state.js";
+import { historicalRelays } from "./relay-fixtures.js";
 
 const fresh = () => E.createState(1000);
 const EPS = 1e-9;
@@ -14,7 +15,7 @@ test("Pinnacle keeps the sharp threshold and multiplier invariant", () => {
   assert.ok(C.SAVE_VERSION >= 16);
   assert.ok(C.PINNACLE_REQ_MULT > C.ULTIMA_REQ_MULT, "the new layer must scale more sharply");
   assert.ok(Math.abs(C.PINNACLE_GAIN_EXP * C.PINNACLE_MULT_EXP - 1) < EPS);
-  assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "realize");
+  assert.equal(C.RELAYS[C.RELAYS.length - 2].id, "realize", "historical Realization Relay remains the final legacy slot");
   assert.ok(E.relayIndex("pinnacle") < E.relayIndex("ultima"), "Pinnacle is the deepest relay");
   assert.equal(C.RELAYS[E.relayIndex("pinnacle")].currency, "pinnacles");
   // The deep requirement step never shrinks and keeps its +24 rhythm at the tail.
@@ -553,7 +554,7 @@ test("v15 saves migrate forward, insert the Pinnacle slot and keep legacy relay 
   old.ultima = 2;
   old.mandates[0] = 3;
   old.resGens = old.resGens.slice(0, 6);
-  const legacyOrder = C.RELAYS.filter((r) => !["pinnacle", "summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id));
+  const legacyOrder = historicalRelays(15);
   assert.equal(legacyOrder.length, 21, "v15 payloads carry twenty-one relay entries");
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "ultima", "apex", "realize"]) {
@@ -594,7 +595,7 @@ test("v14 saves chain through both deep relay insertions", () => {
   const old = JSON.parse(serialize(s));
   old.v = 14;
   for (const f of ["pinnacles", "pinnacleTotal", "pinnacle", "crests", "ultimates", "ultimaTotal", "ultima", "mandates"]) delete old[f];
-  const v14Order = C.RELAYS.filter((r) => !["ultima", "pinnacle", "summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id));
+  const v14Order = historicalRelays(14);
   old.relays = v14Order.map(() => 0);
   old.relays[v14Order.findIndex((r) => r.id === "apex")] = 1;
   const back = deserialize(JSON.stringify(old));

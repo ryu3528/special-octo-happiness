@@ -1,6 +1,81 @@
 # Aetherbound expansion field report
 
-## Expansion 25 — Aetheric Tethers (current)
+## Expansion 26 — Aetheric Loom (current)
+
+Aetheric Loom is the twentieth reset rung. It reads lifetime Firmaments rather
+than the spendable bank, grants Loomshards from its threshold, and wipes the
+Firmament cycle and every lower cycle-local ladder while preserving permanent
+investments. Save v26 adds the Loomshard balances, lifetime record, counter,
+six Loom Edict tracks, disclosure flags, and an appended Loom Relay. Historical
+relay layouts are mapped by identity; the generator's saved `loom` ID is
+unchanged and its display name is now **Infinite Loom Engine**.
+
+### Exact verification outcomes
+
+| Check | Result |
+| --- | --- |
+| `npm test` | **589/589 passed, 0 failed, 0 skipped** |
+| `node --test test/expansion26.test.js test/expansion8.test.js test/ui.test.js` | **60/60 passed** |
+| `node --test test/expansion26.test.js` | **15/15 passed** |
+| Syntax checks and `git diff --check` | Passed |
+| HTML/JS ID scan | 79 references, 0 missing IDs |
+| Reset reward routes | Loom Recurrence responds in all 20 reset gain functions |
+| Relay migration | v20 and v25 historical flags preserve identity; Loom starts unowned |
+
+The controlled engine tests exercise the real threshold, reward, reset, shop,
+relay, and serialization functions. They do not substitute for a normal
+progression run.
+
+### Bounded real simulation
+
+```bash
+SIM_SECONDS=60 npm run simulate
+```
+
+The command exited 0. Its final early-game state was:
+
+| Metric | Result |
+| --- | ---: |
+| Aether/second | `4` |
+| Lifetime Aether | `158` |
+| Firmaments / lifetime | `0` / `0` |
+| Loomshards / lifetime / cycle | `0` / `0` / `0` |
+| Unlock flags | `0/44` |
+| Generator tiers used | `1/30` |
+| Aetheric Loom | not reached |
+| Loom Edict finite-budget probe | 24 levels from `1e1600` budgets |
+
+This is a completed **60-second smoke run**, not evidence of normal day-scale
+progression. The detailed log is `/tmp/aetherbound-sim-final-60.log`.
+
+### Default 24-hour progression run
+
+```bash
+npm run simulate
+```
+
+The command completed with exit 0. Its final state was:
+
+| Metric | Result |
+| --- | ---: |
+| Lifetime Aether | `4.985e7422` |
+| Convergences | `835` |
+| Generator tiers used | `30/30` |
+| Unlock flags | `20/44` |
+| Firmaments / lifetime | `0` / `0` |
+| Loomshards / lifetime / cycle | `0` / `0` / `0` |
+| Aetheric Loom | not reached |
+
+This is a real-economy, real-automation result for the shipped greedy purchasing
+policy—not an injected-budget probe. It does not reach Firmament or Loom. The
+first Loom gate requires `1e24` lifetime Firmaments, so **no normal 24-hour
+Firmament or Aetheric Loom reachability is claimed**; this run measures that the
+gate remained intact. The controlled engine tests separately verify Loom's
+reward, reset, shop, and save behavior at its threshold. The exact completed log
+was captured through the `Progression simulation` process as
+`progression-simulation-bcf9a458`.
+
+## Expansion 25 — Aetheric Tethers (historical)
 
 Tethers add 29 adjacent-tier links with three levels each. A link reads its
 predecessor's bounded count milestones and multiplies the target tier's Aether
@@ -20,8 +95,8 @@ policy, prices, engine rules, and reset behavior.
 
 | Check | Result |
 | --- | --- |
-| `npm test` | **570/570 passed** |
-| `node --test test/expansion25.test.js test/ui.test.js` | **41/41 passed** |
+| `npm test` (historical Expansion 25 checkpoint) | **570/570 passed** |
+| `node --test test/expansion25.test.js test/ui.test.js` (historical) | **41/41 passed** |
 | Real jsdom render/patch smoke check | `initialSlots=3`, `initialRows=3`, `afterRows=3`, `sameSlots=true`, `clean=true`, Tether tile visible |
 | Syntax checks and `git diff --check` | Passed |
 | HTML/JS ID scan | 76 references, 0 missing IDs |

@@ -56,9 +56,11 @@ const summitTimes = [];
 const horizonTimes = [];
 const eschatonTimes = [];
 const firmamentTimes = [];
+const loomTimes = [];
 const weaveTimes = [];
 let lastEschaton = 0;
 let lastFirmament = 0;
+let lastLoom = 0;
 let lastSummit = 0;
 let lastHorizon = 0;
 let lastApex = 0;
@@ -77,7 +79,7 @@ const maxGens = new Array(C.GEN_COUNT).fill(0);
 function note(label, t, s) {
   if (seen.has(label)) return;
   seen.add(label);
-    milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence, apotheosis: s.apotheosis, zenith: s.zenith, eternity: s.eternity, infinitude: s.infinitude, paragon: s.paragon, apex: s.apex, ultima: s.ultima, pinnacle: s.pinnacle, summit: s.summit, horizon: s.horizon, eschaton: s.eschaton, firmament: s.firmament });
+    milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence, apotheosis: s.apotheosis, zenith: s.zenith, eternity: s.eternity, infinitude: s.infinitude, paragon: s.paragon, apex: s.apex, ultima: s.ultima, pinnacle: s.pinnacle, summit: s.summit, horizon: s.horizon, eschaton: s.eschaton, firmament: s.firmament, loom: s.loom });
 }
 
 function trackGenerators(s, t) {
@@ -87,7 +89,7 @@ function trackGenerators(s, t) {
   if (s.gens[10] > 0) note("first recursion spire", t, s);
   if (s.gens[11] > 0) note("first omega bloom", t, s);
   if (s.gens[12] > 0) note("first ascendant forge", t, s);
-  if (s.gens[13] > 0) note("first infinite loom", t, s);
+  if (s.gens[13] > 0) note("first infinite loom engine", t, s);
   if (s.gens[14] > 0) note("first aleph cascade", t, s);
   if (s.gens[15] > 0) note("first absolute monolith", t, s);
   if (s.gens[16] > 0) note("first ouroboros reactor", t, s);
@@ -222,7 +224,7 @@ const SHOP_BUY = {
   accord: E.buyAccord, decree: E.buyDecree, doctrine: E.buyDoctrine,
   tenet: E.buyTenet, sigil: E.buySigil, seal: E.buySeal, mandate: E.buyMandate,
   crest: E.buyCrest, crown: E.buyCrown, mirror: E.buyMirror,
-  verdict: E.buyVerdict, firmamentEdict: E.buyFirmamentEdict,
+  verdict: E.buyVerdict, firmamentEdict: E.buyFirmamentEdict, loomEdict: E.buyLoomEdict,
 };
 const SHOP_BY_ID = Object.fromEntries(E.SHOP_CATALOG.map((d) => [d.id, d]));
 /** Cheapest affordable track of one shop, breaking ties on the aether half. */
@@ -265,7 +267,7 @@ function buyShop(id, s, limit = 50) {
 const MANUAL_SHOPS = [
   'attunement', 'law', 'vow', 'edict', 'accord', 'decree', 'doctrine',
   'tenet', 'sigil', 'seal', 'mandate', 'crest', 'crown', 'mirror',
-  'firmamentEdict', 'verdict',
+  'firmamentEdict', 'verdict', 'loomEdict',
 ];
 
 /** One round of the purchases a player performs by hand. */
@@ -318,6 +320,15 @@ function manualPurchases(s, t) {
       if (best >= 0 && E.buyTether(s, best).ok) {
         if (firstTetherTime === null) firstTetherTime = t;
         if (links === 0) note("first tether", t, s);
+      }
+    }
+    if (E.canLoom(s)) {
+      const n = s.loom + 1;
+      const result = E.loom(s);
+      if (result.ok) {
+        loomTimes.push(t);
+        note(`aetheric loom #${n}`, t, s);
+        lastLoom = s.loom;
       }
     }
     if (E.canFirmament(s)) {
@@ -580,6 +591,11 @@ while (t < MAX_SECONDS) {
     eschatonTimes.push(t);
   }
   lastEschaton = s.eschaton;
+  if (s.loom > lastLoom) {
+    note(`aetheric loom #${s.loom}`, t, s);
+    loomTimes.push(t);
+  }
+  lastLoom = s.loom;
   if (s.firmament > lastFirmament) {
     note(`firmament #${s.firmament}`, t, s);
     firmamentTimes.push(t);
@@ -656,7 +672,7 @@ const fmt = (sec) => {
 console.log("=== Aetherbound balance simulation ===");
 for (const m of milestones) {
   console.log(
-    `${m.label.padEnd(22)} ${fmt(m.t).padStart(9)}  lifeAether=${m.aether.toString()}  asc=${m.asc} sing=${m.sing} trans=${m.trans} conv=${m.conv} unbind=${m.unbind} realize=${m.realize} confluence=${m.confluence} apotheosis=${m.apotheosis} zenith=${m.zenith} eternity=${m.eternity} infinitude=${m.infinitude} paragon=${m.paragon} apex=${m.apex} ultima=${m.ultima} pinnacle=${m.pinnacle} summit=${m.summit} horizon=${m.horizon} eschaton=${m.eschaton}`
+    `${m.label.padEnd(22)} ${fmt(m.t).padStart(9)}  lifeAether=${m.aether.toString()}  asc=${m.asc} sing=${m.sing} trans=${m.trans} conv=${m.conv} unbind=${m.unbind} realize=${m.realize} confluence=${m.confluence} apotheosis=${m.apotheosis} zenith=${m.zenith} eternity=${m.eternity} infinitude=${m.infinitude} paragon=${m.paragon} apex=${m.apex} ultima=${m.ultima} pinnacle=${m.pinnacle} summit=${m.summit} horizon=${m.horizon} eschaton=${m.eschaton} firmament=${m.firmament} loom=${m.loom}`
   );
 }
 console.log("\nFinal state:");
@@ -681,6 +697,8 @@ console.log("  pinnacles     ", s.pinnacles.toString(), "(lifetime", s.pinnacleT
 console.log("  summits       ", s.summits.toString(), "(lifetime", s.summitTotal.toString() + ")");
 console.log("  horizons      ", s.horizons.toString(), "(lifetime", s.horizonTotal.toString() + ")");
 console.log("  eschatons     ", s.eschatons.toString(), "(lifetime", s.eschatonTotal.toString() + ")");
+console.log("  firmaments    ", s.firmaments.toString(), "(lifetime", s.firmamentTotal.toString() + ")");
+console.log("  loomshards    ", s.loomshards.toString(), "(lifetime", s.loomshardTotal.toString() + ")", "cycle", s.loom);
 {
   const step = E.milestoneStep(s);
   const first = E.milestoneFirst(s);
@@ -689,7 +707,7 @@ console.log("  eschatons     ", s.eschatons.toString(), "(lifetime", s.eschatonT
   const previewCount = Math.ceil(first * Math.pow(step, Math.max(0, peak - 1)));
   console.log("  generator milestones", steps, "(deepest tier", peak, "steps, first at " + first + ", threshold step x" + step.toFixed(3) + ", x", E.genMilestoneMultFor(previewCount, E.milestonePower(s).toNumber(), step, first).toString() + ")");
 }
-console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex/ultima/pinnacle/summit/horizon/eschaton", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex, "/", s.ultima, "/", s.pinnacle, "/", s.summit, "/", s.horizon, "/", s.eschaton);
+console.log("  asc/sing/trans/conv/unbind/realize/confluence/apotheosis/zenith/eternity/infinitude/paragon/apex/ultima/pinnacle/summit/horizon/eschaton/firmament/loom", s.asc, "/", s.sing, "/", s.trans, "/", s.conv, "/", s.unbind, "/", s.realize, "/", s.confluence, "/", s.apotheosis, "/", s.zenith, "/", s.eternity, "/", s.infinitude, "/", s.paragon, "/", s.apex, "/", s.ultima, "/", s.pinnacle, "/", s.summit, "/", s.horizon, "/", s.eschaton, "/", s.firmament, "/", s.loom);
 console.log("  conduit levels", s.conduits.join(","), "=", s.conduits.reduce((a, b) => a + b, 0));
 console.log("  generators    ", s.gens.join(","));
 console.log("  attunements   ", s.attunements.join(","));
@@ -707,6 +725,8 @@ console.log("  Pinnacle Crests", s.crests.join(","));
 console.log("  Summit Crowns", s.crowns.join(","));
 console.log("  Horizon Mirrors", s.mirrors.join(","));
 console.log("  Eschaton Verdicts", s.verdicts.join(","));
+console.log("  Firmament Edicts", s.firmamentEdicts.join(","));
+console.log("  Loom Edicts", s.loomEdicts.join(","));
 console.log("  relays        ", s.relays.join(""));
 console.log("  lattice weaves", E.weavesOf(s), "milestone power x" + E.milestonePower(s).toString());
 console.log("  keystones     ", E.keystonesOf(s) + "/" + C.KEYSTONE_MAX_LEVELS, "surcharge threshold " + E.keystoneThreshold(s).toString());
@@ -774,6 +794,12 @@ if (horizonTimes.length) {
 if (firmamentTimes.length) {
   const shown = firmamentTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
   console.log(`  firmaments (${firmamentTimes.length}): ${shown}`);
+}
+if (loomTimes.length) {
+  const shown = loomTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log(`  aetheric looms (${loomTimes.length}): ${shown}`);
+} else {
+  console.log("  aetheric looms: not reached in this run; the lifetime Firmament gate remains intact");
 }
 
 if (eschatonTimes.length) {
@@ -845,6 +871,7 @@ const STAGNATION_SHOPS = [
   { id: 'mirror', label: 'Horizon Mirror', plural: 'Mirrors', total: 'horizonTotal', exponent: 1000 },
   { id: 'verdict', label: 'Eschaton Verdict', plural: 'Verdicts', total: 'eschatonTotal', exponent: 1200 },
   { id: 'firmamentEdict', label: 'Firmament Edict', plural: 'Edicts', total: 'firmamentTotal', exponent: 1400 },
+  { id: 'loomEdict', label: 'Loom Edict', plural: 'Edicts', total: 'loomshardTotal', exponent: 1600 },
 ];
 for (const check of STAGNATION_SHOPS) {
   const state = E.createState(0);

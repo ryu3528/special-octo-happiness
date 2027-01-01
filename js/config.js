@@ -35,6 +35,8 @@
  *    -> stagnate.
  *  - Firmament Edicts cost 1e96x Aether / 1e78x Firmaments and give at most 2x
  *    -> stagnate.
+ *  - Loom Edicts cost 1e102x Aether / 1e84x Loomshards and give at most 2x
+ *    -> stagnate.
  *  - The Aetheric Lattice raises the count-milestone base by 0.15 per weave for
  *    1e10x Aether and 4x Resonance per weave. Power grows linearly, the price
  *    grows geometrically, and the exponential unit cost still outruns every
@@ -57,7 +59,7 @@
  *    how much a mechanic produces.
  *  - Prestige requirements grow steeply (8x / 1000x / 1e8x / 1e6x / 1e60x /
  *    1e36x / 1e36x / 1e36x / 1e48x / 1e60x / 1e72x / 1e96x / 1e120x / 1e144x /
- *    1e168x / 1e192x / 1e216x / 1e240x / 1e264x), and gains derive from the
+ *    1e168x / 1e192x / 1e216x / 1e240x / 1e264x / 1e288x), and gains derive from the
  *    threshold rather than overshoot. Every reset layer except Convergence has
  *    gain exponent * multiplier exponent = 1; Convergence uses 2.5 to traverse
  *    its long ladder, bounded by its threshold jumps and the Relay's minimum
@@ -127,13 +129,15 @@ export const GENERATORS = [
   // below the one before it (6.8e-4 -> 5.5e-4 -> 4.7e-4), so the new tiers are
   // bought during the Transcendence-cycle climb rather than ignored or dominating.
   { id: "forge",  name: "Ascendant Forge",  baseCost: 2.2e22,  aether: 1.2e19,  flux: 2.2e11, desc: "Forges aether from the memory of every aether that ever was. The forge never cools." },
-  { id: "loom",   name: "Infinite Loom",    baseCost: 3e27,    aether: 1.4e24,  flux: 2.6e16, desc: "Weaves aether into a thread that has no end; each weave pays out the whole spool." },
+  // Keep the historical id stable for saves; the display name distinguishes
+  // this generator from the Aetheric Loom reset added in save v26.
+  { id: "loom",   name: "Infinite Loom Engine", baseCost: 3e27, aether: 1.4e24, flux: 2.6e16, desc: "Weaves aether into a thread that has no end; each weave pays out the whole spool." },
   // ---- Transfinite tier (Expansion 10) --------------------------------------
   // Same pattern as the Ascension pair: each tier's value per aether sits just
   // below the one before it (4.7e-4 -> 4.0e-4 -> 3.4e-4), so the new tiers are
   // bought during the deep Convergence/Unbinding climb rather than ignored or
   // dominating. The Loom's marginal unit value drops 1.15x per unit owned, so
-  // the Aleph Cascade overtakes it after roughly a dozen Loom purchases.
+  // the Aleph Cascade overtakes it after roughly a dozen Infinite Loom Engine purchases.
   { id: "aleph",    name: "Aleph Cascade",       baseCost: 4e32,   aether: 1.6e29,  flux: 3e21,   desc: "A waterfall of every countable thing, pouring through the smallest eternity." },
   { id: "absolute", name: "Absolute Monolith",   baseCost: 5.6e37, aether: 1.9e34,  flux: 4e26,   desc: "A monolith beyond every cardinal; it pays aether as if counting toward the uncountable." },
   // ---- Boundless tier (Expansion 11) ---------------------------------------
@@ -403,6 +407,9 @@ export const RELAYS = [
   { id: "apotheosis", name: "Apotheosis Relay", currency: "luminaries", cost: 1,   desc: "Apotheoses automatically when the Aeon requirement is met, restarting every lower ladder." },
   { id: "confluence", name: "Confluence Relay", currency: "aeons",   cost: 1,     desc: "Confluences automatically when the Nova requirement is met, restarting every lower ladder." },
   { id: "realize",  name: "Realization Relay",  currency: "novae",     cost: 1,     desc: "Realizes automatically when the Essence requirement is met, restarting every ladder below." },
+  // Appended deliberately: all pre-Loom save payloads use the historical
+  // twenty-seven-slot layout, and v26 maps flags by identity before adding this.
+  { id: "loom", name: "Loom Relay", currency: "loomshards", cost: 1, desc: "Reaches Aetheric Loom when the lifetime Firmament requirement is met, restarting every lower ladder." },
 ];
 
 /** Clicks the Priming Relay performs per tick while a run has no generators. */
@@ -942,6 +949,33 @@ export const FIRMAMENT_EDICTS = [
 export const FIRMAMENT_AETHER_COST_MULT = 1e96;
 export const FIRMAMENT_COST_MULT = 1e78;
 
+// ---- Aetheric Loom (twentieth reset layer) ---------------------------------
+// Loom sits above Firmament. Its source is the current cycle's lifetime
+// Firmament record, never the banked balance. The threshold rises 1e288x per
+// level (the deep ladder's continuing +24 exponent step), while gain is
+// threshold^(1/21) and lifetime Loomshards multiply Aether to the 21st power.
+// Overshoot therefore cannot feed a reward loop, and spending banked Loomshards
+// cannot weaken the passive multiplier.
+export const LOOM_REQ_FIRMAMENT_BASE = 1e24;
+export const LOOM_REQ_MULT = 1e288;
+export const LOOM_GAIN_EXP = 1 / 21;
+export const LOOM_MULT_EXP = 21;
+
+// Six infinite Aether/Loomshard tracks. Every effect feeds Aether directly or
+// through an existing production/reset path. String base prices keep the
+// deepest curves outside Number.MAX_VALUE; both price curves outgrow the
+// at-most-2x payoff, so the shop remains infinite but honestly stagnating.
+export const LOOM_EDICTS = [
+  { id: "aether", name: "Loom of Abundance", baseAether: "1e1200", baseLoomshards: 1, power: 2, desc: "All aether production x2 per level." },
+  { id: "flux", name: "Loom of Current", baseAether: "1e1210", baseLoomshards: 2, power: 1.8, desc: "All flux production x1.8 per level, feeding Amplifiers and Condense." },
+  { id: "resonance", name: "Loom of Harmony", baseAether: "1e1220", baseLoomshards: 4, power: 1.7, desc: "All resonance production x1.7 per level, funding permanent Aether bonuses." },
+  { id: "condense", name: "Loom of Return", baseAether: "1e1230", baseLoomshards: 8, power: 1.7, desc: "All condensed aether x1.7 per level." },
+  { id: "prestige", name: "Loom of Recurrence", baseAether: "1e1240", baseLoomshards: 16, power: 1.5, desc: "Every reset reward x1.5 per level; those currencies multiply Aether." },
+  { id: "firmament", name: "Loom of the Firmament", baseAether: "1e1250", baseLoomshards: 32, power: 1.6, desc: "Firmament gain x1.6 per level; Firmaments feed the Aetheric Loom requirement." },
+];
+export const LOOM_AETHER_COST_MULT = 1e102;
+export const LOOM_SHARD_COST_MULT = 1e84;
+
 // ---- Aetheric Lattice (permanent milestone-power layer) ---------------------
 // The Lattice is the one permanent layer that changes a *rule* instead of
 // adding another multiplier. Every generator count milestone (25, 50, 100, ...
@@ -1132,5 +1166,5 @@ export const TETHER_RELAY_RESONANCE_RESERVE = 20;
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 25;
+export const SAVE_VERSION = 26;
 export const AUTOSAVE_SECONDS = 10;

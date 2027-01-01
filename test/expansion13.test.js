@@ -4,6 +4,7 @@ import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
 import { serialize, deserialize } from "../js/state.js";
+import { historicalRelays } from "./relay-fixtures.js";
 
 const fresh = () => E.createState(1000);
 const EPS = 1e-9;
@@ -14,7 +15,7 @@ test("Paragon keeps the sharp threshold and multiplier invariant", () => {
   assert.ok(C.SAVE_VERSION >= 13);
   assert.ok(C.PARAGON_REQ_MULT > C.INFINITUDE_REQ_MULT, "the new layer must scale more sharply");
   assert.ok(Math.abs(C.PARAGON_GAIN_EXP * C.PARAGON_MULT_EXP - 1) < EPS);
-  assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "realize");
+  assert.equal(C.RELAYS[C.RELAYS.length - 2].id, "realize", "historical Realization Relay remains the final legacy slot");
   assert.ok(E.relayIndex("paragon") < E.relayIndex("infinitude"), "Paragon is the deepest relay");
   assert.equal(C.RELAYS[E.relayIndex("paragon")].currency, "paragons");
 });
@@ -318,7 +319,7 @@ test("v12 saves migrate forward, insert the Paragon slot and keep legacy relay f
   old.infinitudeTotal = "9";
   old.infinitude = 2;
   old.tenets[0] = 3;
-  const legacyOrder = C.RELAYS.filter((r) => !["paragon", "apex", "ultima", "pinnacle", "summit", "horizon", "eschaton", "firmament", "lattice"].includes(r.id));
+  const legacyOrder = historicalRelays(12);
   old.relays = legacyOrder.map(() => 0);
   for (const id of ["prime", "infinitude", "eternity", "realize"]) {
     old.relays[legacyOrder.findIndex((r) => r.id === id)] = 1;

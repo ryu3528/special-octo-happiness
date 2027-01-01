@@ -31,7 +31,7 @@ const finiteDecimal = (value) => Number.isFinite(value.m) && !value.isNegative()
 
 test("the save format gains an inert per-tier tether track without moving relay slots", () => {
   const s = fresh();
-  assert.equal(C.SAVE_VERSION, 25);
+  assert.equal(C.SAVE_VERSION, 26);
   assert.equal(s.tethers.length, C.GEN_COUNT);
   assert.ok(s.tethers.every((level) => level === 0));
   assert.equal(E.tetherCount(s), 0);
@@ -41,7 +41,7 @@ test("the save format gains an inert per-tier tether track without moving relay 
   assert.equal(E.unlockNeed("tethers"), "set 2 Lattice Anchors");
   assert.equal(E.unlockLabel("tethers"), "Aetheric Tethers");
   assert.equal(C.RELAYS.some((relay) => relay.id === "tether"), false);
-  assert.equal(C.RELAYS.length, 27, "historical relay indices stay stable");
+  assert.equal(C.RELAYS.length, 28, "the appended Loom relay leaves historical indices stable");
 });
 
 test("Tethers open only after two Anchors and discovery is persisted", () => {
