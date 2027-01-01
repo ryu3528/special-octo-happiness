@@ -102,6 +102,11 @@
  *  - v26 adds Aetheric Loom, Loomshards and their lifetime record, the Loom
  *    Edict tracks, and an appended Loom Relay. The v25 relay layout is mapped
  *    by identity before the new final slot is added.
+ *  - v27 adds Aetheric Capacitance (per-tier `capacitors`).
+ *  - v28 adds Aetheric Harmonics (`harmonics` levels and the Harmonics Relay,
+ *    inserted at the head of the Resonance purchase group; v27 relay flags are
+ *    remapped by identity so Loom stays final and Realization the final legacy
+ *    slot).
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -111,7 +116,7 @@
 
 import { Decimal, D } from "./decimal.js";
 import * as C from "./config.js";
-import { anchorsUnlocked, cadencesUnlocked, createState, keystonesUnlocked, syncUnlocks, tethersUnlocked, UNLOCK_IDS } from "./engine.js";
+import { anchorsUnlocked, cadencesUnlocked, createState, keystonesUnlocked, syncUnlocks, tethersUnlocked, UNLOCK_IDS, capacitorLevels } from "./engine.js";
 
 function safeDec(v, fallback = D(0)) {
   try {
@@ -586,6 +591,38 @@ function migrateV26(o) {
   };
 }
 
+// The v27 relay layout is frozen by identity. The Harmonics Relay sits at the
+// head of the Resonance purchase group, so v27 flags are remapped by ID into
+// the current layout; Loom and Realization keep their final-slot positions.
+const V27_RELAY_IDS = [
+  "prime", "gen", "resonator", "upgrade", "amplifier", "conduit", "condense",
+  "lattice", "ascend", "singularity", "transcend", "converge", "unbind",
+  "firmament", "eschaton", "horizon", "summit", "pinnacle", "ultima", "apex",
+  "paragon", "infinitude", "eternity", "zenith", "apotheosis", "confluence",
+  "realize", "loom",
+];
+
+/**
+ * v27 -> v28: add Aetheric Harmonics. The Harmonics Relay is inserted at the
+ * head of the Resonance purchase group (Loom stays final, Realization stays
+ * the final legacy slot), so v27 flags are remapped by identity.
+ */
+function migrateV27(o) {
+  let relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  if (relays.length === V27_RELAY_IDS.length) {
+    const byIdentity = new Map(V27_RELAY_IDS.map((id, i) => [id, relays[i]]));
+    relays = C.RELAYS.map((r) => (byIdentity.has(r.id) ? byIdentity.get(r.id) : 0));
+  }
+  return {
+    ...o,
+    v: 28,
+    harmonics: Array.isArray(o.harmonics) && o.harmonics.length === C.HARMONICS.length
+      ? o.harmonics.slice()
+      : new Array(C.HARMONICS.length).fill(0),
+    relays,
+  };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
@@ -599,6 +636,7 @@ const MIGRATIONS = Object.freeze({
   16: migrateV16, 17: migrateV17, 18: migrateV18, 19: migrateV19, 20: migrateV20,
   21: migrateV21, 22: migrateV22, 23: migrateV23, 24: migrateV24, 25: migrateV25,
   26: migrateV26,
+  27: migrateV27,
 });
 
 /**
@@ -708,6 +746,7 @@ export function serialize(state) {
     firmamentEdicts: state.firmamentEdicts.slice(),
     loomEdicts: state.loomEdicts.slice(),
     capacitors: state.capacitors.slice(),
+    harmonics: state.harmonics.slice(),
     relays: state.relays.slice(),
     weaves: state.weaves,
     keystones: state.keystones,
@@ -854,6 +893,12 @@ export function deserialize(raw) {
   s.capacitors = capEarned
     ? safeArr(o.capacitors, C.GEN_COUNT)
     : new Array(C.GEN_COUNT).fill(0);
+  // Harmonics are earned by charging a Capacitor. A payload claiming Harmonic
+  // levels without any Capacitor levels is tampered, so its levels are dropped.
+  const harmEarned = capacitorLevels(s) >= C.HARMONICS_UNLOCK_CAPACITORS;
+  s.harmonics = harmEarned
+    ? safeArr(o.harmonics, C.HARMONICS.length)
+    : new Array(C.HARMONICS.length).fill(0);
   // Keystone levels are earned from the Lattice: a payload claiming them without
   // the weaves to justify them is tampered, so its levels are dropped.
   s.keystones = keystonesUnlocked(s) ? safeInt(o.keystones, C.KEYSTONE_MAX_LEVELS) : 0;
@@ -898,6 +943,9 @@ export function deserialize(raw) {
     s.unlocks.loomEdicts = 0;
     s.relays[C.RELAYS.findIndex((r) => r.id === "loom")] = 0;
   }
+  // Harmonics are earned by a Capacitor level, independently of Loom: a payload
+  // with no Capacitor levels cannot own the Harmonics Relay.
+  if (!harmEarned) s.relays[C.RELAYS.findIndex((r) => r.id === "harmonic")] = 0;
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);

@@ -388,7 +388,7 @@ test("v3 saves round-trip every new field", () => {
   assert.equal(back.conv, 3);
   assert.deepEqual(back.conduits, [1, 2, 3, 4, 5, 6, 7, 8, ...new Array(C.GEN_COUNT - 8).fill(0)]);
   assert.deepEqual(back.attunements, [1, 2, 3, 4, 5, 6, 7]);
-  assert.deepEqual(back.relays, C.RELAYS.map((_, i) => (i % 2 === 0 ? 1 : 0)));
+  assert.deepEqual(back.relays, C.RELAYS.map((r, i) => (r.id === "harmonic" || r.id === "loom" ? 0 : i % 2 === 0 ? 1 : 0)));
   assert.equal(back.runSeconds, 42);
 });
 

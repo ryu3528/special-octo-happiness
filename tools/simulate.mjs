@@ -42,6 +42,7 @@ const cadenceTimes = [];
 const anchorTimes = [];
 let firstTetherTime = null;
 let firstCapacitanceTime = null;
+let firstHarmonicTime = null;
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -316,7 +317,10 @@ function manualPurchases(s, t) {
           const cost = E.capacitorCost(s, i);
           if (s.aether.lt(cost.aether) || s.flux.lt(cost.flux)) continue;
           const mult = E.capacitorMult(s, i);
-          const next = D(1).add(D(C.CAP_POWER * (s.capacitors[i] + 1) * 2));
+          const steps = E.genMilestoneSteps(
+            s.gens[i], E.milestoneStep(s), E.milestoneFirst(s)
+          );
+          const next = D(1).add(D(C.CAP_POWER * (s.capacitors[i] + 1) * (1 + steps)));
           const gain = next.div(mult);
           const price = cost.aether.mul(cost.flux);
           const ratio = gain.log10().div(price.log10().add(1));
@@ -330,6 +334,34 @@ function manualPurchases(s, t) {
           bought++;
           if (firstCapacitanceTime === null) firstCapacitanceTime = t;
         } else break;
+      }
+    }
+    // Harmonics are the global field above Capacitance. The bot tunes the
+    // track whose marginal global multiplier buys the most log-growth per
+    // log-price; the 1e15x Aether / 1e5x Resonance curve outruns the linear
+    // field, so spending settles into honest stagnation.
+    if (E.harmonicsUnlocked(s)) {
+      const order = E.harmonicOrder(s);
+      const levels = E.harmonicLevels(s);
+      let best = -1;
+      let bestRatio = null;
+      for (let i = 0; i < C.HARMONICS.length; i++) {
+        const cost = E.harmonicCost(s, i);
+        if (s.aether.lt(cost.aether) || s.resonance.lt(cost.resonance)) continue;
+        const gain = D(1).add(D(C.HARMONIC_POWER * order * (levels + 1)));
+        const base = levels > 0 ? D(1).add(D(C.HARMONIC_POWER * order * levels)) : D(1);
+        const ratio = gain.div(base).log10()
+          .div(cost.aether.log10().add(cost.resonance.log10()).add(1));
+        if (bestRatio === null || ratio.gt(bestRatio)) {
+          bestRatio = ratio;
+          best = i;
+        }
+      }
+      if (best >= 0 && E.buyHarmonic(s, best).ok) {
+        if (firstHarmonicTime === null) {
+          firstHarmonicTime = t;
+          note("first harmonic", t, s);
+        }
       }
     }
     // Tethers are not gated by a Convergence cycle. A manual player may buy an
@@ -766,6 +798,9 @@ console.log("  tethers       ", E.tetherTotal(s) + "/" + ((C.GEN_COUNT - 1) * C.
 if (firstTetherTime !== null) console.log("  first tether  ", fmt(firstTetherTime));
 console.log("  capacitors    ", E.capacitorLevels(s) + " levels across " + C.GEN_COUNT + " tiers");
 if (firstCapacitanceTime !== null) console.log("  first capacitor", fmt(firstCapacitanceTime));
+console.log("  harmonics     ", s.harmonics.join(","), "order " + E.harmonicOrder(s),
+  "mult x" + E.harmonicMult(s).toString());
+if (firstHarmonicTime !== null) console.log("  first harmonic ", fmt(firstHarmonicTime));
 console.log("  unlock flags  ", E.UNLOCK_IDS.filter((id) => E.isUnlocked(s, id)).length, "/", E.UNLOCK_IDS.length);
 console.log("  lifetime      ", s.lifeAether.toString());
 if (convTimes.length) {
@@ -1121,6 +1156,46 @@ for (const check of STAGNATION_SHOPS) {
     fresh.capacitors[i] = 0;
   }
   console.log("  capacitor value per level falls:", capacitorFalling);
+}
+
+// ---- Aetheric Harmonics stagnation ----------------------------------------
+//
+// Harmonics must also earn its wall: every track level costs more Aether and
+// more Resonance than the previous, and the marginal global multiplier per
+// log-price falls monotonically as Order and levels grow.
+{
+  const fresh = E.createState(0);
+  fresh.weaves = C.CAPACITANCE_UNLOCK_WEAVES;
+  for (let i = 0; i < C.GEN_COUNT; i++) fresh.gens[i] = 25;
+  fresh.capacitors[0] = C.HARMONICS_UNLOCK_CAPACITORS;
+  let harmonicFalling = true;
+  for (let t = 0; t < C.HARMONICS.length; t++) {
+    let previousAether = null;
+    let previousResonance = null;
+    let previousValue = null;
+    for (let level = 0; level < 200; level++) {
+      fresh.harmonics[t] = level;
+      const cost = E.harmonicCost(fresh, t);
+      if (previousAether !== null) {
+        if (!cost.aether.gt(previousAether) || !cost.resonance.gt(previousResonance)) {
+          harmonicFalling = false;
+        }
+      }
+      previousAether = cost.aether;
+      previousResonance = cost.resonance;
+      const mult = E.harmonicMult(fresh);
+      fresh.harmonics[t] = level + 1;
+      const next = E.harmonicMult(fresh);
+      fresh.harmonics[t] = level;
+      const gain = next.div(mult);
+      const value = gain.log10()
+        .div(cost.aether.log10().add(cost.resonance.log10()).add(1));
+      if (previousValue !== null && !value.lt(previousValue)) harmonicFalling = false;
+      previousValue = value;
+    }
+    fresh.harmonics[t] = 0;
+  }
+  console.log("  harmonic value per level falls:", harmonicFalling);
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;

@@ -86,7 +86,7 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts", "lattice", "tethers", "capacitance", "harmonics"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
@@ -521,6 +521,46 @@ test("the Tether header tile and progression chip persist after discovery", () =
   assert.match(ui.el.expansions.innerHTML, /Aetheric Tethers/);
   assert.doesNotMatch(ui.el.expansions.innerHTML, /Expansion\s*\[?25\]?/i);
 });
+
+test("the Harmonics panel is a locked teaser until a Capacitor is charged", () => {
+  const fresh = E.createState(1000);
+  const lockedUI = new UI(fresh, anyAction);
+  lockedUI.tab = "harmonics";
+  lockedUI.renderView();
+  const locked = lockedUI.el.view.innerHTML;
+  assert.match(locked, /Aetheric Harmonics/);
+  assert.match(locked, /charge 1 Capacitor/i);
+  assert.doesNotMatch(locked, /buy-harmonic/);
+  assert.doesNotMatch(freshUI_strip(fresh), /Aetheric Harmonics/);
+
+  const s = E.createState(1000);
+  s.weaves = C.CAPACITANCE_UNLOCK_WEAVES;
+  s.gens[0] = 25;
+  s.aether = D("1e1000");
+  s.runAether = s.aether;
+  s.lifeAether = s.aether;
+  s.flux = D("1e1000");
+  s.resonance = D("1e1000");
+  assert.equal(E.buyCapacitor(s, 0).ok, true);
+  E.syncUnlocks(s);
+  const ui = new UI(s, anyAction);
+  ui.tab = "harmonics";
+  ui.renderView();
+  const html = ui.el.view.innerHTML;
+  assert.match(html, /Harmonic Order/);
+  assert.match(html, /data-action="buy-harmonic" data-i="0"/);
+  assert.match(html, /data-action="buy-harmonic" data-i="1"/);
+  assert.match(html, /data-action="buy-harmonic" data-i="2"/);
+  assert.doesNotMatch(html, /Expansion\s*\[?28\]?/i);
+  assertClean(html, "harmonics");
+  assert.match(ui.el.expansions.innerHTML, /Aetheric Harmonics/);
+});
+
+function freshUI_strip(s) {
+  const ui = new UI(s, anyAction);
+  ui.renderView();
+  return ui.el.expansions.innerHTML;
+}
 
 test("panel refreshes patch changed rows instead of replacing the whole view", () => {
   const s = E.createState(1000);

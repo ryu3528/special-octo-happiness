@@ -1,6 +1,78 @@
 # Aetherbound expansion field report
 
-## Expansion 27 — Aetheric Capacitance (current)
+## Expansion 28 — Aetheric Harmonics (current)
+
+Aetheric Harmonics is the layer above Capacitance. Charging the first Capacitor
+reveals it. Every Capacitor level weighted by its tier's milestone depth raises
+a global **Harmonic Order**, and three Resonance Harmonic tracks — Chord,
+Overtone and Cadenza — multiply *all* Aether production by
+`1 + 0.1 × Order × (sum of Harmonic levels)`. Each track costs
+`1e12 × 1e15^level` Aether and `1e4 × 1e5^level` Resonance, both paid atomically;
+the geometric dual price outruns the linear field, so value per price falls at
+every level and every Order depth. The Harmonics Relay charges the cheapest
+affordable Capacitor and tunes one affordable Harmonic per pass, always out of
+reserve. Save version 28 adds the `harmonics` array and the Harmonics Relay; the
+v27 relay flags are remapped by identity so Loom stays final.
+
+This expansion also repaired the Expansion 27 root mismatches: `capacitorMult`
+now uses real milestone steps, `buyCapacitor` uses the shared atomic `charge`
+path, `genMarginalAether` now inherits the tier's Capacitor multiplier so the
+relays and simulator rank generators correctly, and the Capacitance panel no
+longer prints a bogus denominator for an unbounded track.
+
+### Exact verification outcomes
+
+| Check | Result |
+| --- | --- |
+| `npm test` | **611/611 passed, 0 failed, 0 skipped** (599 baseline + 11 new in `test/expansion28.test.js` + 1 UI disclosure test) |
+| `node --test test/expansion28.test.js` | **11/11 passed** |
+| Orphan sweep (exports, DOM IDs, CSS classes, actions) | No orphans; the dead `MODS_CACHE` from Expansion 27 was excised |
+| Save migration (v27 → v28) | Single-step; `harmonics` zeroed; relay flags remapped by identity; forge protection clears levels without a Capacitor |
+
+### Default 24-hour progression run
+
+```bash
+time SIM_SECONDS=86400 npm run simulate
+```
+
+The command completed with exit 0 in about **9 m 30 s** wall-clock. Its final
+state was:
+
+| Metric | Result |
+| --- | ---: |
+| Lifetime Aether | `1.349e7429` |
+| Convergences | `834` |
+| Generator tiers used | `30/30` |
+| Unlock flags | `21/46` |
+| Lattice weaves / milestone power | `353` / `×54.2` |
+| Keystones | `3/3` |
+| Cadences / step | `2/3` / `×1.440` |
+| Anchors / first milestone | `1/3` / `18 units` |
+| Capacitors / levels | `2652 levels across 30 tiers` |
+| First Capacitance unlock | `1 h 37 m` |
+| Harmonics (Chord, Overtone, Cadenza) | `43, 43, 43` |
+| Harmonic Order / global multiplier | `2652` / `×34211.8` |
+| First Harmonic tuning | `1 h 37 m` |
+| Reset milestones: Unbinding / Realization / Confluence / Apotheosis | `5 / 2 / 1 / 1` |
+| Firmaments / Loomshards | `0` / `0` |
+| Aetheric Loom | not reached |
+| Capacitor / Harmonic stagnation probes | `true` / `true` |
+
+The new layer is genuinely reached, unlocked and actively purchased under the
+real bot policy at 1 h 37 m, and it stays live for the remaining ~22 hours. The
+Harmonic stagnation probe confirms value per price falls monotonically at every
+level. No curve retuning or bot-policy change was required; the lifetime
+mantissa is the same exponent as Expansion 27 with a slightly smaller
+coefficient, which is the intended cost of routing Aether and Resonance into the
+new sink.
+
+### Stagnation and numerical hygiene
+
+Every finite-budget probe in the simulator still stagnates, and the new
+Harmonic probe joins them (`harmonic value per level falls: true`). All values
+in the run stayed finite; no `NaN`, `Infinity` or negative balances.
+
+## Expansion 27 — Aetheric Capacitance (previous)
 
 Aetheric Capacitance couples Flux into Aether on every generator tier. Once
 twenty-five Lattice rules are woven, each tier can hold Capacitor levels that
