@@ -35,6 +35,7 @@ const EXPANSIONS = [
   { name: "Core", tag: "Aether cycle", desc: "Generators, upgrades, flux, amplifiers and Ascension.", unlock: null },
   { name: "Event Horizon", tag: "Deep production", desc: "Event Horizon and Paradox Engine extend every run.", unlock: null },
   { name: "Resonance", tag: "Permanent growth", desc: "Harmony, Conduits and Attunements turn every secondary currency back into aether.", unlock: "resonance" },
+  { name: "Aetheric Overdrive", tag: "Run-scoped heat", desc: "Spending aether heats a tier; a hot tier burns brighter until it cools or a reset lets the fire die.", unlock: "overdrive" },
   { name: "Convergence", tag: "Axiom cycle", desc: "Convergence grants Axioms; Aether Laws spend Axioms and aether together.", unlock: "axioms" },
   { name: "Aetheric Lattice", tag: "Milestone power", desc: "Weaves, Keystones, Cadence and Anchor reshape the generator curve.", unlock: "lattice" },
   { name: "Aetheric Seeds", tag: "Starting breadth", desc: "Permanent plantings sprout as generator units on every reset, keeping milestones and cross-tier links alive.", unlock: "seeds" },
@@ -126,6 +127,12 @@ const HEADER_FIELDS = [
     `${fmtInt(E.tideTotal(s))} dammed` },
   { key: "tideSub", node: "tideSub", group: "res-tides", unlock: "tides", value: (s) =>
     `${fmtInt(E.tideReadyCount(s))}/${fmtInt(C.GEN_COUNT)} basins full` },
+  { key: "overdrive", node: "overdrive", group: "res-overdrive", unlock: "overdrive", value: (s) =>
+    `×${fmt(E.overdriveBestMult(s))}` },
+  { key: "overdriveSub", node: "overdriveSub", group: "res-overdrive", unlock: "overdrive", value: (s) => {
+      const h = E.heatTotal(s);
+      return h > 0 ? `${fmtInt(Math.floor(h))} heat banked` : "cold";
+    } },
   { key: "convection", node: "convection", group: "res-convection", unlock: "convection", value: (s) =>
     `×${fmt(E.convectionBestMult(s))}` },
   { key: "convectionSub", node: "convectionSub", group: "res-convection", unlock: "convection", value: (s) =>
@@ -1082,7 +1089,7 @@ export class UI {
     const anchors = E.anchorsOf(s);
     let h = `<h2>Generators</h2><p class="hint">Buy generators with aether. They produce aether and a little flux every second. Milestones begin at ${fmtInt(first)} units and then every ×${fmt(step)} units: each milestone reached multiplies that tier's output x${fmt(power)}, and the price of the next unit still grows ${C.GEN_COST_MULT}x.${
       weaves > 0 ? ` Your Aetheric Lattice has raised that milestone from x${C.GEN_MILESTONE_POWER} across ${fmtInt(weaves)} weaves.` : ""
-    }${cadences > 0 ? ` ${fmtInt(cadences)} cadence level${cadences === 1 ? "" : "s"} tighten the spacing from ×${C.GEN_MILESTONE_STEP}.` : ""}${anchors > 0 ? ` ${fmtInt(anchors)} anchor level${anchors === 1 ? "" : "s"} lower the first milestone from ${C.GEN_MILESTONE_FIRST} units.` : ""}</p>`;
+    }${cadences > 0 ? ` ${fmtInt(cadences)} cadence level${cadences === 1 ? "" : "s"} tighten the spacing from ×${C.GEN_MILESTONE_STEP}.` : ""}${anchors > 0 ? ` ${fmtInt(anchors)} anchor level${anchors === 1 ? "" : "s"} lower the first milestone from ${C.GEN_MILESTONE_FIRST} units.` : ""}${this._unlocked("overdrive") ? ` Aetheric Overdrive: buying units, upgrades or conduits heats that tier (up to ×${fmt(1 + C.HEAT_POWER * Math.sqrt(C.HEAT_MAX))} aether at full heat); heat cools every second and dies on any reset, so feed one tier or let it cool.` : ""}</p>`;
     h += this._deeperTierNote();
     for (let i = 0; i < C.GEN_COUNT; i++) {
       const g = C.GENERATORS[i];
@@ -1097,6 +1104,10 @@ export class UI {
         : "";
       const nextLine = next === null ? "all milestones reached" : `next milestone at ${fmtInt(next)} units`;
       const conduit = s.conduits[i] > 0 ? ` · conduit x${fmt(E.conduitAetherMult(s, i))}` : "";
+      const heat = this._unlocked("overdrive") ? E.heatOf(s, i) : 0;
+      const heatLine = heat > 0
+        ? `overdrive ×${fmt(E.overdriveMult(s, i))} · heat ${fmtInt(Math.floor(heat))}/${C.HEAT_MAX}`
+        : "";
       h += row({
         title: `${g.name}`,
         count: `x${fmtInt(s.gens[i])}`,
@@ -1104,7 +1115,9 @@ export class UI {
         subs: [
           `+${fmt(out)} aether/s${g.flux ? ` · +${fmt(fluxOut)} flux/s` : ""}${conduit}${milestone}`,
           nextLine,
+          heatLine,
         ],
+        parts: heat > 0 ? { layer: "overdrive" } : {},
         afford,
         actions: `<button data-action="buy-gen" data-i="${i}" ${afford ? "" : "disabled"}>Buy ${fmt(cost)}</button>
           <button data-action="buy-gen-max" data-i="${i}" ${afford ? "" : "disabled"}>Max</button>`,
@@ -1536,7 +1549,7 @@ export class UI {
       });
     }
     const relayOwned = E.relayOwned(s, "tide");
-    let h = `<h2>Aetheric Tides</h2>\n      <p class="hint">Each generator tier has a basin. While it fills, ${fmt(C.TIDE_FLUX_FRACTION * 100)}% of that tier's raw Flux is impounded instead of being spent, so a basin charges with run time and is wiped by resets. A full basin can be dammed for a permanent ×(1 + ${C.TIDE_POWER} per level) to that tier's Aether and Flux, and the basin restarts empty. Each basin fills on a fixed clock, so what a tide buys is the permanent lift to that tier's output.</p>\n      <p class="hint">Damming costs Aether, banked Flux and Resonance, each grown geometrically. The Tidal Relay ${relayOwned ? "is installed: it dams one full basin per pass out of reserve, and resets still wipe unfilled basins." : "dams one full basin per pass out of reserve once installed."}</p>`;
+    let h = `<h2>Aetheric Tides</h2>\n      <p class="hint">Each generator tier has a basin. While it fills, ${fmt(C.TIDE_FLUX_FRACTION * 100)}% of that tier's raw Flux is impounded instead of being spent, so a basin charges with run time. Fill survives Ascension, Singularity, Transcendence and Convergence, and is emptied only by Unbinding and deeper resets. A full basin can be dammed for a permanent ×(1 + ${C.TIDE_POWER} per level) to that tier's Aether and Flux, and the basin restarts empty. Each basin fills on a fixed clock, so what a tide buys is the permanent lift to that tier's output.</p>\n      <p class="hint">Damming costs Aether, banked Flux and Resonance, each grown geometrically. The Tidal Relay ${relayOwned ? "is installed: it dams one full basin per pass out of reserve." : "dams one full basin per pass out of reserve once installed."}</p>`;
     let shown = 0;
     for (let i = 0; i < C.GEN_COUNT; i++) {
       const level = E.tideLevel(s, i);
@@ -2174,6 +2187,15 @@ export class UI {
         subs: [
           `${fmtInt(E.breachLevels(s))}/${C.BREACH_COUNT} conduits · global aether ×${fmt(E.breachMult(s))}`,
         ],
+      });
+    }
+    if (this._unlocked("overdrive")) {
+      h += row({
+        title: "Aetheric Overdrive",
+        subs: [
+          `hottest tier ×${fmt(E.overdriveBestMult(s))} · ${fmtInt(Math.floor(E.heatTotal(s)))} heat banked this run`,
+        ],
+        parts: { layer: "overdrive" },
       });
     }
     if (this._unlocked("tethers")) {

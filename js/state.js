@@ -128,6 +128,12 @@
  *    the Seeding Relay in the Resonance purchase group. The frozen v32 relay
  *    layout is remapped by identity, so Loom stays final and Realization stays
  *    the final legacy slot. Older saves start with empty basins.
+ *  - v34 adds Aetheric Overdrive (`heat`, run-scoped per-tier purchase heat)
+ *    and converts Tide basin charge from an absolute Decimal (`tideCharge`)
+ *    to a scale-free fill fraction (`tideFill`, 0..1): a v33 basin's fraction
+ *    is derived against its tier's capacity at load, so accumulated progress
+ *    carries over exactly and thereafter survives shallow resets. No relay
+ *    layout changes. Older saves start cold with empty basins.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -163,14 +169,13 @@ function safeArr(v, len, max = 1e9) {
   return out;
 }
 
-/** Sanitize a Decimal array (run-scoped basin charge), clamping to `max`. */
-function safeDecArr(v, len, max = null) {
+/** Sanitize a fill-fraction array (Tide basins), clamping each entry to 0..1. */
+function safeFracArr(v, len) {
   const a = Array.isArray(v) ? v : [];
   const out = new Array(len);
   for (let i = 0; i < len; i++) {
-    let d = safeDec(a[i]);
-    if (max !== null && d.gt(max(i))) d = max(i);
-    out[i] = d;
+    const n = Number(a[i]);
+    out[i] = Number.isFinite(n) && n > 0 ? Math.min(1, n) : 0;
   }
   return out;
 }
@@ -782,6 +787,15 @@ function migrateV32(o) {
   };
 }
 
+/** v33 -> v34: add Overdrive heat; Tide fill fractions are derived on load. */
+function migrateV33(o) {
+  return {
+    ...o,
+    v: 34,
+    heat: new Array(C.GEN_COUNT).fill(0),
+  };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
@@ -801,6 +815,7 @@ const MIGRATIONS = Object.freeze({
   30: migrateV30,
   31: migrateV31,
   32: migrateV32,
+  33: migrateV33,
 });
 
 /**
@@ -927,8 +942,11 @@ export function serialize(state) {
     tides: Array.isArray(state.tides)
       ? state.tides.slice()
       : new Array(C.GEN_COUNT).fill(0),
-    tideCharge: Array.isArray(state.tideCharge) && state.tideCharge.length === C.GEN_COUNT
-      ? state.tideCharge.map((d) => (d instanceof Decimal ? d.toJSON() : 0))
+    tideFill: Array.isArray(state.tideFill) && state.tideFill.length === C.GEN_COUNT
+      ? state.tideFill.map((n) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.min(1, n) : 0))
+      : new Array(C.GEN_COUNT).fill(0),
+    heat: Array.isArray(state.heat)
+      ? state.heat.slice()
       : new Array(C.GEN_COUNT).fill(0),
     tethers: Array.isArray(state.tethers)
       ? state.tethers.slice()
@@ -1123,19 +1141,40 @@ export function deserialize(raw) {
     ? safeArr(o.seeds, C.GEN_COUNT, C.SEED_MAX_LEVELS)
     : new Array(C.GEN_COUNT).fill(0);
   if (!seedsEarned) s.unlocks.seeds = 0;
-  // Tides are permanent levels plus run-scoped basin charge, earned by the
+  // Tides are permanent levels plus scale-free basin fill, earned by the
   // first Unbinding. A persisted disclosure flag is evidence (a deeper reset
-  // wipes the Unbinding counter); charge is clamped to each basin's capacity
-  // and cleared entirely on a save that has not earned the layer.
+  // wipes the Unbinding counter); fill is clamped to 0..1 and cleared
+  // entirely on a save that has not earned the layer. A v33 payload's
+  // absolute `tideCharge` is converted against each tier's current capacity,
+  // so its accumulated fraction carries over exactly.
   const tidesEarned = s.unbind >= C.TIDES_UNLOCK_UNBIND ||
     !!s.unlocks.tides || s.essenceTotal.gt(0) || s.essence.gt(0);
   s.tides = tidesEarned
     ? safeArr(o.tides, C.GEN_COUNT, C.TIDE_MAX_LEVELS)
     : new Array(C.GEN_COUNT).fill(0);
-  s.tideCharge = tidesEarned
-    ? safeDecArr(o.tideCharge, C.GEN_COUNT, (i) => tideCapacity(s, i))
-    : new Array(C.GEN_COUNT).fill(D(0));
+  if (!tidesEarned) {
+    s.tideFill = new Array(C.GEN_COUNT).fill(0);
+  } else if (Array.isArray(o.tideFill)) {
+    s.tideFill = safeFracArr(o.tideFill, C.GEN_COUNT);
+  } else {
+    const legacy = Array.isArray(o.tideCharge) ? o.tideCharge : [];
+    s.tideFill = Array.from({ length: C.GEN_COUNT }, (_, i) => {
+      const cap = tideCapacity(s, i);
+      if (cap.isZero()) return 0;
+      const frac = safeDec(legacy[i]).div(cap).toNumber();
+      return Number.isFinite(frac) && frac > 0 ? Math.min(1, frac) : 0;
+    });
+  }
   if (!tidesEarned) s.unlocks.tides = 0;
+  // Overdrive heat is run-scoped, earned at the first Transcendence. A save
+  // that has not earned it cannot claim banked heat; earned heat is clamped
+  // to the cap and quarantined if non-finite or negative.
+  const heatEarned = s.trans >= C.OVERDRIVE_UNLOCK_TRANSCEND ||
+    !!s.unlocks.overdrive || s.echoTotal.gt(0) || s.echoes.gt(0);
+  s.heat = heatEarned
+    ? safeArr(o.heat, C.GEN_COUNT, C.HEAT_MAX)
+    : new Array(C.GEN_COUNT).fill(0);
+  if (!heatEarned) s.unlocks.overdrive = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

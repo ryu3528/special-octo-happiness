@@ -28,18 +28,21 @@ const runFor = (s, seconds) => {
   }
 };
 
-test("the save format is v33 and a v32 payload migrates with empty basins", () => {
-  assert.equal(C.SAVE_VERSION, 33);
+test("the save format is v34 and a v32 payload migrates with empty basins", () => {
+  assert.equal(C.SAVE_VERSION, 34);
   const s = fresh();
   const v32 = JSON.parse(serialize(s));
   v32.v = 32;
   delete v32.tides;
   delete v32.tideCharge;
+  delete v32.tideFill;
+  delete v32.heat;
   const back = deserialize(JSON.stringify(v32));
   assert.ok(back, "v32 payload must load");
   assert.equal(back.tides.length, C.GEN_COUNT);
   assert.ok(back.tides.every((level) => level === 0));
-  assert.ok(back.tideCharge.every((d) => d.isZero()));
+  assert.ok(back.tideFill.every((f) => f === 0));
+  assert.ok(back.heat.every((h) => h === 0));
   assert.equal(C.RELAYS[C.RELAYS.length - 1].id, "loom", "Loom stays the final relay");
   assert.ok(C.RELAYS.findIndex((r) => r.id === "tide") > C.RELAYS.findIndex((r) => r.id === "seed"));
 });
@@ -102,27 +105,38 @@ test("combined Prism and Tide diversion never drives Flux negative", () => {
   assert.ok(!E.fluxPS(s).isNegative(), "fluxPS stays non-negative under heavy tides");
 });
 
-test("a payable dam holds shallow resets only during the first run window", () => {
+test("basin fill survives shallow resets and is wiped at Unbinding", () => {
   const s = tidesLive(5);
-  s.runSeconds = 0;
-  assert.equal(E.tideHoldsReset(s), true, "a payable dam holds shallow resets at run start");
-  s.runSeconds = C.TIDE_HOLD_SECONDS;
-  assert.equal(E.tideHoldsReset(s), false, "the hold is bounded by run age");
-  s.runSeconds = 0;
-  s.aether = D(0);
-  assert.equal(E.tideHoldsReset(s), false, "an unpayable dam never holds a reset");
+  runFor(s, 60);
+  const filled = E.tideFillOf(s, 5);
+  assert.ok(filled > 0 && filled < 1, "basin partially fills over a run");
+  // A shallow reset (Ascension) rebuilds the run but keeps the fraction.
+  s.runAether = D("1e20");
+  const r = E.ascend(s);
+  assert.equal(r.ok, true);
+  assert.equal(E.tideFillOf(s, 5), filled, "shallow reset preserves basin fill");
+  // Unbinding and deeper wipe it.
+  s.gens[5] = 10;
+  s.tideFill[5] = filled;
+  s.axiomTotal = D("1e500");
+  assert.equal(E.canUnbind(s), true);
+  assert.equal(E.unbind(s).ok, true);
+  assert.equal(E.tideFillOf(s, 5), 0, "Unbinding empties every basin");
+  assert.equal(E.tideHoldsReset, undefined, "the reset-hold workaround is excised");
 });
 
-test("tampered basin charge is sanitized on load", () => {
+test("tampered basin fill is sanitized on load", () => {
   const s = tidesLive(5);
   const raw = JSON.parse(serialize(s));
-  raw.tideCharge[5] = { m: "NaN", e: 0 };
-  raw.tideCharge[6] = -12345;
+  raw.tideFill[5] = "NaN";
+  raw.tideFill[6] = -12345;
+  raw.tideFill[7] = 42;
   raw.tides[5] = -3;
   const back = deserialize(JSON.stringify(raw));
   assert.ok(back, "tampered save must still load");
-  assert.ok(!/NaN|Infinity/.test(back.tideCharge[5].toString()), "NaN charge is quarantined");
-  assert.ok(!back.tideCharge[6].isNegative(), "negative charge is quarantined");
+  assert.equal(back.tideFill[5], 0, "NaN fill is quarantined");
+  assert.equal(back.tideFill[6], 0, "negative fill is quarantined");
+  assert.equal(back.tideFill[7], 1, "oversize fill clamps to full");
   assert.ok(back.tides[5] >= 0, "negative level is quarantined");
 });
 

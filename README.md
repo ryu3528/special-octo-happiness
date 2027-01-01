@@ -14,7 +14,7 @@ The game saves to `localStorage` every ten seconds and on `beforeunload`. Return
 
 The main navigation is deliberately limited to five workspaces:
 
-- **Produce** — Generators, Upgrades, Amplifier, and Flux sections.
+- **Produce** — Generators (with Aetheric Overdrive heat once earned), Upgrades, Amplifier, and Flux sections.
 - **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice with Keystones, Cadence, Anchor, Aetheric Tethers, Aetheric Capacitance, Aetheric Harmonics, Aetheric Convection, Aetheric Prisms and the Growing Breach, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, Firmament Edicts, and Loom Edicts.
 - **Automation** — every Relay in one place.
 - **Resets** — the complete reset ladder, shallowest to deepest.
@@ -33,6 +33,7 @@ Produce and Permanent use a second scrollable section bar instead of adding more
 - Thirty **Generators** produce Aether and Flux. Their unit costs grow ×1.15 against linear unit output.
 - Every 25 units of a tier doubles that tier's **count milestone** threshold (25, 50, 100, …), and each milestone reached multiplies that tier's output ×1.25. The exponential unit price still outruns the milestone power law, so the marginal value of a unit keeps falling. The **Aetheric Lattice** (below) rewrites this rule instead of adding another multiplier; Cadence also tightens its threshold spacing, Anchor lowers where the ladder starts, and Tethers carry a predecessor tier's milestones into the tier above.
 - **Upgrades** triple a tier for a price that grows ×10.
+- **Aetheric Overdrive** (after your first Transcendence): buying units, upgrades or conduits heats that tier, multiplying its Aether by up to ×5 at full heat. Heat cools every second and dies on any reset, so concentrating purchases keeps a tier burning while spreading them lets every tier cool. Tide basins are the opposite: their fill survives shallow resets and empties only at Unbinding and deeper.
 - **Amplifiers** spend both Aether and Flux to double all Aether.
 - **Condense** converts Flux directly into 30 seconds of Aether production. Its Flux price grows ×1.5 after every use in a run, so stockpiles buy only logarithmically many conversions.
 - **Resonators** are bought with Aether and produce permanent Resonance; their ten tiers reach from the first minutes to the deep ladder.
