@@ -42,6 +42,7 @@ const EXPANSIONS = [
   { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence.", unlock: "essence" },
   { name: "Equilibrium", tag: "Nova cycle", desc: "Vows spend banked Essence; Realization restarts every ladder for Novae.", unlock: "novae" },
   { name: "Aetheric Convection", tag: "Stack-depth output", desc: "Every Convection level multiplies a tier by the depth of its own Upgrade and Conduit stack.", unlock: "convection" },
+  { name: "Aetheric Prisms", tag: "Cross-tier routing", desc: "Route one source tier's Flux into the next tier as Aether; switching routes changes the whole economy.", unlock: "prisms" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
   { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth.", unlock: "aeons" },
   { name: "Apotheosis", tag: "Luminary cycle", desc: "This reset grants Luminaries; Accords spend Aether and Luminaries for permanent growth.", unlock: "luminaries" },
@@ -119,6 +120,10 @@ const HEADER_FIELDS = [
     `×${fmt(E.convectionBestMult(s))}` },
   { key: "convectionSub", node: "convectionSub", group: "res-convection", unlock: "convection", value: (s) =>
     `${fmtInt(E.convectionLevels(s))} levels` },
+  { key: "prism", node: "prism", group: "res-prisms", unlock: "prisms", value: (s, now) =>
+    `+${fmt(E.prismAetherPS(s, now))}/s` },
+  { key: "prismSub", node: "prismSub", group: "res-prisms", unlock: "prisms", value: (s) =>
+    `${fmtInt(E.prismCount(s))} links · ${fmtInt(E.prismTotal(s))} levels` },
   { key: "breach", node: "breach", group: "res-breach", unlock: "breach", value: (s) =>
     `×${fmt(E.breachMult(s))}` },
   { key: "breachSub", node: "breachSub", group: "res-breach", unlock: "breach", value: (s) =>
@@ -760,6 +765,7 @@ export class UI {
       capacitance: () => this._capacitance(),
       harmonics: () => this._harmonics(),
       convection: () => this._convection(),
+      prisms: () => this._prisms(),
       breach: () => this._breach(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
@@ -864,6 +870,15 @@ export class UI {
     return false;
   }
 
+  _prismsAffordable() {
+    const s = this.state;
+    if (!this._unlocked("prisms")) return false;
+    for (let i = 1; i < C.GEN_COUNT; i++) {
+      if (E.canPrism(s, i)) return true;
+    }
+    return false;
+  }
+
   _breachAffordable() {
     const s = this.state;
     if (!this._unlocked("breach")) return false;
@@ -874,7 +889,7 @@ export class UI {
   _shopsAffordable() {
     const s = this.state;
     let n = this._tethersAffordable() + (this._convectionAffordable() ? 1 : 0) +
-      (this._breachAffordable() ? 1 : 0);
+      (this._prismsAffordable() ? 1 : 0) + (this._breachAffordable() ? 1 : 0);
     for (const def of SHOPS) {
       if (!this._unlocked(def.unlock)) continue;
       for (let i = 0; i < def.tracks.length; i++) {
@@ -923,6 +938,7 @@ export class UI {
       { id: "capacitance", label: "Capacitance", unlock: "capacitance" },
       { id: "harmonics", label: "Harmonics", unlock: "harmonics" },
       { id: "convection", label: "Convection", unlock: "convection" },
+      { id: "prisms", label: "Prisms", unlock: "prisms" },
       { id: "breach", label: "Breach", unlock: "breach" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
@@ -970,6 +986,7 @@ export class UI {
       return "";
     }
     if (id === "convection") return this._convectionAffordable() ? "1" : "";
+    if (id === "prisms") return this._prismsAffordable() ? "1" : "";
     if (id === "breach") return this._breachAffordable() ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
@@ -1009,6 +1026,7 @@ export class UI {
     if (section === "capacitance") return nav + this._capacitance();
     if (section === "harmonics") return nav + this._harmonics();
     if (section === "convection") return nav + this._convection();
+    if (section === "prisms") return nav + this._prisms();
     if (section === "breach") return nav + this._breach();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
@@ -1608,6 +1626,107 @@ export class UI {
     return h;
   }
 
+  // ---- Aetheric Prisms ----------------------------------------------------
+
+  /**
+   * One active route, with permanent levels on every installed link. Never
+   * installed links collapse into a teaser, but an installed or selected route
+   * stays visible after a reset and is marked dormant until its tiers return.
+   */
+  _prisms() {
+    const s = this.state;
+    if (!this._unlocked("prisms")) {
+      return `<h2>Aetheric Prisms</h2>${row({
+        title: "Aetheric Prisms",
+        count: "Locked",
+        desc: "Realize once to route one source tier's Flux into the next tier as Aether.",
+        subs: ["Only one route is active at a time; levels persist through resets."],
+        locked: true,
+        parts: { layer: "prism" },
+      })}`;
+    }
+    const active = E.prismRoute(s);
+    const activeLevel = E.prismLevel(s, active);
+    const activeDormant = !E.prismEligible(s, active);
+    let h = `<h2>Aetheric Prisms <span class="count">${fmtInt(E.prismTotal(s))} levels</span></h2>
+      <p class="hint">Only the selected route produces. It diverts ${C.PRISM_FLUX_FRACTION * 100}% of the source tier's raw Flux and converts it at the target's base Aether/Flux ratio, raised linearly by its level. Routing reduces Flux available to Amplifiers and Condense; every level costs geometric Aether and Novae, so deeper routes stagnate honestly. Active route: <strong>${C.GENERATORS[active - 1].name} → ${C.GENERATORS[active].name}</strong> (Lv ${fmtInt(activeLevel)}${activeDormant ? " · dormant" : ""}).</p>`;
+    let teased = false;
+    for (let i = 1; i < C.GEN_COUNT; i++) {
+      const source = C.GENERATORS[i - 1];
+      const target = C.GENERATORS[i];
+      const eligible = E.prismEligible(s, i);
+      const level = E.prismLevel(s, i);
+      const isActive = i === active;
+      if (!eligible && level === 0 && !isActive) {
+        if (!teased) {
+          teased = true;
+          const tiers = Number(s.gens[i - 1] > 0) + Number(s.gens[i] > 0);
+          h += row({
+            title: `Next route · ${source.name} → ${target.name}`,
+            count: "Dormant",
+            desc: `Reach both ${source.name} and ${target.name} to open this route.`,
+            subs: [`Progress · ${fmtInt(tiers)}/2 tiers reached`],
+            locked: true,
+            parts: { layer: "prism" },
+          });
+        }
+        continue;
+      }
+
+      const dormant = !eligible;
+      const cost = E.prismCost(s, i);
+      const rate = E.prismConversionRate(s, i);
+      const producing = !dormant && isActive && level > 0;
+      const previewDiverted = dormant
+        ? D(0)
+        : E.genFluxOutput(s, i - 1).mul(D(C.PRISM_FLUX_FRACTION));
+      const actualDiverted = producing ? E.prismDivertedFlux(s) : D(0);
+      const actualConverted = producing ? E.prismRawAetherPS(s) : D(0);
+      const afford = !dormant && E.canPrism(s, i);
+      let flow;
+      let description;
+      let actions;
+      if (dormant) {
+        flow = "Current output: 0 Aether/s; rebuild both adjacent tiers";
+        description = level > 0
+          ? `Dormant: the permanent Lv ${fmtInt(level)} is preserved. Rebuild ${source.name} and ${target.name} to reactivate it.`
+          : `The selected route is dormant. Rebuild ${source.name} and ${target.name} before charging it.`;
+        actions = "<button disabled>Rebuild both tiers</button>";
+      } else {
+        flow = producing
+          ? `${fmt(actualDiverted)} raw Flux/s → ${fmt(actualConverted)} raw Aether/s`
+          : level > 0
+            ? `If routed: ${fmt(previewDiverted)} raw Flux/s → ${fmt(previewDiverted.mul(rate))} raw Aether/s`
+            : "Current output: 0 Aether/s; Charge to activate this route";
+        description = producing
+          ? `Active route: ${fmt(actualDiverted)} raw Flux/s becomes ${fmt(actualConverted)} raw Aether/s at ×${fmt(rate)} exchange.`
+          : isActive
+            ? "This route is selected but uncharged, so it produces nothing until Charge."
+            : level > 0
+              ? "This charged route is inactive. Select it to make its conversion the only active Prism stream."
+              : "Charge to install the first level; routing alone does not produce Aether.";
+        const routeButton = isActive
+          ? ""
+          : `<button data-action="route-prism" data-i="${i}">Route</button>`;
+        actions = `${routeButton}<button data-action="buy-prism" data-i="${i}" ${afford ? "" : "disabled"}>Charge</button>`;
+      }
+      h += row({
+        title: `${source.name} → ${target.name}`,
+        count: `Lv ${fmtInt(level)}${isActive ? " · ACTIVE" : ""}${dormant ? " · DORMANT" : ""}`,
+        desc: description,
+        subs: [
+          `Cost: ${fmt(cost.aether)} aether + ${fmt(cost.novae)} Novae`,
+          flow,
+        ],
+        afford,
+        actions,
+        locked: dormant,
+        parts: { layer: "prism" },
+      });
+    }
+    return h;
+  }
+
   // ---- Growing Breach -----------------------------------------------------
 
   /**
@@ -1872,6 +1991,16 @@ export class UI {
         ],
       });
     }
+    if (this._unlocked("prisms")) {
+      const active = E.prismRoute(s);
+      h += row({
+        title: "Aetheric Prisms",
+        subs: [
+          `${fmtInt(E.prismCount(s))}/${fmtInt(C.GEN_COUNT - 1)} links · ${fmtInt(E.prismTotal(s))} levels`,
+          `Active: ${C.GENERATORS[active - 1].name} → ${C.GENERATORS[active].name} · ${fmt(E.prismAetherPS(s, now))} Aether/s`,
+        ],
+      });
+    }
     if (this._unlocked("breach")) {
       h += row({
         title: "Growing Breach",
@@ -1916,7 +2045,7 @@ export class UI {
 const PERMANENT_ORDER = [
   "res", "conduits", "attune", "laws", "lattice", "tethers", "capacitance",
   "harmonics",
-  "vows", "convection", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
+  "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
   "seals", "mandates", "crests", "crowns", "mirrors", "verdicts",
   "firmamentEdicts", "loomEdicts",
 ];

@@ -86,12 +86,38 @@ function assertClean(html, where) {
   assert.ok(html.length > 0, `${where} rendered an empty panel`);
 }
 
-const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts", "lattice", "tethers", "capacitance", "harmonics", "convection", "breach"];
+const TABS = ["produce", "permanent", "automation", "resets", "records", "gens", "upgs", "conduits", "amps", "flux", "res", "attune", "laws", "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils", "seals", "mandates", "crests", "crowns", "mirrors", "verdicts", "firmamentEdicts", "loomEdicts", "lattice", "tethers", "capacitance", "harmonics", "convection", "prisms", "breach"];
 const MAIN_TABS = ["produce", "permanent", "automation", "resets", "records"];
 
 test("every tab renders cleanly at the start of the game", () => {
   const s = E.createState(1000);
   for (const tab of TABS) assertClean(render(s, tab), `fresh/${tab}`);
+});
+
+test("an uncharged active Prism route reports zero instead of phantom flow", () => {
+  const s = E.createState(1000);
+  s.realize = 1;
+  s.unlocks.prisms = 1;
+  s.gens[0] = 100;
+  s.gens[1] = 40;
+  s.prismRoute = 1;
+  const html = render(s, "prisms");
+  assertClean(html, "uncharged prism");
+  assert.match(html, /Current output: 0 Aether\/s; Charge to activate this route/);
+  assert.doesNotMatch(html, /raw Flux\/s becomes/);
+});
+
+test("installed Prism routes remain visible and dormant after a reset", () => {
+  const s = E.createState(1000);
+  s.realize = 1;
+  s.unlocks.prisms = 1;
+  s.prisms[5] = 3;
+  s.prismRoute = 5;
+  const html = render(s, "prisms");
+  assertClean(html, "dormant prism");
+  assert.match(html, /Lv 3 · ACTIVE · DORMANT/);
+  assert.match(html, /permanent Lv 3 is preserved/);
+  assert.match(html, /Current output: 0 Aether\/s; rebuild both adjacent tiers/);
 });
 
 test("every tab renders cleanly mid-run", () => {

@@ -1505,6 +1505,8 @@ const UNLOCK_RULES = [
   // deeper reset that wipes the Realization counter leaves the layer unlocked.
   { id: "convection", label: "Aetheric Convection", need: "Realize once",
     when: (s) => s.realize > 0 || s.novaTotal.gt(0) || s.novae.gt(0) },
+  { id: "prisms", label: "Aetheric Prisms", need: "Realize once",
+    when: (s) => s.realize > 0 || s.novaTotal.gt(0) || s.novae.gt(0) },
   { id: "breach", label: "Growing Breach", need: `set ${C.BREACH_UNLOCK_ANCHORS} Lattice Anchors`,
     when: (s) => anchorsOf(s) >= C.BREACH_UNLOCK_ANCHORS },
 ];
@@ -1657,6 +1659,158 @@ function breachReserveCost(state) {
   return cost;
 }
 
+// ---- Aetheric Prisms (permanent cross-tier Flux routing) -----------------
+//
+// A prism link i connects tier i-1 (source) to tier i (target). Only the
+// persisted active route produces. Its level L diverts PRISM_FLUX_FRACTION of
+// the source tier's raw Flux and converts it at the target's base Aether/Flux
+// ratio, multiplied by (1 + PRISM_POWER * L). The tap is deliberately taken
+// before the existing global Flux modifiers: the remaining Flux is multiplied
+// by those modifiers in fluxPS, and the converted Aether is multiplied by the
+// global Aether modifiers in aetherPS. Thus no production stream is counted
+// twice, and the hot path does not recompute every secondary-currency shop.
+
+function assertPrism(i) {
+  if (!Number.isInteger(i) || i < 1 || i >= C.GEN_COUNT) {
+    throw new RangeError(`prism link ${i}`);
+  }
+}
+
+/** Permanent level on link `i`; index zero is inert and is never a link. */
+export function prismLevel(state, i) {
+  if (i === 0) return 0; // index zero is inert, like the Tether track
+  assertPrism(i);
+  return Math.min(C.PRISM_MAX_LEVELS, safeCounter(state.prisms && state.prisms[i]));
+}
+
+/** The single active link, sanitized against a missing or hostile save value. */
+export function prismRoute(state) {
+  const route = safeCounter(state.prismRoute);
+  return route >= 1 && route < C.GEN_COUNT ? route : 1;
+}
+
+/** Prisms are earned by the first Realization and remain disclosed afterward. */
+export function prismUnlocked(state) {
+  return isUnlocked(state, "prisms");
+}
+
+/** Both adjacent tiers must be running, and the source must make Flux. */
+export function prismEligible(state, i) {
+  if (i === 0) return false;
+  assertPrism(i);
+  return safeCounter(state.gens[i - 1]) > 0 && safeCounter(state.gens[i]) > 0 &&
+    C.GENERATORS[i - 1].flux > 0;
+}
+
+const PRISM_AETHER_PRICE = new Map();
+const PRISM_NOVA_PRICE = new Map();
+
+/**
+ * Dual price of the next level on link `i`. The Aether half is anchored to the
+ * target tier's fixed ladder origin, not its current deep unit price. The Nova
+ * half grows geometrically per level and per link, so a route cannot be swept
+ * while its conversion benefit grows only linearly.
+ */
+export function prismCost(state, i) {
+  assertPrism(i);
+  const level = prismLevel(state, i);
+  const origin = D(C.GENERATORS[i].baseCost)
+    .mul(D(C.GEN_COST_MULT).pow(C.GEN_MILESTONE_FIRST));
+  return {
+    aether: origin
+      .mul(D(C.PRISM_AETHER_BASE))
+      .mul(cachedPow(PRISM_AETHER_PRICE, 1024, `a|${level}`,
+        C.PRISM_AETHER_MULT, level)),
+    novae: D(C.PRISM_NOVA_BASE)
+      .mul(cachedPow(PRISM_NOVA_PRICE, 1024, `n|${level}`,
+        C.PRISM_NOVA_MULT, level))
+      .mul(cachedPow(PRISM_NOVA_PRICE, 1024, `t|${i - 1}`,
+        C.PRISM_NOVA_TIER_MULT, i - 1)),
+  };
+}
+
+export function canPrism(state, i) {
+  if (!prismUnlocked(state) || !prismEligible(state, i)) return false;
+  assertPrism(i);
+  if (prismLevel(state, i) >= C.PRISM_MAX_LEVELS) return false;
+  const cost = prismCost(state, i);
+  return state.aether.gte(cost.aether) && state.novae.gte(cost.novae);
+}
+
+/** Select an eligible route. A level-zero route may be prepared before charging. */
+export function routePrism(state, i) {
+  if (!prismUnlocked(state)) return { ok: false, reason: "locked" };
+  if (i === 0) return { ok: false, reason: "eligible" };
+  assertPrism(i);
+  if (!prismEligible(state, i)) return { ok: false, reason: "eligible" };
+  state.prismRoute = i;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.prisms = 1;
+  return { ok: true };
+}
+
+/** Charge both currencies atomically and make the purchased link active. */
+export function buyPrism(state, i) {
+  if (!prismUnlocked(state)) return { ok: false, reason: "locked" };
+  if (i === 0) return { ok: false, reason: "eligible" };
+  assertPrism(i);
+  if (!prismEligible(state, i)) return { ok: false, reason: "eligible" };
+  const level = prismLevel(state, i);
+  if (level >= C.PRISM_MAX_LEVELS) return { ok: false, reason: "cap" };
+  const cost = prismCost(state, i);
+  if (state.aether.lt(cost.aether) || state.novae.lt(cost.novae)) {
+    return { ok: false, reason: "resources" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "novae", cost.novae);
+  if (!Array.isArray(state.prisms)) state.prisms = new Array(C.GEN_COUNT).fill(0);
+  state.prisms[i] = level + 1;
+  state.prismRoute = i;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.prisms = 1;
+  return { ok: true, cost };
+}
+
+/** Total installed levels and the number of links with at least one level. */
+export function prismTotal(state) {
+  if (!Array.isArray(state.prisms)) return 0;
+  let total = 0;
+  for (let i = 1; i < C.GEN_COUNT; i++) total += prismLevel(state, i);
+  return total;
+}
+
+export function prismCount(state) {
+  if (!Array.isArray(state.prisms)) return 0;
+  let count = 0;
+  for (let i = 1; i < C.GEN_COUNT; i++) if (prismLevel(state, i) > 0) count++;
+  return count;
+}
+
+/** Aether gained per unit of diverted Flux on link `i`, before global Aether. */
+export function prismConversionRate(state, i) {
+  assertPrism(i);
+  const target = C.GENERATORS[i];
+  const base = target.flux > 0
+    ? D(target.aether).div(D(target.flux))
+    : D(C.PRISM_FALLBACK_RATE);
+  return base.mul(D(1).add(D(C.PRISM_POWER).mul(prismLevel(state, i))));
+}
+
+/** Raw Flux diverted by the active route, or zero when it is not running. */
+export function prismDivertedFlux(state) {
+  if (!prismUnlocked(state)) return D(0);
+  const i = prismRoute(state);
+  if (prismLevel(state, i) === 0 || !prismEligible(state, i)) return D(0);
+  return genFluxOutput(state, i - 1).mul(D(C.PRISM_FLUX_FRACTION));
+}
+
+/** Raw Aether produced by the active prism, before global Aether multipliers. */
+export function prismRawAetherPS(state) {
+  const diverted = prismDivertedFlux(state);
+  if (diverted.isZero()) return D(0);
+  return diverted.mul(prismConversionRate(state, prismRoute(state)));
+}
+
 // ---- Relays (permanent automation) ---------------------------------------
 
 const RELAY_INDEX = Object.fromEntries(C.RELAYS.map((r, i) => [r.id, i]));
@@ -1806,7 +1960,13 @@ export function baseAetherPS(state) {
 }
 
 export function aetherPS(state, now = Date.now()) {
-  return baseAetherPS(state).mul(globalMult(state, now));
+  const global = globalMult(state, now);
+  return baseAetherPS(state).add(prismRawAetherPS(state)).mul(global);
+}
+
+/** Final Aether contribution of the active prism, for the panel and telemetry. */
+export function prismAetherPS(state, now = Date.now()) {
+  return prismRawAetherPS(state).mul(globalMult(state, now));
 }
 
 /** Flux per second. Scales with generators, conduits and a mild amplifier bonus. */
@@ -1816,7 +1976,11 @@ export function fluxPS(state) {
     if (!state.gens[i] || C.GENERATORS[i].flux === 0) continue;
     total = total.add(genFluxOutput(state, i));
   }
-  return total
+  // A prism taps raw source Flux before the global Flux modifiers. The
+  // subtraction is bounded by the source tier's own contribution, so the
+  // remaining Flux stream can never become negative.
+  const diverted = prismDivertedFlux(state);
+  return total.sub(diverted)
     .mul(D(1).add(D(0.25).mul(state.amp)))
     .mul(resonanceMods(state).flux)
     .mul(attunementMods(state).flux)
@@ -2497,6 +2661,8 @@ export function createState(now = Date.now()) {
     anchorCycle: 0,
     tethers: new Array(C.GEN_COUNT).fill(0),
     breaches: new Array(C.BREACH_COUNT).fill(0),
+    prisms: new Array(C.GEN_COUNT).fill(0),
+    prismRoute: 1,
     unlocks: {},
     condenses: 0,
     surgeEnd: 0,
