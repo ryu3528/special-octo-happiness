@@ -1,6 +1,128 @@
 # Aetherbound code audit
 
-## Expansion 28 — Aetheric Harmonics (current)
+## Expansion 29 — Aetheric Convection (current)
+
+### Read before wiring
+
+Re-inspected `package.json`, `ARCHITECTURE.md`, `README.md`, `AUDIT.md`,
+`FIELD_REPORT.md`, `js/decimal.js`, `js/format.js`, `js/config.js`,
+`js/engine.js`, `js/state.js`, `js/ui.js`, `js/main.js`, `index.html`,
+`css/style.css`, `tools/serve.mjs`, `tools/simulate.mjs`, `test/relay-fixtures.js`,
+`test/expansion28.test.js` and `test/ui.test.js`. `ARCHITECTURE.md` was the
+living map for the run and is updated at the end of this section's work. The
+server's `fileURLToPath` handling and localhost logging are untouched.
+
+### Pre-implementation sweep
+
+- **Orphan scan (scripted this time, not eyeballed).** Every `export function` in
+  `js/*.js` was cross-referenced against the other modules, the tests, the tools,
+  and `index.html`: **zero unreferenced exports**. Every CSS `#id` and `.class`
+  selector was cross-referenced against `js/ui.js`, `js/main.js` and
+  `index.html`: **zero stranded selectors**. Every literal `data-action` in
+  `js/ui.js` has a handler in `js/main.js` (the only unmatched names are the
+  `buy-${track}` template families that are assembled at runtime).
+- **Historical fixtures were reaching into the live registry.**
+  `test/relay-fixtures.js` now holds frozen literal layouts for v10–v19, v25, v27
+  and v28; inserting a relay into `C.RELAYS` can no longer silently rewrite a
+  historical migration fixture.
+- **A historical test asserted a version, not an outcome.**
+  `test/expansion28.test.js` asserted `back.v === 28` after `deserialize`, which
+  is false by construction once the chain lands on a newer `SAVE_VERSION`. It now
+  asserts `back.v === C.SAVE_VERSION` plus the outcome (Loom owns its flag,
+  Harmonics starts off), so every future save version cannot break it again.
+- **The ablation knob was not a matched control.** `SIM_CONVECTION=0` disabled the
+  bot's manual Convection purchases but still let it buy the Convection Relay, so
+  the "without Convection" run was not actually without Convection. The bot now
+  skips that relay under the knob, which is what makes the A/B below honest.
+- **Verb consistency.** The new purchase action shipped as "Cool"; every other
+  layer uses a verb tied to its mechanic (Charge, Tune, Link, Weave), so it is now
+  **Stoke**, including the three toasts.
+- **Header rail order.** The new tile was inserted between Lattice and Tethers;
+  it now sits after Tethers, matching the order the layers actually unlock in.
+
+### New mechanic: Aetheric Convection
+
+A permanent, per-tier amplifier paid for **depth** — the Upgrade/Conduit stack
+that already prices a tier's next unit. Geometry:
+
+```text
+depth(i) = log10(1 + UPG_POWER^upgrades(i) x conduitPower(i)^conduits(i))
+output(i) = ... x (1 + CONVECTION_POWER x level(i) x depth(i))
+```
+
+| Constant | Value | Role |
+|---|---|---|
+| `CONVECTION_POWER` | `0.01` | Lift per level per unit of depth |
+| `CONVECTION_AETHER_BASE / _MULT` | `1e6` / `1e6` | Aether price = `genUnitCost(i) x base x mult^level` |
+| `CONVECTION_RESONANCE_BASE / _MULT` | `1e8` / `1e6` | Resonance price = `base x mult^level` |
+| `CONVECTION_MAX_LEVELS` | `1e6` | Tamper clamp for the array |
+| `CONVECTION_RELAY_RESERVE` / `_LEVELS` | `100` / `1` | Reserve multiple on both banks, levels per automation pass |
+
+- Depth is evaluated in log space (`log > 15` keeps the log itself), so a
+  4000-level Conduit stack costs one multiplication and cannot reach `Infinity`;
+  shallow stacks are evaluated exactly so the panel and tests can check them.
+- The Aether half is anchored to `genUnitCost(i)`, so a level is always priced
+  against the ladder it amplifies and follows the deep ladder forever.
+- Both prices are geometric (`1e6^level`), the effect is linear in level and
+  logarithmic in depth, so **value per level falls at every depth**. No softcap,
+  no second multiplier stacked to hide a curve: levels are unbounded and honest.
+- `convectionMult` folds into `genAetherOutput` and `genMarginalAether`, so the
+  panels, the relays, the simulator and the economy cannot disagree. It returns
+  a shared `D(1)` for the (common) zero-level case, so the 30-tier hot path pays
+  nothing until the layer is earned.
+- Gated by the first Realization (`realize > 0 || novaTotal > 0 || novae > 0 ||
+  unlocks.convection`); the deserializer clears levels and relay ownership
+  without one of those proofs.
+
+### Save migration
+
+- **v28 → v29** adds `convection` (length `GEN_COUNT`, zero by default) and the
+  Convection Relay, inserted in the Nova group immediately before Realization.
+- The v28 relay layout is frozen as 29 explicit IDs; `migrateV28` maps flags by
+  identity, so Loom keeps the final slot and Realization shifts from index 27 to
+  28 **with its flag intact** (asserted directly in `test/expansion29.test.js`).
+- `serialize` writes the array; `deserialize` clamps each entry to
+  `CONVECTION_MAX_LEVELS` through `safeArr` and drops unearned claims.
+
+### Verification
+
+- `test/expansion29.test.js`: 12 tests — unlock gating (including the Nova-bank
+  proof), locked no-quote/no-purchase contract, exact shallow depth versus the
+  log-space deep path, linear-in-level-and-depth multiplier, per-tier isolation of
+  the output lift, monotone price growth with falling value per Aether across 20
+  levels, atomic dual-currency charging in both failure directions, cap and
+  hostile-counter clamping, the relay's group placement and reserve behaviour
+  (both directions), the v28 → v29 migration with identity flag remap, save
+  round-trip, and pruning of an unearned flag/levels.
+- `test/ui.test.js`: one new test — locked teaser, header tile + chip appearance,
+  single-dormant-tease discipline, the Stoke action, and a purchase moving the
+  header and the row in the same render.
+- `npm test`: **624 passed, 0 failed, 0 skipped** (611 baseline + 12 new + 1 UI).
+- Default 24-hour run: exit 0 in **87 s** wall-clock (ablation run 89 s).
+
+### Balance record
+
+| Run | Wall clock | Convection | Lifetime Aether | Rungs |
+| --- | ---: | ---: | ---: | --- |
+| `npm run simulate` (default) | 87 s | `1050` levels, `35`/tier, first at 7 h 37 m | `1.278e7434` | 834 Convergences, 1 Realization, 1 Apotheosis |
+| `SIM_CONVECTION=0` (matched control) | 89 s | `0` | `1.349e7429` | identical rungs and counters |
+
+The layer is worth roughly 10^5 lifetime Aether at the 24-hour horizon and buys
+no rung the control did not reach: it accelerates, it does not skip. Both runs
+report `convection value per level falls: true`; no NaN, Infinity or negative
+balance appears in either log.
+
+### Open items
+
+- **DOM rebuilds.** Unchanged from the previous expansions: panel HTML is
+  regenerated on the 400 ms render and only the changed rows are patched into the
+  DOM. The full-rebuild guard remains a known gap, not a completed item.
+- **Tethers remain unexercised (0/87).** The bot's greedy policy never links a
+  Tether inside 24 hours; this is a pre-existing bot/tuning gap tracked in
+  `FIELD_REPORT.md` and is not caused by Convection (the control run reports the
+  same `0/87`).
+
+## Expansion 28 — Aetheric Harmonics
 
 ### Read before wiring
 

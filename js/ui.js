@@ -41,6 +41,7 @@ const EXPANSIONS = [
   { name: "Aetheric Harmonics", tag: "Resonance field", desc: "Every Capacitor level raises the Harmonic Order; three Resonance tracks multiply all Aether.", unlock: "harmonics" },
   { name: "Unbinding", tag: "Essence cycle", desc: "Restart the full Axiom ladder for permanent Essence.", unlock: "essence" },
   { name: "Equilibrium", tag: "Nova cycle", desc: "Vows spend banked Essence; Realization restarts every ladder for Novae.", unlock: "novae" },
+  { name: "Aetheric Convection", tag: "Stack-depth output", desc: "Every Convection level multiplies a tier by the depth of its own Upgrade and Conduit stack.", unlock: "convection" },
   { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth.", unlock: "aeons" },
   { name: "Apotheosis", tag: "Luminary cycle", desc: "This reset grants Luminaries; Accords spend Aether and Luminaries for permanent growth.", unlock: "luminaries" },
   { name: "Zenith", tag: "Zenith cycle", desc: "The reset above Apotheosis grants Zeniths; Decrees spend Aether and Zeniths.", unlock: "zeniths" },
@@ -113,6 +114,10 @@ const HEADER_FIELDS = [
   { key: "lattice", node: "lattice", group: "res-lattice", unlock: "lattice", value: (s) => `×${fmt(E.milestonePower(s))}` },
   { key: "latticeSub", node: "latticeSub", group: "res-lattice", unlock: "lattice", value: (s) =>
     `${fmtInt(E.weavesOf(s))} weaves${E.cadencesOf(s) > 0 ? ` · ${fmtInt(E.cadencesOf(s))} cadence` : ""}${E.anchorsOf(s) > 0 ? ` · ${fmtInt(E.anchorsOf(s))} anchor` : ""}` },
+  { key: "convection", node: "convection", group: "res-convection", unlock: "convection", value: (s) =>
+    `×${fmt(E.convectionBestMult(s))}` },
+  { key: "convectionSub", node: "convectionSub", group: "res-convection", unlock: "convection", value: (s) =>
+    `${fmtInt(E.convectionLevels(s))} levels` },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -749,6 +754,7 @@ export class UI {
       tethers: () => this._tethers(),
       capacitance: () => this._capacitance(),
       harmonics: () => this._harmonics(),
+      convection: () => this._convection(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -842,9 +848,19 @@ export class UI {
     return 0;
   }
 
+  _convectionAffordable() {
+    const s = this.state;
+    if (!this._unlocked("convection")) return false;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      if (s.gens[i] === 0) continue;
+      if (E.canConvection(s, i)) return true;
+    }
+    return false;
+  }
+
   _shopsAffordable() {
     const s = this.state;
-    let n = this._tethersAffordable();
+    let n = this._tethersAffordable() + (this._convectionAffordable() ? 1 : 0);
     for (const def of SHOPS) {
       if (!this._unlocked(def.unlock)) continue;
       for (let i = 0; i < def.tracks.length; i++) {
@@ -892,6 +908,7 @@ export class UI {
       { id: "tethers", label: "Tethers", unlock: "tethers" },
       { id: "capacitance", label: "Capacitance", unlock: "capacitance" },
       { id: "harmonics", label: "Harmonics", unlock: "harmonics" },
+      { id: "convection", label: "Convection", unlock: "convection" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -937,6 +954,7 @@ export class UI {
       }
       return "";
     }
+    if (id === "convection") return this._convectionAffordable() ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -974,6 +992,7 @@ export class UI {
     if (section === "tethers") return nav + this._tethers();
     if (section === "capacitance") return nav + this._capacitance();
     if (section === "harmonics") return nav + this._harmonics();
+    if (section === "convection") return nav + this._convection();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -1504,6 +1523,74 @@ export class UI {
     return h;
   }
 
+  // ---- Aetheric Convection -------------------------------------------------
+
+  /**
+   * One row per tier that is actually running. Convection pays the *stack* a
+   * tier already carries, so every row shows that depth beside the multiplier it
+   * buys — the quantity being paid for, not a vague percentage. Tiers the run
+   * has not reached stay dormant: at most one is teased, and only the next one.
+   */
+  _convection() {
+    const s = this.state;
+    if (!this._unlocked("convection")) {
+      return `<h2>Aetheric Convection</h2>${row({
+        title: "Aetheric Convection",
+        count: "Locked",
+        desc: "Opens the first time you Realize. It pays the Upgrade and Conduit stack depth a tier already carries.",
+        subs: ["Climb to it: reach Realization in the reset ladder."],
+        locked: true,
+        parts: { layer: "convection" },
+      })}`;
+    }
+    const total = E.convectionLevels(s);
+    let h = `<h2>Aetheric Convection <span class="count">${fmtInt(total)} levels</span></h2>
+      <p class="hint">Convection pays for <strong>depth</strong>. Each level multiplies a tier by <strong>1 + ${C.CONVECTION_POWER} × level × stack depth</strong>, where depth is log<sub>10</sub>(1 + that tier's Upgrade and Conduit stack) — the same stack whose surcharge prices its next unit. Stacking a tier deep therefore buys both a steeper price <em>and</em> a bigger Convection payoff. Both prices grow ${multLabel(C.CONVECTION_AETHER_MULT)} per level and the effect is only linear, so each level is worth less than the one before it.</p>
+      ${row({
+        title: "Installed Convection",
+        count: `${fmtInt(total)} levels`,
+        subs: [`Strongest tier ×${fmt(E.convectionBestMult(s))}`, "Permanent: levels survive every reset, including Firmament and Loom."],
+        parts: { layer: "convection" },
+      })}`;
+    let teased = false;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      const g = C.GENERATORS[i];
+      if (!s.gens[i]) {
+        if (!teased) {
+          teased = true;
+          h += row({
+            title: `Next tier · ${g.name}`,
+            count: "Dormant",
+            desc: `Buy a ${g.name} during a run to open its Convection track.`,
+            locked: true,
+            parts: { layer: "convection" },
+          });
+        }
+        continue;
+      }
+      const level = E.convectionLevel(s, i);
+      const depth = E.convectionDepth(s, i);
+      const mult = E.convectionMult(s, i);
+      const cost = E.convectionCost(s, i);
+      const afford = E.canConvection(s, i);
+      const capped = level >= C.CONVECTION_MAX_LEVELS;
+      const nextMult = capped ? mult : D(1).add(D(C.CONVECTION_POWER * (level + 1) * depth));
+      h += row({
+        title: g.name,
+        count: `Lv ${fmtInt(level)}`,
+        desc: `Stack depth ${fmt(depth)} → aether ×${fmt(mult)}${capped ? "." : `, next level ×${fmt(nextMult)}.`}`,
+        subs: [
+          `Cost: ${fmt(cost.aether)} aether + ${fmt(cost.resonance)} Resonance`,
+          `${fmtInt(s.gens[i])} units · ${fmtInt(s.conduits[i])} conduit levels · ${fmtInt(s.upg[i])} upgrades`,
+        ],
+        afford,
+        actions: capped ? "" : `<button data-action="buy-convection" data-i="${i}"${afford ? "" : " disabled"}>Stoke</button>`,
+        parts: { layer: "convection" },
+      });
+    }
+    return h;
+  }
+
   // ---- generic permanent shop ---------------------------------------------
 
   _shop(section) {
@@ -1695,6 +1782,14 @@ export class UI {
         ],
       });
     }
+    if (this._unlocked("convection")) {
+      h += row({
+        title: "Aetheric Convection",
+        subs: [
+          `${fmtInt(E.convectionLevels(s))} levels · strongest tier ×${fmt(E.convectionBestMult(s))}`,
+        ],
+      });
+    }
     if (this._unlocked("tethers")) {
       h += row({
         title: "Aetheric Tethers",
@@ -1731,7 +1826,7 @@ export class UI {
 const PERMANENT_ORDER = [
   "res", "conduits", "attune", "laws", "lattice", "tethers", "capacitance",
   "harmonics",
-  "vows", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
+  "vows", "convection", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
   "seals", "mandates", "crests", "crowns", "mirrors", "verdicts",
   "firmamentEdicts", "loomEdicts",
 ];

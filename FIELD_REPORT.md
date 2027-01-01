@@ -1,6 +1,182 @@
 # Aetherbound expansion field report
 
-## Expansion 28 — Aetheric Harmonics (current)
+## Expansion 29 — Aetheric Convection
+
+Aetheric Convection is a permanent, **per-tier stack-depth amplifier**: the first
+Realization reveals it, and from then on every level multiplies one tier's Aether
+output by `1 + 0.01 × level × depth`, where
+`depth = log10(1 + UPG_POWER^upgrades × conduitPower^conduits)` — the very stack
+that already surcharges that tier's next unit. A level costs
+`genUnitCost(i) × 1e6 × 1e6^level` Aether plus `1e8 × 1e6^level` Resonance, both
+charged atomically. Because the effect is linear in level and logarithmic in
+depth while both prices are geometric, value per level falls at every depth and
+levels are unbounded. Save version 29 adds the `convection` array and the
+Convection Relay (Nova group, immediately before Realization); the frozen v28
+relay layout is remapped by identity, so Realization shifts from index 27 to 28
+with its flag intact.
+
+### (a) Files read and architecture status
+
+Read before wiring: `package.json`, `ARCHITECTURE.md`, `README.md`, `AUDIT.md`,
+`FIELD_REPORT.md`, `js/config.js`, `js/decimal.js`, `js/format.js`,
+`js/engine.js`, `js/state.js`, `js/ui.js`, `js/main.js`, `index.html`,
+`css/style.css`, `tools/serve.mjs`, `tools/simulate.mjs`,
+`test/relay-fixtures.js`, `test/expansion28.test.js`, `test/ui.test.js`.
+`ARCHITECTURE.md` was present and current at the start of the run and is updated
+at the end (file map, relay count 29 → 30, the new layer's section, and the v29
+migration paragraph). `js/decimal.js` and `js/format.js` were reused as-is: no
+formatter, helper or math utility was duplicated in this expansion.
+
+### (b) Rot, orphans, redundancies and duct tape removed
+
+- `test/relay-fixtures.js` no longer derives historical layouts from the live
+  `C.RELAYS` registry. v27 and v28 are frozen literals, so inserting a relay can
+  no longer silently rewrite a historical fixture. (This is exactly what broke
+  when Convection was inserted; the fixture, not the game, was wrong.)
+- `test/expansion28.test.js` asserted a hardcoded `back.v === 28` after a
+  v27 round-trip. Migration chains to the *current* version by design, so the
+  assertion now checks `C.SAVE_VERSION` plus the outcome (Loom owns its flag,
+  Harmonics starts off). A future save version can no longer break it.
+- `SIM_CONVECTION=0` used to skip only the bot's manual purchases, leaving the
+  Convection Relay free to buy levels — the "without Convection" run was not
+  without Convection. The knob now withholds the relay too, which is what makes
+  the A/B in (f) a matched control.
+- The new purchase verb shipped as "Cool"; every other layer uses a verb tied to
+  its mechanic (Charge, Tune, Link, Weave), so the button and all three toasts now
+  read **Stoke**. The new header tile also moved after Tethers so the rail reads
+  in true unlock order (Lattice → Tethers → Convection).
+- Scripted orphan sweep this time instead of eyeballing: every `export function`
+  across `js/*.js` cross-referenced against modules/tests/tools/HTML (**0 unused
+  exports**), every CSS `#id`/`.class` against `js/ui.js` + `js/main.js` +
+  `index.html` (**0 stranded selectors**), every literal `data-action` against
+  the `main.js` map (**0 unhandled**; the only unmatched names are the
+  `buy-${track}` families assembled at runtime).
+- No softcap was added, and no second multiplier was stacked to hide a curve.
+
+### (c) Bugs squashed and root curves
+
+- The only gate that failed during this expansion was a **test-level** false
+  condition, not a game gate: the historical migration assertion demanded
+  `v === 28`. Root cause: asserting a transient version instead of the migration
+  contract. Fixed as above; `npm test` went 610/611 → 624/624.
+- Depth is computed in log space above `1e15` of stack, so a 4 000-level Conduit
+  stack costs one multiplication and can never reach `Infinity`; below that
+  threshold it is exact so the panel and tests can verify it.
+- Lattice/Tether hot paths keep their existing caches; `convectionMult` returns a
+  shared `D(1)` for the common zero-level case, so the 30-tier tick pays nothing
+  until the layer is earned. No per-tick logging, formatting or serialization was
+  added to the simulation loop.
+- No curve was retuned. The layer shipped with the designed constants and the
+  matched control in (f) shows it pays without moving any rung.
+
+### (d) New mechanics, tiers and gating
+
+| Constant | Value | Role |
+|---|---|---|
+| `CONVECTION_POWER` | `0.01` | Lift per level per unit of depth |
+| `CONVECTION_AETHER_BASE` / `_MULT` | `1e6` / `1e6` | Aether price = tier unit cost × base × mult^level |
+| `CONVECTION_RESONANCE_BASE` / `_MULT` | `1e8` / `1e6` | Resonance price per level |
+| `CONVECTION_MAX_LEVELS` | `1e6` | Tamper clamp on the saved array |
+| `CONVECTION_RELAY_RESERVE` / `_LEVELS` | `100` / `1` | Reserve multiple on both banks, levels per pass |
+
+Gating: `realize > 0 || novaTotal > 0 || novae > 0`, persisted as
+`unlocks.convection` so deeper resets never hide it; the deserializer clears
+levels and relay ownership without one of those proofs. The relay sits in the
+Nova group at index 27, before Realization. The multiplier folds into both
+`genAetherOutput` and `genMarginalAether`, so panels, relays, the simulator and
+the economy cannot disagree about what a tier produces.
+
+### (e) Visual craft, progressive disclosure and navigation
+
+- New **Convection** chip in the progression strip, a header tile (`×best`,
+  `N levels`) that stays hidden until earned, a permanent sub-tab with an
+  affordability badge, and a Records row.
+- The panel is a locked teaser (what reveals it, one line) until the layer opens,
+  then shows installed depth/level totals plus one row per **reached** tier:
+  stack depth, current and next multiplier, both prices, and a Stoke button with
+  `afford`/`disabled` states. At most **one** dormant tier is teased, never the
+  whole locked ladder.
+- New `--convection: #ff8a72` coral signature, applied through the existing
+  `.res.<layer>` / `.row[data-layer]` conventions rather than new one-off rules;
+  no DOM ids or listeners were added beyond the tile the header loop drives.
+- The expansion number appears nowhere in the UI; the UI test asserts the panel
+  never renders it.
+
+### (f) Exact test and simulation outcomes
+
+| Check | Result |
+| --- | --- |
+| `npm test` | **624 passed, 0 failed, 0 skipped** in 7.1 s (611 baseline + 12 in `test/expansion29.test.js` + 1 UI disclosure test) |
+| `node --test test/expansion29.test.js` | **12/12 passed** |
+| `node --test test/ui.test.js` | **28/28 passed** |
+| Orphan sweep (exports, CSS, DOM ids, actions) | 0 unused exports, 0 stranded selectors, 0 unhandled actions |
+| Save migration (v28 → v29) | `convection` zeroed; frozen 29-ID layout remapped by identity; Realization keeps its flag across the 27 → 28 index shift; unearned claims pruned |
+
+Default 24-hour gate run (no flags, no bypasses, real `tick`/`runAutomation`/
+resets):
+
+```bash
+node tools/simulate.mjs   # SIM_SECONDS defaults to 86400
+```
+
+Exit 0 in **87 s** wall clock — the pre-expansion baseline was also 87 s, so the
+new layer costs nothing measurable in the hot loop. Final state:
+
+| Metric | Result |
+| --- | ---: |
+| Lifetime Aether | `1.278e7434` |
+| Convergences / gap | `834`, median 2 m |
+| Generator tiers used | `30/30` |
+| Unlock flags | `22/47` |
+| Lattice weaves / milestone power | `353` / `×54.2` |
+| Keystones / Cadences / Anchors | `3/3`, `2/3`, `1/3` |
+| Capacitors / levels | `2650 levels across 30 tiers` |
+| Harmonics (Chord, Overtone, Cadenza) | `43, 43, 43` (`order 2650`, `×34186`) |
+| **Convection level** | **`1050` total, `35` on every one of the 30 tiers** |
+| **Convection strongest tier** | **`×439.30` at stack depth `1252`** |
+| **First Convection unlock / purchase** | **`7 h 37 m` / `7 h 37 m`** |
+| **Convection levels bought** | **`205` between 7 h 37 m and 24 h** |
+| Realization / Apotheosis milestones | `#1 @ 7 h 37 m` / `#1 @ 17 h 17 m` |
+| Novae / Luminaries (lifetime) | `1.060e23` / `1.780e20` |
+| Firmaments / Loomshards | `0` / `0` (Loom's multi-day gate intact) |
+| Stagnation probes | every sink `true`, including `convection value per level falls: true` |
+| Numerical hygiene | no `NaN`, `Infinity`, negative balance or div-by-zero in the log |
+
+**The newest layer was genuinely exercised**: it unlocked on the first
+Realization at 7 h 37 m, was purchased in the same minute, and 1 050 levels were
+installed across the remaining sixteen hours — no fixture, no hardcoded flag, no
+bypassed unlock condition.
+
+Matched control (identical policy, `SIM_CONVECTION=0`, 89 s): the run buys
+**no** Convection levels and reports lifetime Aether `1.349e7429` — about `10^5`
+less lifetime Aether than the default run, with **identical** reset counts
+(834 Convergences, 1 Realization, 1 Apotheosis), identical Capacitor and Harmonic
+totals, and identical `22/47` flags. The layer accelerates the same ladder rather
+than skipping rungs.
+
+First blocker encountered and its resolution: the only failing gate during this
+expansion was the historical save assertion `29 !== 28` in
+`test/expansion28.test.js:169`; root cause was the test asserting a transient
+version instead of the migration outcome, fixed by asserting
+`C.SAVE_VERSION` plus the remap contract.
+
+### Open items
+
+- **Tethers are still unexercised (`0/87`) in the 24-hour gate.** Root cause
+  measured this expansion: Tether levels need two Anchors, and the second Anchor
+  is blocked by its **Resonance** half, which inherits the Lattice's `4^weaves`
+  throttle. At 1 h 53 m the Anchor's resonance price is `3.095e29` against a bank
+  of `5.73e27`; the gap only widens as weaves climb, and the default bot policy
+  (which spends Resonance on Attunements and Resonators) never closes it. This is
+  inherited from Expansion 24 and is **not** caused by Convection — the matched
+  control reports the same `0/87`. Fixing it means either repricing the Anchor's
+  Resonance half so it does not inherit the weave throttle, or teaching the bot a
+  resonance reserve for layered lattice rules; both change the whole 24-hour
+  economy, so they are recorded here rather than smuggled into this expansion.
+- **DOM rebuilds.** Unchanged: panel HTML is regenerated on the 400 ms render and
+  only changed rows are patched in. Known gap, not a completed item.
+
+## Expansion 28 — Aetheric Harmonics (previous)
 
 Aetheric Harmonics is the layer above Capacitance. Charging the first Capacitor
 reveals it. Every Capacitor level weighted by its tier's milestone depth raises

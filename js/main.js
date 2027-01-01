@@ -231,6 +231,14 @@ const ui = new UI(state, {
     const r = E.buyLoomEdict(state, Number(d.i));
     if (!r.ok) ui.toast("Need both aether and Loomshards");
   },
+  "buy-convection": (d) => {
+    const i = Number(d.i);
+    const r = E.buyConvection(state, i);
+    if (r.ok) ui.toast(`Stoked: ${C.GENERATORS[i].name} ×${fmt(E.convectionMult(state, i))} from depth ${fmt(E.convectionDepth(state, i))}`);
+    else if (r.reason === "locked") ui.toast("Convection opens after your first Realization");
+    else if (r.reason === "cap") ui.toast("This tier is fully stoked");
+    else ui.toast("Need both aether and Resonance");
+  },
   "buy-harmonic": (d) => {
     const i = Number(d.i);
     const r = E.buyHarmonic(state, i);

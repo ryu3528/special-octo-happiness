@@ -16,6 +16,7 @@
  *      SIM_TETHER=0 npm run simulate         (measures the run without Tethers)
  *      SIM_TETHER_POLICY=1 npm run simulate  (deliberate adjacent-link development)
  *      SIM_TETHER_POLICY=1 SIM_TETHER=0 npm run simulate  (matched control)
+ *      SIM_CONVECTION=0 npm run simulate     (measures the run without Aetheric Convection)
  */
 
 import * as C from "../js/config.js";
@@ -35,12 +36,15 @@ const ANCHOR = process.env.SIM_ANCHOR !== "0"; // SIM_ANCHOR=0 measures the run 
 const TETHER = process.env.SIM_TETHER !== "0"; // SIM_TETHER=0 measures the run without Tethers
 // Optional purchase policy for Tether balance runs. It changes only generator
 // ranking; resets and all other engine rules remain identical in both arms.
+const CONVECTION = process.env.SIM_CONVECTION !== "0"; // SIM_CONVECTION=0 measures the run without it
 const TETHER_POLICY = process.env.SIM_TETHER_POLICY === "1";
 const TETHER_POLICY_BOOST = 25;
 const keystoneTimes = [];
 const cadenceTimes = [];
 const anchorTimes = [];
 let firstTetherTime = null;
+let firstConvectionTime = null;
+const convectionTimes = [];
 let firstCapacitanceTime = null;
 let firstHarmonicTime = null;
 const milestones = [];
@@ -384,6 +388,30 @@ function manualPurchases(s, t) {
         if (links === 0) note("first tether", t, s);
       }
     }
+    // Convection pays a tier's own Upgrade/Conduit depth, so the bot buys the
+    // cheapest affordable tier each pass, exactly like the Convection Relay.
+    // Levels are permanent, so this compounds across every later run.
+    if (CONVECTION && E.convectionUnlocked(s)) {
+      let best = -1;
+      let bestCost = null;
+      for (let i = 0; i < C.GEN_COUNT; i++) {
+        if (!s.gens[i]) continue;
+        if (E.convectionLevel(s, i) >= C.CONVECTION_MAX_LEVELS) continue;
+        const cost = E.convectionCost(s, i);
+        if (!E.canConvection(s, i)) continue;
+        if (bestCost === null || cost.aether.lt(bestCost)) {
+          bestCost = cost.aether;
+          best = i;
+        }
+      }
+      if (best >= 0 && E.buyConvection(s, best).ok) {
+        convectionTimes.push(t);
+        if (firstConvectionTime === null) {
+          firstConvectionTime = t;
+          note("first convection", t, s);
+        }
+      }
+    }
     if (E.canLoom(s)) {
       const n = s.loom + 1;
       const result = E.loom(s);
@@ -575,6 +603,7 @@ while (t < MAX_SECONDS) {
   // relay can be funded by the one just bought.
   for (let pass = 0; pass < 3; pass++) {
     for (const r of C.RELAYS) {
+      if (!CONVECTION && r.id === "convection") continue; // matched control
       if (E.relayOwned(s, r.id)) continue;
       E.buyRelay(s, r.id);
     }
@@ -798,6 +827,17 @@ console.log("  tethers       ", E.tetherTotal(s) + "/" + ((C.GEN_COUNT - 1) * C.
 if (firstTetherTime !== null) console.log("  first tether  ", fmt(firstTetherTime));
 console.log("  capacitors    ", E.capacitorLevels(s) + " levels across " + C.GEN_COUNT + " tiers");
 if (firstCapacitanceTime !== null) console.log("  first capacitor", fmt(firstCapacitanceTime));
+console.log("  convection    ", s.convection.join(","), "total " + E.convectionLevels(s),
+  "strongest x" + E.convectionBestMult(s).toString(),
+  "depth " + (s.convection.length ? E.convectionDepth(s, 0).toFixed(1) : "0"));
+if (firstConvectionTime !== null) {
+  const shown = convectionTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log("  first convection " + fmt(firstConvectionTime) +
+    " · convection levels bought " + convectionTimes.length +
+    (convectionTimes.length > 8 ? ` (first eight: ${shown})` : ` (${shown})`));
+} else {
+  console.log("  convection     not purchased in this run");
+}
 console.log("  harmonics     ", s.harmonics.join(","), "order " + E.harmonicOrder(s),
   "mult x" + E.harmonicMult(s).toString());
 if (firstHarmonicTime !== null) console.log("  first harmonic ", fmt(firstHarmonicTime));
@@ -1196,6 +1236,46 @@ for (const check of STAGNATION_SHOPS) {
     fresh.harmonics[t] = 0;
   }
   console.log("  harmonic value per level falls:", harmonicFalling);
+}
+
+// ---- Aetheric Convection stagnation ---------------------------------------
+//
+// Convection's payoff is linear in its level and in a tier's stack depth, while
+// both prices grow by a fixed factor per level. Measure the incremental tier
+// output per unit of each price at several stack depths: the value must fall at
+// every level of every depth, and a deeper stack must not buy a free runaway.
+{
+  let convectionFalling = true;
+  const valueAt = (level, depth, base) => {
+    const state = E.createState(0);
+    state.realize = 1;
+    state.unlocks = { convection: 1 };
+    state.upg[0] = Math.round(depth / Math.log10(C.UPG_POWER));
+    state.conduits[0] = 0;
+    state.gens[0] = 10;
+    state.convection[0] = level;
+    const cost = E.convectionCost(state, 0);
+    const before = E.genAetherOutput(state, 0);
+    state.convection[0] = level + 1;
+    const after = E.genAetherOutput(state, 0);
+    const gain = after.sub(before);
+    return {
+      aether: gain.div(cost.aether),
+      resonance: gain.div(cost.resonance),
+      base,
+    };
+  };
+  const falls = (previous, next) => previous === null ||
+    (next.aether.lt(previous.aether) && next.resonance.lt(previous.resonance));
+  for (const depth of [1, 10, 100, 400, 1200]) {
+    let previous = null;
+    for (let level = 0; level < 40; level++) {
+      const value = valueAt(level, depth, depth);
+      if (!falls(previous, value)) convectionFalling = false;
+      previous = value;
+    }
+  }
+  console.log("  convection value per level falls:", convectionFalling);
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;
