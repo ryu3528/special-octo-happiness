@@ -123,6 +123,11 @@
  *    Relay in the Resonance purchase group. The frozen v31 relay layout is
  *    remapped by identity, so Loom stays final and Realization stays the final
  *    legacy slot. Older saves start with no seeds.
+ *  - v33 adds Aetheric Tides (`tides`, permanent per-tier levels, and
+ *    `tideCharge`, run-scoped basin charge) and the Tidal Relay, inserted after
+ *    the Seeding Relay in the Resonance purchase group. The frozen v32 relay
+ *    layout is remapped by identity, so Loom stays final and Realization stays
+ *    the final legacy slot. Older saves start with empty basins.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -132,7 +137,7 @@
 
 import { Decimal, D } from "./decimal.js";
 import * as C from "./config.js";
-import { anchorsUnlocked, cadencesUnlocked, createState, keystonesUnlocked, syncUnlocks, tethersUnlocked, UNLOCK_IDS, capacitorLevels } from "./engine.js";
+import { anchorsUnlocked, cadencesUnlocked, createState, keystonesUnlocked, syncUnlocks, tethersUnlocked, UNLOCK_IDS, capacitorLevels, tideCapacity } from "./engine.js";
 
 function safeDec(v, fallback = D(0)) {
   try {
@@ -155,6 +160,18 @@ function safeArr(v, len, max = 1e9) {
   const a = Array.isArray(v) ? v : [];
   const out = new Array(len);
   for (let i = 0; i < len; i++) out[i] = safeInt(a[i], max);
+  return out;
+}
+
+/** Sanitize a Decimal array (run-scoped basin charge), clamping to `max`. */
+function safeDecArr(v, len, max = null) {
+  const a = Array.isArray(v) ? v : [];
+  const out = new Array(len);
+  for (let i = 0; i < len; i++) {
+    let d = safeDec(a[i]);
+    if (max !== null && d.gt(max(i))) d = max(i);
+    out[i] = d;
+  }
   return out;
 }
 
@@ -718,6 +735,16 @@ const V31_RELAY_IDS = [
   "confluence", "convection", "breach", "realize", "loom",
 ];
 
+/** The v32 relay layout is frozen by identity for the v32 -> v33 remap. */
+const V32_RELAY_IDS = [
+  "prime", "harmonic", "gen", "resonator", "upgrade", "amplifier", "conduit",
+  "condense", "lattice", "seed", "ascend", "singularity", "transcend",
+  "converge", "unbind", "firmament", "eschaton", "horizon", "summit",
+  "pinnacle", "ultima", "apex", "paragon", "infinitude", "eternity",
+  "zenith", "apotheosis", "confluence", "convection", "breach", "realize",
+  "loom",
+];
+
 /** v31 -> v32: add permanent starting-breadth Seeds and the Seeding Relay. */
 function migrateV31(o) {
   let relays = Array.isArray(o.relays) ? o.relays.slice() : [];
@@ -730,6 +757,26 @@ function migrateV31(o) {
     v: 32,
     seeds: Array.isArray(o.seeds) && o.seeds.length === C.GEN_COUNT
       ? o.seeds.slice()
+      : new Array(C.GEN_COUNT).fill(0),
+    relays,
+  };
+}
+
+/** v32 -> v33: add timed Aetheric Tides and the Tidal Relay. */
+function migrateV32(o) {
+  let relays = Array.isArray(o.relays) ? o.relays.slice() : [];
+  if (relays.length === V32_RELAY_IDS.length) {
+    const byIdentity = new Map(V32_RELAY_IDS.map((id, i) => [id, relays[i]]));
+    relays = C.RELAYS.map((r) => (byIdentity.has(r.id) ? byIdentity.get(r.id) : 0));
+  }
+  return {
+    ...o,
+    v: 33,
+    tides: Array.isArray(o.tides) && o.tides.length === C.GEN_COUNT
+      ? o.tides.slice()
+      : new Array(C.GEN_COUNT).fill(0),
+    tideCharge: Array.isArray(o.tideCharge) && o.tideCharge.length === C.GEN_COUNT
+      ? o.tideCharge.slice()
       : new Array(C.GEN_COUNT).fill(0),
     relays,
   };
@@ -753,6 +800,7 @@ const MIGRATIONS = Object.freeze({
   29: migrateV29,
   30: migrateV30,
   31: migrateV31,
+  32: migrateV32,
 });
 
 /**
@@ -875,6 +923,12 @@ export function serialize(state) {
     anchorCycle: state.anchorCycle,
     seeds: Array.isArray(state.seeds)
       ? state.seeds.slice()
+      : new Array(C.GEN_COUNT).fill(0),
+    tides: Array.isArray(state.tides)
+      ? state.tides.slice()
+      : new Array(C.GEN_COUNT).fill(0),
+    tideCharge: Array.isArray(state.tideCharge) && state.tideCharge.length === C.GEN_COUNT
+      ? state.tideCharge.map((d) => (d instanceof Decimal ? d.toJSON() : 0))
       : new Array(C.GEN_COUNT).fill(0),
     tethers: Array.isArray(state.tethers)
       ? state.tethers.slice()
@@ -1069,6 +1123,19 @@ export function deserialize(raw) {
     ? safeArr(o.seeds, C.GEN_COUNT, C.SEED_MAX_LEVELS)
     : new Array(C.GEN_COUNT).fill(0);
   if (!seedsEarned) s.unlocks.seeds = 0;
+  // Tides are permanent levels plus run-scoped basin charge, earned by the
+  // first Unbinding. A persisted disclosure flag is evidence (a deeper reset
+  // wipes the Unbinding counter); charge is clamped to each basin's capacity
+  // and cleared entirely on a save that has not earned the layer.
+  const tidesEarned = s.unbind >= C.TIDES_UNLOCK_UNBIND ||
+    !!s.unlocks.tides || s.essenceTotal.gt(0) || s.essence.gt(0);
+  s.tides = tidesEarned
+    ? safeArr(o.tides, C.GEN_COUNT, C.TIDE_MAX_LEVELS)
+    : new Array(C.GEN_COUNT).fill(0);
+  s.tideCharge = tidesEarned
+    ? safeDecArr(o.tideCharge, C.GEN_COUNT, (i) => tideCapacity(s, i))
+    : new Array(C.GEN_COUNT).fill(D(0));
+  if (!tidesEarned) s.unlocks.tides = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must
@@ -1123,6 +1190,9 @@ export function deserialize(raw) {
   // The Seeding Relay is bought with Resonance, but a payload with no Convergence
   // record and no earned Seed disclosure cannot own it.
   if (!seedsEarned) s.relays[C.RELAYS.findIndex((r) => r.id === "seed")] = 0;
+  // The Tidal Relay is bought with Resonance, but a payload with no Unbinding
+  // record and no earned Tide disclosure cannot own it.
+  if (!tidesEarned) s.relays[C.RELAYS.findIndex((r) => r.id === "tide")] = 0;
   s.surgeEnd = safeInt(o.surgeEnd, Number.MAX_SAFE_INTEGER);
   s.runSeconds = safeInt(o.runSeconds, Number.MAX_SAFE_INTEGER);
   s.surgeReadyAt = safeInt(o.surgeReadyAt, Number.MAX_SAFE_INTEGER);

@@ -41,6 +41,10 @@
  *    is anchored to the tier's live unit cost and grows 1e6x (Aether) / 1e4x
  *    (Resonance) per level, while the payoff is only one linear unit subject to
  *    the same 1.15^n unit-price curve -> stagnate.
+ *  - Aetheric Tides divert a share of each tier's live Flux into a run-scoped
+ *    basin; damming a full basin costs Aether, banked Flux and Resonance whose
+ *    geometric curves (1e5x / 1e4x / 1e3x) outrun the linear 1 + 0.25 x level
+ *    Aether-and-Flux multiplier, while the 1.15^n unit price still wins -> stagnate.
  *  - Aetheric Capacitance lets generator count milestones lift Flux as well as
  *    Aether, and per-tier Capacitor levels multiply that tier's Aether by
  *    1 + CAP_POWER x level x (1 + milestones). Aether cost grows 1e12x and Flux
@@ -399,6 +403,10 @@ export const RELAYS = [
   // v31 -> v32 migration remaps every historical flag by identity and Loom
   // stays final with Realization the final legacy slot.
   { id: "seed",    name: "Seeding Relay",       currency: "resonance", cost: 2e6,   desc: "Plants one affordable Aetheric Seed level per pass, out of reserve, so every reset begins with the ladder breadth you built." },
+  // Sits beside the Seeding Relay in the Resonance group; the v32 -> v33
+  // migration remaps every historical relay flag by identity so Loom stays
+  // final and Realization the final legacy slot.
+  { id: "tide",    name: "Tidal Relay",         currency: "resonance", cost: 5e6,   desc: "Dams one full, affordable Aetheric Tide basin per pass, out of reserve, so a reset never wastes the Flux you impounded." },
   { id: "ascend",   name: "Ascension Relay",    currency: "echoes",    cost: 5,     desc: "Ascends automatically when the requirement is met." },
   { id: "singularity", name: "Singularity Relay", currency: "echoes",  cost: 50,    desc: "Collapses automatically when the requirement is met." },
   { id: "transcend", name: "Transcendence Relay", currency: "echoes",  cost: 2000,  desc: "Transcends automatically when the requirement is met." },
@@ -1431,8 +1439,58 @@ export const SEED_RELAY_AETHER_RESERVE = 100;
 export const SEED_RELAY_RESONANCE_RESERVE = 20;
 export const SEED_RELAY_LEVELS = 1;
 
+// ---- Aetheric Tides (timed, per-tier Flux basins) -------------------------
+// Every other permanent layer is bought purely with banked currency. Tides add
+// the missing *timing* lever: while a tier's basin is not full it diverts
+// TIDE_FLUX_FRACTION of that tier's raw Flux, filling a run-scoped charge gauge
+// at capacity TIDE_CHARGE_SECONDS x live tier Flux (a fixed 2 minute fill at the default divert rate). A full basin can be
+// dammed with Aether, banked Flux and Resonance for one permanent Tide level,
+// which multiplies that tier's Aether AND Flux by 1 + TIDE_POWER x level.
+//
+// Effects on the whole economy:
+//  - Diverted Flux competes with Amplifiers, Condense, Capacitors and Prisms,
+//    so filling a basin has a real routing cost while it charges.
+//  - Charge is wiped by every reset; damming before a reset turns run time into
+//    permanent tier strength, so reset timing becomes a genuine decision. The
+//    Tidal Relay dams full basins out of reserve for idle play.
+//  - A basin holds TIDE_CHARGE_SECONDS of its tier's live Flux, so it fills on
+//    a fixed scale-free clock. Higher Tide levels raise the tier's Flux output
+//    (and so its divert rate) but not the clock, so later basins are paid for
+//    by Aether, Flux and Resonance prices rather than by a shorter wait.
+//
+// Balance (the increment law):
+//  - The effect is linear in level while Aether (1e5x), Flux (1e4x) and
+//    Resonance (1e3x) prices are geometric, so value per price falls at every
+//    level and every tier. The Flux half is scaled by the basin's capacity,
+//    which ties the price to the very stream that fills it.
+//  - Aether remains sovereign in every price, and all three currencies feed
+//    back into primary Aether growth through the tier's output.
+//  - Earned at the first Unbinding (Essence). The unlock is persisted so a
+//    deeper reset never re-locks a discovered basin.
+export const TIDES_UNLOCK_UNBIND = 1;
+export const TIDE_POWER = 0.25;
+export const TIDE_FLUX_FRACTION = 0.1;
+export const TIDE_CHARGE_SECONDS = 12;
+// A payable dam holds shallow automatic resets for this long at the start of a
+// run, so a basin can finish filling before the run it lives in is converted.
+// The hold is bounded: it ends at this run age whether or not the dam landed.
+export const TIDE_HOLD_SECONDS = 150;
+export const TIDE_AETHER_BASE = "1e8";
+export const TIDE_AETHER_MULT = 1e5;
+export const TIDE_FLUX_BASE_MULT = 1e4;
+export const TIDE_RESONANCE_BASE = 10;
+export const TIDE_RESONANCE_MULT = 1e3;
+export const TIDE_TIER_MULT = 1.5;
+/** Tamper guard; geometric triple prices make this unreachable in normal play. */
+export const TIDE_MAX_LEVELS = 1e6;
+/** The Tidal Relay spends at most 1/N of each bank per dammed basin. */
+export const TIDE_RELAY_AETHER_RESERVE = 100;
+export const TIDE_RELAY_FLUX_RESERVE = 100;
+export const TIDE_RELAY_RESONANCE_RESERVE = 20;
+export const TIDE_RELAY_LEVELS = 1;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 32;
+export const SAVE_VERSION = 33;
 export const AUTOSAVE_SECONDS = 10;

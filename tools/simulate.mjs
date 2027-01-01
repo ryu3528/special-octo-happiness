@@ -19,11 +19,13 @@
  *      SIM_CONVECTION=0 npm run simulate     (measures the run without Aetheric Convection)
  *      SIM_BREACH=0 npm run simulate         (measures the run without the Growing Breach)
  *      SIM_PRISM=0 npm run simulate          (matched control without Aetheric Prisms)
+ *      SIM_TIDE=0 npm run simulate           (matched control without Aetheric Tides)
  */
 
 import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
+import { fmt as fmtNum } from "../js/format.js";
 
 // Ten-second decision batches retain the established pacing methodology.
 // The ten sub-ticks still use one-second production and automation intervals,
@@ -41,6 +43,7 @@ const TETHER = process.env.SIM_TETHER !== "0"; // SIM_TETHER=0 measures the run 
 const CONVECTION = process.env.SIM_CONVECTION !== "0"; // SIM_CONVECTION=0 measures the run without it
 const BREACH = process.env.SIM_BREACH !== "0"; // SIM_BREACH=0 measures the run without the Growing Breach
 const PRISM = process.env.SIM_PRISM !== "0"; // SIM_PRISM=0 is the matched no-Prism control
+const TIDE = process.env.SIM_TIDE !== "0"; // SIM_TIDE=0 is the matched no-Tides control
 const TETHER_POLICY = process.env.SIM_TETHER_POLICY === "1";
 const TETHER_POLICY_BOOST = 25;
 const keystoneTimes = [];
@@ -55,6 +58,8 @@ let firstPrismFlowTime = null;
 let prismActiveTicks = 0;
 let peakPrismRaw = D(0);
 let firstBreachTime = null;
+let firstTideTime = null;
+const tideTimes = [];
 const breachTimes = [];
 let firstCapacitanceTime = null;
 let firstHarmonicTime = null;
@@ -479,6 +484,28 @@ function manualPurchases(s, t) {
         if (links === 0) note("first tether", t, s);
       }
     }
+    // Tides: the bot dams the cheapest basin that is already full, exactly the
+    // player's "Dam" action. A basin only fills from run time, so this policy
+    // can never spend a tide before the real charge clock has finished.
+    if (TIDE && E.tidesUnlocked(s)) {
+      let best = -1;
+      let bestCost = null;
+      for (let i = 0; i < C.GEN_COUNT; i++) {
+        if (!E.canTide(s, i)) continue;
+        const cost = E.tideCost(s, i).aether;
+        if (bestCost === null || cost.lt(bestCost)) {
+          bestCost = cost;
+          best = i;
+        }
+      }
+      if (best >= 0 && E.buyTide(s, best).ok) {
+        tideTimes.push(t);
+        if (firstTideTime === null) {
+          firstTideTime = t;
+          note("first tide", t, s);
+        }
+      }
+    }
     // Convection pays a tier's own Upgrade/Conduit depth, so the bot buys the
     // cheapest affordable tier each pass, exactly like the Convection Relay.
     // Levels are permanent, so this compounds across every later run.
@@ -604,14 +631,15 @@ function manualPurchases(s, t) {
       E.unbind(s);
       note(`unbinding #${n}`, t, s);
     }
-    if (E.canConverge(s)) {
+    // Shallow resets wait while a payable Tide dam is pending early in the run.
+    if (E.canConverge(s) && !(TIDE && E.tideHoldsReset(s))) {
       const n = s.conv + 1;
       E.converge(s);
       if (n <= 10 || n % 25 === 0) note(`convergence #${n}`, t, s);
     }
-    if (E.canTranscend(s)) E.transcend(s);
-    if (E.canSingularity(s)) E.singularity(s);
-    if (E.canAscend(s)) E.ascend(s);
+    if (E.canTranscend(s) && !(TIDE && E.tideHoldsReset(s))) E.transcend(s);
+    if (E.canSingularity(s) && !(TIDE && E.tideHoldsReset(s))) E.singularity(s);
+    if (E.canAscend(s) && !(TIDE && E.tideHoldsReset(s))) E.ascend(s);
 
     const c = bestConduit(s);
     if (c >= 0) E.buyConduitMax(s, c);
@@ -670,16 +698,25 @@ while (t < MAX_SECONDS) {
     const wovenBefore = s.weaves;
     const tethersBefore = E.tetherTotal(s);
     const breachesBefore = E.breachLevels(s);
+    const tidesBefore = E.tideTotal(s);
     // The control disables only Tether automation. It deliberately leaves
     // Anchor and every milestone formula untouched, making this a true A/B.
     E.runAutomation(s, t * 1000, {
       tethers: TETHER,
+      tides: TIDE,
       generatorValue: TETHER_POLICY ? generatorRatio : undefined,
     });
     prismPolicy(s, t);
     if (E.tetherTotal(s) > tethersBefore) {
       if (firstTetherTime === null) firstTetherTime = t;
       if (tethersBefore === 0) note("first tether", t, s);
+    }
+    if (TIDE && E.tideTotal(s) > tidesBefore) {
+      for (let d = tidesBefore; d < E.tideTotal(s); d++) tideTimes.push(t);
+      if (firstTideTime === null) {
+        firstTideTime = t;
+        note("first tide (automated)", t, s);
+      }
     }
     if (BREACH && E.breachLevels(s) > breachesBefore) {
       for (let b = breachesBefore; b < E.breachLevels(s); b++) breachTimes.push(t);
@@ -938,6 +975,27 @@ console.log("  cadences      ", E.cadencesOf(s) + "/" + C.CADENCE_MAX_LEVELS, "m
 console.log("  anchors       ", E.anchorsOf(s) + "/" + C.ANCHOR_MAX_LEVELS, "first milestone at " + E.milestoneFirst(s) + " units");
 console.log("  tethers       ", E.tetherTotal(s) + "/" + ((C.GEN_COUNT - 1) * C.TETHER_MAX_LEVELS), "levels across", E.tetherCount(s) + "/" + (C.GEN_COUNT - 1), "links");
 if (firstTetherTime !== null) console.log("  first tether  ", fmt(firstTetherTime));
+console.log("  tides         ", E.tideTotal(s) + " levels across " + E.tideTiers(s) + "/" + C.GEN_COUNT + " tiers" +
+  ", basins full " + E.tideReadyCount(s) + "/" + C.GEN_COUNT + ", relay " + (E.relayOwned(s, "tide") ? "installed" : "not installed"));
+{
+  // First false gate for the deepest tier with a live stream: charge against
+  // basin capacity, then each dam price against the bank it must be paid from.
+  let deepest = -1;
+  for (let i = 0; i < C.GEN_COUNT; i++) if (s.gens[i] > 0 && C.GENERATORS[i].flux > 0) deepest = i;
+  if (deepest >= 0 && E.tidesUnlocked(s)) {
+    const cap = E.tideCapacity(s, deepest);
+    const charge = E.tideChargeOf(s, deepest);
+    const cost = E.tideCost(s, deepest);
+    const pct = cap.isZero() ? "n/a" : fmtNum(charge.div(cap).mul(100)) + "%";
+    console.log("  tide gate     tier " + deepest + " basin " + pct + " full; dam needs aether " + fmtNum(cost.aether) +
+      " (bank " + fmtNum(s.aether) + "), banked flux " + fmtNum(E.tideBankFlux(s, deepest)) + " (price " + fmtNum(cost.flux) + ", bank " + fmtNum(s.flux) + "), resonance " +
+      fmtNum(cost.resonance) + " (bank " + fmtNum(s.resonance) + ")");
+  }
+}
+if (firstTideTime !== null) {
+  const shown = tideTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log("  first tide    " + fmt(firstTideTime) + " · tide levels bought " + tideTimes.length + " (first eight: " + shown + ")");
+}
 console.log("  breaches      ", E.breachLevels(s) + " levels across " +
   s.breaches.filter((v) => v > 0).length + "/" + C.BREACH_COUNT + " conduits" +
   ", links " + s.breaches.join(",") + " mult x" + E.breachMult(s).toString());

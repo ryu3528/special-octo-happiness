@@ -378,11 +378,11 @@ test("v3 saves round-trip every new field", () => {
   s.conv = 3;
   s.conduits = [1, 2, 3, 4, 5, 6, 7, 8, ...new Array(C.GEN_COUNT - 8).fill(0)];
   s.attunements = [1, 2, 3, 4, 5, 6, 7];
-  // Relay indices sanitized on load (zeroed if prerequisites unmet):
-  // harmonic(1), seed(9), convection(28), breach(29), loom(31).
-  // Use a pattern with 0 at those indices so they survive round-trip.
-  const sanitized = new Set([1, 9, 28, 29, 31]);
-  const relayPattern = C.RELAYS.map((_, i) => (sanitized.has(i) ? 0 : i % 2 === 0 ? 1 : 0));
+  // Relays gated by disclosure are zeroed on load when their prerequisites are
+  // unmet. Key the sanitized set by relay id so later inserted relays (Seeding,
+  // Tidal) cannot silently shift which slots the fixture expects to survive.
+  const sanitizedIds = new Set(["harmonic", "seed", "tide", "convection", "breach", "loom"]);
+  const relayPattern = C.RELAYS.map((r, i) => (sanitizedIds.has(r.id) ? 0 : i % 2 === 0 ? 1 : 0));
   s.relays = relayPattern;
   s.runSeconds = 42;
   const back = deserialize(serialize(s));
