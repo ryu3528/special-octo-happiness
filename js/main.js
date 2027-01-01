@@ -308,6 +308,22 @@ const ui = new UI(state, {
     else if (r.reason === "cap") ui.toast("This tether is fully linked");
     else ui.toast("Need both aether and Resonance");
   },
+  "route-prism": (d) => {
+    const i = Number(d.i);
+    const r = E.routePrism(state, i);
+    if (r.ok) ui.toast(`Prism routed: ${C.GENERATORS[i - 1].name} → ${C.GENERATORS[i].name}`);
+    else if (r.reason === "locked") ui.toast("Prisms open after your first Realization");
+    else ui.toast("Reach both adjacent tiers before routing this prism");
+  },
+  "buy-prism": (d) => {
+    const i = Number(d.i);
+    const r = E.buyPrism(state, i);
+    if (r.ok) ui.toast(`Prism charged: ${C.GENERATORS[i - 1].name} → ${C.GENERATORS[i].name} ×${fmt(E.prismConversionRate(state, i))}`);
+    else if (r.reason === "locked") ui.toast("Prisms open after your first Realization");
+    else if (r.reason === "eligible") ui.toast("Reach both adjacent tiers before charging this prism");
+    else if (r.reason === "cap") ui.toast("This prism is fully charged");
+    else ui.toast("Need both aether and Novae");
+  },
   surge: () => E.surge(state),
   "hard-reset": () => {
     if (!confirm("Hard reset? All progress will be lost.")) return;

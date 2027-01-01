@@ -1,6 +1,160 @@
 # Aetherbound expansion field report
 
-## Expansion 30 — Growing Breach
+## Expansion 31 — Aetheric Prisms
+
+Aetheric Prisms are a permanent cross-tier routing layer revealed by the first
+Realization (or equivalent Nova evidence). Each adjacent link has its own
+permanent level, while one persisted `prismRoute` selects the only producing
+route. This expansion adds state, migration, UI, tests and simulator coverage;
+it deliberately adds **no new reset rung, permanent shop, or relay**.
+
+### (a) Files read and architecture status
+
+Read and integrated: `js/config.js`, `js/engine.js`, `js/state.js`,
+`js/ui.js`, `js/main.js`, `index.html`, `css/style.css`,
+`tools/simulate.mjs`, `test/expansion30.test.js`,
+`test/expansion29.test.js`, `test/engine.test.js`, `test/ui.test.js`,
+`test/boot.test.js`, `README.md`, `ARCHITECTURE.md`, `FIELD_REPORT.md`, and
+`AUDIT.md`. The existing Decimal, formatting, reset, relay and DOM-patch
+patterns were reused. `ARCHITECTURE.md` now records save v31 and the routing
+formula; the README and this report record the current measurements separately
+from the Expansion 30 baseline.
+
+### (b) Integration and persistence
+
+- `SAVE_VERSION` is **31**. `createState` adds `prisms` with length
+  `GEN_COUNT` (index zero inert) and `prismRoute: 1`.
+- `migrateV30` adds empty Prism fields without changing the relay layout.
+  Serialization includes both fields; deserialization clamps levels to
+  `PRISM_MAX_LEVELS`, clamps the route to a real link, zeroes index zero, and
+  removes fabricated levels when there is no Realization/Nova/disclosure
+  evidence.
+- The engine exposes route/level/cost/purchase/conversion helpers and folds
+  the active route into `aetherPS` and `fluxPS`. Purchases check both balances
+  before charging either one and select the purchased route.
+- The UI adds a Permanent section, navigation badge, header tile, Records row,
+  delegated Route/Charge actions, and a `--prism` color signature. Installed or
+  selected routes remain visible after a reset and are marked **DORMANT**;
+  only never-installed ineligible links collapse into the teaser.
+- No historical relay flags or reset rungs were moved. No orphan deletion was
+  inferred from the earlier heuristic sweeps.
+
+### (c) Bugs squashed and root curves
+
+- **Atomicity:** a short Nova bank cannot charge Aether, and a short Aether
+  bank cannot charge Novae. The purchase is level/route atomic after both
+  checks.
+- **Deep-stack pricing:** Prism prices use the target's fixed ladder origin,
+  not its current Upgrade/Conduit/unit surcharge. A deep stack therefore does
+  not import an unrelated exponential price throttle into the Nova route.
+- **Zero and dormant routes:** an uncharged selected route and a route whose
+  tiers were wiped produce zero; the UI no longer displays phantom flow. A
+  real tick test compares routed and unrouted states, and a UI test covers a
+  dormant installed route after an emptied ladder.
+- **Simulation timing:** flow is sampled immediately before each real tick.
+  Sampling after automation could incorrectly report zero after a reset. The
+  simulator's route policy uses real `buyGen`, `routePrism`, and `buyPrism`
+  calls and may prepare missing adjacent units only when the complete route is
+  affordable; it does not bypass engine prices or reset rules.
+
+### (d) New mechanics, tiers and gating
+
+| Constant | Value | Role |
+| --- | ---: | --- |
+| `PRISM_FLUX_FRACTION` | `0.2` | Raw source Flux diverted by the active route |
+| `PRISM_POWER` | `0.25` | Linear exchange-rate increase per level |
+| `PRISM_AETHER_BASE` / `_MULT` | `1e3` / `1e6` | Aether price origin and geometric growth |
+| `PRISM_NOVA_BASE` / `_MULT` | `1` / `10` | Nova price origin and geometric growth |
+| `PRISM_NOVA_TIER_MULT` | `2` | Additional price growth per link |
+| `PRISM_FALLBACK_RATE` | `1` | Exchange rate for a Flux-less target |
+| `PRISM_MAX_LEVELS` | `1e6` | Defensive save/tamper clamp |
+
+For link `i` at current level `L`, the next price is:
+
+```text
+aether = target.baseCost × GEN_COST_MULT^GEN_MILESTONE_FIRST
+         × 1e3 × (1e6)^L
+novae  = 10^L × 2^(i−1)
+```
+
+While route `i` is active, eligible, and above level zero:
+
+```text
+diverted = 0.2 × genFluxOutput(source)
+rate     = (target.flux > 0 ? target.aether / target.flux : 1)
+           × (1 + 0.25 × L)
+rawAether = diverted × rate
+```
+
+`aetherPS` adds `rawAether` before `globalMult`; `fluxPS` subtracts `diverted`
+before its existing modifiers. Only one route produces. Both adjacent tiers
+must be running, and the source must have a Flux stream. Levels and the active
+route persist through resets, but the route can be dormant until rebuilding.
+
+### (e) Visual craft, progressive disclosure and navigation
+
+- New **Prisms** chip, header tile (`+Aether/s`, links/levels), Permanent
+  sub-tab, Records row, and delegated `route-prism` / `buy-prism` actions.
+- The panel distinguishes producing, charged-but-inactive, uncharged, and
+  dormant routes. Dormant installed levels remain visible with their rebuild
+  requirement instead of disappearing behind an early teaser.
+- New `--prism: #f2c14e` signature follows the existing resource/row CSS
+  conventions. The expansion number is not rendered in the game UI.
+
+### (f) Exact test and simulation outcomes
+
+| Check | Result |
+| --- | --- |
+| `npm test` | **653 passed, 0 failed, 0 skipped** in about 6.3 s |
+| Prism engine tests | 11 tests covering formulas, atomicity, routing, ticks, migration, sanitization and stagnation |
+| UI/boot integration | new panel, header/records registries, dormant display and save fields covered |
+| `git diff --check` | clean |
+
+Default 24-hour run (real engine, exit 0 in about **64 s**):
+
+| Metric | Result |
+| --- | ---: |
+| Lifetime Aether | `2.009e7696` |
+| Convergences / median gap | `860` / `2 m` |
+| Generator tiers used | `30/30` |
+| Unlock flags | `25/49` |
+| First Prism charge / positive flow | `6 h 58 m` / `6 h 58 m` |
+| Installed Prisms | **452 levels across 29/29 links** |
+| Positive-flow telemetry | 416 one-second ticks; peak raw `3.824e286` Aether/s |
+| Realization #2 / Confluence #1 / Apotheosis #1 | `16 h 37 m` / `16 h 37 m` / `16 h 38 m` |
+| Firmaments / Loomshards | `0` / `0` |
+| Stagnation / numerical hygiene | `prism value per level falls: true`; no `NaN`, `Infinity` or `undefined` |
+
+The final snapshot is post-reset and has zero active flow; the pre-tick flow
+history is the production evidence. The run does not claim continuous Prism
+production for all 24 hours.
+
+Matched control (`SIM_PRISM=0`, exit 0 in about **63 s**): lifetime Aether
+`1.004e7696`, 860 Convergences, the recorded Realization/Confluence/Apotheosis
+milestones, zero Prism levels, and no positive Prism flow. Relay ownership,
+Tether and Breach levels, and Convection's 1050-level total matched. The end
+states were not identical: conduit totals were **131559 vs 131646**, and
+Convection depth/strongest was **1356.7 / ×475.859766660147 vs
+1358.8 / ×476.597290149524** (Prism arm vs control). The Prism arm's
+approximately 2× lifetime-Aether result is therefore a measured outcome of
+these two simulator policies, not a skipped rung or a numerical failure. The
+complete-route preparation policy remains an open balance-policy item,
+so this is not a mechanic-only causal estimate.
+
+### Open items
+
+- **Zenith-through-Loom remains beyond the 24-hour window** (Firmaments and
+  Loomshards `0` in both arms), unchanged from the inherited deep-ladder pacing.
+- **Tether breadth remains eligibility-bound**, as in Expansion 30; this
+  expansion does not claim to solve that separate bot-policy issue.
+- **Prism routes are intentionally run-scoped in eligibility.** Permanent
+  levels survive resets, but production pauses while an adjacent tier is
+  absent. The simulator records that dormancy honestly rather than treating
+  installed levels as continuous output.
+- **DOM rebuilds** remain the inherited 400 ms render/patch gap; no new orphan
+  or DOM-rebuild cleanup is claimed here.
+
+## Expansion 30 — Growing Breach (previous)
 
 Growing Breach is a permanent, **self-funded cross-tier field**: setting two
 Lattice Anchors reveals 29 conduits, and every charged level multiplies *all*

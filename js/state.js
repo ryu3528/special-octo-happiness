@@ -115,6 +115,9 @@
  *    Breach Relay, inserted immediately before Realization in the Nova purchase
  *    group. The v29 layout is frozen by identity, so every historical relay flag
  *    keeps its meaning and the new slot starts off.
+ *  - v31 adds Aetheric Prisms (`prisms`, permanent per-link levels) and the
+ *    single persisted `prismRoute`. The relay layout is unchanged; older saves
+ *    start with no prism levels and the shallowest route selected.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -687,6 +690,18 @@ function migrateV29(o) {
   };
 }
 
+/** v30 -> v31: add permanent prism levels and the single active route. */
+function migrateV30(o) {
+  return {
+    ...o,
+    v: 31,
+    prisms: Array.isArray(o.prisms) && o.prisms.length === C.GEN_COUNT
+      ? o.prisms.slice()
+      : new Array(C.GEN_COUNT).fill(0),
+    prismRoute: o.prismRoute !== undefined ? o.prismRoute : 1,
+  };
+}
+
 /**
  * Every save migration, keyed by the version it upgrades *from*. Each step
  * returns the next version, so a payload is walked forward until it reaches
@@ -703,6 +718,7 @@ const MIGRATIONS = Object.freeze({
   27: migrateV27,
   28: migrateV28,
   29: migrateV29,
+  30: migrateV30,
 });
 
 /**
@@ -829,6 +845,10 @@ export function serialize(state) {
     breaches: Array.isArray(state.breaches)
       ? state.breaches.slice()
       : new Array(C.BREACH_COUNT).fill(0),
+    prisms: Array.isArray(state.prisms)
+      ? state.prisms.slice()
+      : new Array(C.GEN_COUNT).fill(0),
+    prismRoute: state.prismRoute,
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -1018,6 +1038,21 @@ export function deserialize(raw) {
   // Unknown unlock keys from an older or hand-edited payload are dropped here:
   // the map is rebuilt from the registry so it can never accumulate rot.
   s.unlocks = safeUnlocks(o.unlocks, UNLOCK_IDS);
+  // Prisms are permanent route levels, but their disclosure flag is evidence
+  // just like Convection's: a deeper reset may wipe Novae while the player must
+  // keep the earned panel. Without any such evidence, drop fabricated levels
+  // and restore the shallowest route. Index zero is never a usable link.
+  const prismEarned = !!s.unlocks.prisms || s.realize > 0 ||
+    s.novaTotal.gt(0) || s.novae.gt(0);
+  s.prisms = prismEarned
+    ? safeArr(o.prisms, C.GEN_COUNT, C.PRISM_MAX_LEVELS)
+    : new Array(C.GEN_COUNT).fill(0);
+  s.prisms[0] = 0;
+  const requestedRoute = safeInt(o.prismRoute, Number.MAX_SAFE_INTEGER);
+  s.prismRoute = prismEarned
+    ? Math.min(Math.max(1, requestedRoute), C.GEN_COUNT - 1)
+    : 1;
+  if (!prismEarned) s.unlocks.prisms = 0;
   // Loom is a reset/shop/relay layer, not just a disclosure label. A hand-edited
   // payload cannot earn it by writing flags or a counter; a real first reset
   // always leaves a positive lifetime Loomshard total.

@@ -18,6 +18,7 @@
  *      SIM_TETHER_POLICY=1 SIM_TETHER=0 npm run simulate  (matched control)
  *      SIM_CONVECTION=0 npm run simulate     (measures the run without Aetheric Convection)
  *      SIM_BREACH=0 npm run simulate         (measures the run without the Growing Breach)
+ *      SIM_PRISM=0 npm run simulate          (matched control without Aetheric Prisms)
  */
 
 import * as C from "../js/config.js";
@@ -39,6 +40,7 @@ const TETHER = process.env.SIM_TETHER !== "0"; // SIM_TETHER=0 measures the run 
 // ranking; resets and all other engine rules remain identical in both arms.
 const CONVECTION = process.env.SIM_CONVECTION !== "0"; // SIM_CONVECTION=0 measures the run without it
 const BREACH = process.env.SIM_BREACH !== "0"; // SIM_BREACH=0 measures the run without the Growing Breach
+const PRISM = process.env.SIM_PRISM !== "0"; // SIM_PRISM=0 is the matched no-Prism control
 const TETHER_POLICY = process.env.SIM_TETHER_POLICY === "1";
 const TETHER_POLICY_BOOST = 25;
 const keystoneTimes = [];
@@ -47,6 +49,11 @@ const anchorTimes = [];
 let firstTetherTime = null;
 let firstConvectionTime = null;
 const convectionTimes = [];
+let firstPrismTime = null;
+const prismTimes = [];
+let firstPrismFlowTime = null;
+let prismActiveTicks = 0;
+let peakPrismRaw = D(0);
 let firstBreachTime = null;
 const breachTimes = [];
 let firstCapacitanceTime = null;
@@ -279,6 +286,55 @@ const MANUAL_SHOPS = [
   'tenet', 'sigil', 'seal', 'mandate', 'crest', 'crown', 'mirror',
   'firmamentEdict', 'verdict', 'loomEdict',
 ];
+
+/**
+ * Develop an affordable Prism route using only normal generator, routing, and
+ * purchase rules. If a reset removed an adjacent tier, the bot may buy the
+ * missing unit(s) only when it can also pay the complete Prism price. This
+ * models a player deliberately preparing a route instead of letting automation
+ * spend the bank first; it never changes engine prices or reset rules.
+ */
+function prismPolicy(s, t) {
+  if (!PRISM || !E.prismUnlocked(s)) return;
+  const current = E.prismRoute(s);
+  const currentLevel = E.prismLevel(s, current);
+  let best = null;
+
+  for (let i = 1; i < C.GEN_COUNT; i++) {
+    if (C.GENERATORS[i - 1].flux <= 0) continue;
+    if (E.prismLevel(s, i) >= C.PRISM_MAX_LEVELS) continue;
+    const cost = E.prismCost(s, i);
+    if (s.novae.lt(cost.novae)) continue;
+    const missing = [];
+    if (s.gens[i - 1] <= 0) missing.push(i - 1);
+    if (s.gens[i] <= 0) missing.push(i);
+    let total = cost.aether;
+    for (const tier of missing) {
+      total = total.add(E.genUnitCost(s, tier));
+    }
+    if (s.aether.lt(total)) continue;
+    const candidate = { i, missing, total };
+    // Restore an installed route when possible; otherwise choose the cheapest
+    // complete route. An uncharged default route must not pin the bot to a
+    // deep, unaffordable link forever.
+    if (i === current && currentLevel > 0) {
+      best = candidate;
+      break;
+    }
+    if (best === null || total.lt(best.total)) best = candidate;
+  }
+  if (!best) return;
+
+  for (let k = 0; k < best.missing.length; k++) {
+    if (!E.buyGen(s, best.missing[k], 1).ok) return;
+  }
+  if (!E.routePrism(s, best.i).ok || !E.buyPrism(s, best.i).ok) return;
+  prismTimes.push(t);
+  if (firstPrismTime === null) {
+    firstPrismTime = t;
+    note("first prism", t, s);
+  }
+}
 
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
@@ -607,6 +663,9 @@ while (t < MAX_SECONDS) {
   // after its first purchase and would mis-measure the game.
   const sub = STEP / TICKS_PER_STEP;
   for (let k = 0; k < TICKS_PER_STEP; k++) {
+    // Sample immediately before the tick: automation later in this frame may
+    // legitimately reset the run and empty the route before the next sample.
+    const prismRawBefore = PRISM && E.prismTotal(s) > 0 ? E.prismRawAetherPS(s) : D(0);
     E.tick(s, sub, t * 1000);
     const wovenBefore = s.weaves;
     const tethersBefore = E.tetherTotal(s);
@@ -617,6 +676,7 @@ while (t < MAX_SECONDS) {
       tethers: TETHER,
       generatorValue: TETHER_POLICY ? generatorRatio : undefined,
     });
+    prismPolicy(s, t);
     if (E.tetherTotal(s) > tethersBefore) {
       if (firstTetherTime === null) firstTetherTime = t;
       if (tethersBefore === 0) note("first tether", t, s);
@@ -627,6 +687,11 @@ while (t < MAX_SECONDS) {
         firstBreachTime = t;
         note("first breach", t, s);
       }
+    }
+    if (prismRawBefore.gt(0)) {
+      prismActiveTicks++;
+      if (firstPrismFlowTime === null) firstPrismFlowTime = t;
+      if (prismRawBefore.gt(peakPrismRaw)) peakPrismRaw = prismRawBefore;
     }
     if (wovenBefore === 0 && s.weaves > 0) note("first weave", t, s);
     trackGenerators(s, t);
@@ -648,6 +713,10 @@ while (t < MAX_SECONDS) {
     for (const r of C.RELAYS) {
       if (!CONVECTION && r.id === "convection") continue; // matched control
       if (!BREACH && r.id === "breach") continue; // matched control
+      // The first Nova is reserved for the first Prism route. Without this
+      // policy the Convection/Realization relays can spend it before the bot
+      // has rebuilt the two tiers needed to make a route eligible.
+      if (PRISM && E.prismUnlocked(s) && E.prismTotal(s) === 0 && r.currency === "novae") continue;
       if (E.relayOwned(s, r.id)) continue;
       E.buyRelay(s, r.id);
     }
@@ -893,6 +962,21 @@ if (firstConvectionTime !== null) {
 } else {
   console.log("  convection     not purchased in this run");
 }
+console.log("  prisms        ", E.prismTotal(s) + " levels across " + E.prismCount(s) + "/" + (C.GEN_COUNT - 1) +
+  " links, active " + E.prismRoute(s) + ", levels " + s.prisms.join(","));
+if (firstPrismTime !== null) {
+  const shown = prismTimes.map((v, i) => `#${i + 1}@${fmt(v)}`).slice(0, 8).join("  ");
+  console.log("  first prism   " + fmt(firstPrismTime) +
+    " · prism levels bought " + prismTimes.length +
+    (prismTimes.length > 8 ? ` (first eight: ${shown})` : ` (${shown})`));
+} else {
+  console.log("  prisms        not purchased in this run");
+}
+console.log("  prism flow    ", E.prismDivertedFlux(s).toString(), "raw flux/s diverted;",
+  E.prismRawAetherPS(s).toString(), "raw aether/s;",
+  E.prismAetherPS(s, t * 1000).toString(), "final aether/s");
+console.log("  prism history ", firstPrismFlowTime === null ? "no positive raw flow" : "first raw flow " + fmt(firstPrismFlowTime) +
+  "; active ticks " + prismActiveTicks + "; peak raw aether/s " + peakPrismRaw.toString());
 console.log("  harmonics     ", s.harmonics.join(","), "order " + E.harmonicOrder(s),
   "mult x" + E.harmonicMult(s).toString());
 if (firstHarmonicTime !== null) console.log("  first harmonic ", fmt(firstHarmonicTime));
@@ -1352,6 +1436,39 @@ for (const check of STAGNATION_SHOPS) {
     }
   }
   console.log("  convection value per level falls:", convectionFalling);
+}
+
+// ---- Aetheric Prism stagnation -------------------------------------------
+// The conversion ratio is linear in level while both prices are geometric.
+// Test several adjacent routes and depths; deeper ladders must not buy free value.
+{
+  let prismFalling = true;
+  for (const link of [1, 2, 7, 15, 29]) {
+    for (const depth of [1, 20, 400]) {
+      let previous = null;
+      for (let level = 0; level < 40; level++) {
+        const state = E.createState(0);
+        state.realize = 1;
+        state.unlocks = { ...state.unlocks, prisms: 1 };
+        state.gens = new Array(C.GEN_COUNT).fill(0);
+        state.gens[link - 1] = depth;
+        state.gens[link] = depth;
+        state.prisms[link] = level;
+        state.prismRoute = link;
+        const cost = E.prismCost(state, link);
+        const before = E.prismConversionRate(state, link);
+        state.prisms[link] = level + 1;
+        const gain = E.prismConversionRate(state, link).sub(before)
+          .mul(E.prismDivertedFlux(state));
+        const value = { aether: gain.div(cost.aether), novae: gain.div(cost.novae) };
+        if (previous !== null && (!value.aether.lt(previous.aether) || !value.novae.lt(previous.novae))) {
+          prismFalling = false;
+        }
+        previous = value;
+      }
+    }
+  }
+  console.log("  prism value per level falls:", prismFalling);
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;

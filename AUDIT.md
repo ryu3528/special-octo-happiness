@@ -1,6 +1,100 @@
 # Aetherbound code audit
 
-## Expansion 30 — Growing Breach (current)
+## Expansion 31 — Aetheric Prisms (current)
+
+### Read before wiring
+
+Re-inspected the configuration, engine, state migration, UI/action map, static
+resource rail, CSS, simulator, existing expansion tests, UI/boot tests, and the
+four living documents. The existing Decimal, reset, relay and row-patch
+patterns were reused. No historical relay slot or reset rung was changed.
+
+### Pre-implementation findings
+
+- The inherited simulator could spend the first Nova on a Nova-funded relay
+  before an adjacent generator pair existed. The new simulator policy reserves
+  that first Nova only while no Prism level is installed, then uses real
+  generator/route/purchase functions after automation.
+- A route purchased before a simulator reset can be empty by the next sample.
+  Flow telemetry therefore samples immediately before `tick`, not after
+  automation; the final post-reset zero-flow snapshot is not treated as proof
+  of either production or failure.
+- A selected but uncharged route, and an installed route whose tiers were
+  wiped, must report zero output. The UI now labels both states instead of
+  showing hypothetical flow as actual production.
+- Installed deep routes must remain visible after a reset. Only never-installed
+  ineligible links are collapsed into the next-route teaser.
+
+### New mechanic and numerical audit
+
+`prisms` is a permanent `GEN_COUNT` track with inert index zero; `prismRoute`
+is one persisted active link (`1…29`, default `1`). The active route diverts
+`0.2` of raw source Flux and converts it at the target base Aether/Flux ratio
+(or the documented `1` fallback) × `1 + 0.25 × level`. The converted raw Aether
+is added before `globalMult`; diverted raw Flux is subtracted before existing
+Flux modifiers. Only one route produces, and both adjacent tiers must be
+running.
+
+The next level costs `target.baseCost × GEN_COST_MULT^GEN_MILESTONE_FIRST ×
+1e3 × (1e6)^L` Aether and `10^L × 2^(i−1)` Novae. Both are checked before
+either is charged. Fixed ladder-origin Aether pricing avoids importing a deep
+tier's current unit surcharge. Linear conversion against geometric Aether and
+Nova prices gives falling value per price; the simulator probes five links at
+three depths and forty levels per curve and reports `true`.
+
+### Save migration and UI audit
+
+- **v30 → v31** adds empty `prisms` and `prismRoute` fields without touching
+  relay flags. Serialization round-trips both; loading clamps hostile levels
+  and routes, zeroes index zero, and prunes fabricated levels without
+  Realization/Nova/disclosure evidence.
+- The first Realization/Nova evidence reveals the persisted `prisms` unlock.
+  There is no new reset rung, shop, or relay.
+- `js/ui.js`, `js/main.js`, `index.html`, and `css/style.css` add the panel,
+  header tile, Records row, navigation badge, Route/Charge actions, and
+  `--prism` color. Dormant installed routes remain visible and explicitly show
+  zero current output until both tiers return.
+
+### Verification
+
+- `npm test`: **653 passed, 0 failed, 0 skipped** in about 6.3 s.
+- `test/expansion31.test.js`: **11 tests** covering defaults, inert index zero,
+  unlock disclosure, eligibility, exact prices, atomicity, active-route
+  conversion, real tick integration, reset persistence, value stagnation,
+  v30 migration, round-trip and hostile-save sanitization.
+- UI tests cover the uncharged zero-flow display and dormant installed route;
+  boot tests cover the new save fields. `git diff --check` is clean.
+- Default 24-hour simulation: exit 0 in about **64 s**, lifetime Aether
+  `2.009e7696`, 860 Convergences, 30/30 generator tiers, 25/49 unlock flags,
+  first Prism charge and positive flow at **6 h 58 m**, **452 levels across
+  29/29 links**, 416 positive-flow one-second ticks, peak raw `3.824e286`
+  Aether/s. Realization #2/Confluence #1/Apotheosis #1 remained at
+  `16 h 37 m`/`16 h 37 m`/`16 h 38 m`; Firmaments and Loomshards stayed `0`.
+- Matched `SIM_PRISM=0` control: exit 0 in about **63 s**, lifetime Aether
+  `1.004e7696`, the same 860 Convergences and recorded Realization/Confluence/
+  Apotheosis milestones, zero Prism levels and no positive flow. Relay
+  ownership, Tether/Breach levels and Convection's 1050-level total matched;
+  conduit totals differed (**131559 vs 131646**), as did Convection
+  depth/strongest (**1356.7 / ×475.859766660147 vs 1358.8 /
+  ×476.597290149524**). The approximately 2× lifetime difference is recorded
+  as an outcome of the two simulator policies, not hidden or described as a
+  pacing failure. The complete-route preparation policy is still an open
+  balance-policy item, so this is not a mechanic-only causal estimate.
+- No `NaN`, `Infinity` or `undefined` appeared in either 24-hour log. Every
+  stagnation probe, including `prism value per level falls`, reported `true`.
+
+### Open items
+
+- Zenith-through-Loom remains beyond the 24-hour window in both arms.
+- Prism eligibility is intentionally run-scoped: permanent levels survive a
+  reset, but production pauses while an adjacent tier is absent. Continuous
+  24-hour Prism output is not claimed.
+- Tether breadth and the inherited 400 ms DOM rebuild gap remain separate open
+  items; this expansion does not claim to close them.
+
+---
+
+## Expansion 30 — Growing Breach (previous)
 
 ### Read before wiring
 

@@ -1364,8 +1364,34 @@ export const BREACH_RELAY_AETHER_RESERVE = 100;
 export const BREACH_RELAY_RESONANCE_RESERVE = 20;
 export const BREACH_MAX_LEVELS = 1e6;
 
+// ---- Aetheric Prisms (permanent cross-tier Flux routing) -------------------
+// A Prism is a permanent link from generator i-1 to generator i. Only the
+// selected link is active: it diverts a fixed share of the source tier's Flux
+// production and converts that Flux into Aether at the target tier's base
+// Aether/Flux exchange ratio. The level raises conversion linearly, while the
+// Aether and Nova prices grow geometrically. Routing therefore changes both
+// sides of the economy — Flux available to Amplifiers/Condense and Aether
+// produced by the target — instead of adding another flat multiplier row.
+//
+// Prices deliberately use the target tier's fixed ladder origin, not its
+// current unit price or Upgrade/Conduit stack. A deep stack must not import an
+// unrelated exponential surcharge into the Nova-priced route. Nova's own
+// geometric price and the per-link tier price are the honest throttle; no
+// additional softcap is needed. Levels persist through every reset, while the
+// active route only produces while both adjacent tiers are running again.
+export const PRISM_FLUX_FRACTION = 0.2;
+export const PRISM_POWER = 0.25;
+export const PRISM_AETHER_BASE = 1e3;
+export const PRISM_AETHER_MULT = 1e6;
+export const PRISM_NOVA_BASE = 1;
+export const PRISM_NOVA_MULT = 10;
+export const PRISM_NOVA_TIER_MULT = 2;
+export const PRISM_FALLBACK_RATE = 1;
+/** Tamper guard; normal progression reaches this only after an enormous price. */
+export const PRISM_MAX_LEVELS = 1e6;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 30;
+export const SAVE_VERSION = 31;
 export const AUTOSAVE_SECONDS = 10;
