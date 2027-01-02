@@ -20,6 +20,7 @@
   --constellation: #8fd0ff;
   --constellation-deep: #1f3b57;
   --constellation-dim: #3d4c5e;
+  --meridian: #ffd27a;
   --loom: #ff9fdf;
   --warn: #ffb86b;
   --disabled: #3a4451;
@@ -83,6 +84,10 @@ header {
 .res.constellation .res-value { color: var(--constellation); }
 .res.constellation .res-rate { color: var(--muted); }
 .res.constellation.is-full { background: linear-gradient(160deg, rgba(143, 208, 255, 0.14), transparent 70%); border-radius: 8px; }
+.res.meridian .res-value { color: var(--meridian); }
+.res.meridian .res-rate { color: var(--muted); }
+.res.meridian.is-crowned { background: linear-gradient(160deg, rgba(255, 210, 122, 0.14), transparent 70%); border-radius: 8px; }
+.res.meridian.is-crowned .res-value { text-shadow: 0 0 10px rgba(255, 210, 122, 0.5); }
 .res.imprints .res-value { color: var(--imprint); }
 .res.imprints .res-rate { color: var(--imprint); opacity: 0.8; }
 #res-loomshards .res-value { color: var(--loom); }
@@ -291,6 +296,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   border-color: rgba(143, 208, 255, 0.7);
   box-shadow: inset 0 0 0 1px rgba(143, 208, 255, 0.2), inset 0 0 26px rgba(31, 59, 87, 0.45);
 }
+.row[data-layer="meridian"] {
+  border-left: 3px solid var(--meridian);
+  background: linear-gradient(120deg, rgba(255, 210, 122, 0.06), transparent 55%), var(--panel);
+}
+.row[data-layer="meridian"] .count { color: var(--meridian); font-variant-numeric: tabular-nums; }
+.row[data-layer="meridian"][data-crowned="1"] {
+  border-color: rgba(255, 210, 122, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(255, 210, 122, 0.15), inset 0 0 26px rgba(91, 67, 24, 0.35);
+}
+.row[data-layer="meridian"][data-crown="1"] {
+  border-color: rgba(255, 210, 122, 0.75);
+  box-shadow: inset 0 0 0 1px rgba(255, 210, 122, 0.2), inset 0 0 22px rgba(255, 210, 122, 0.12);
+}
 
 /* The star rail is the layer's whole readout: one composited chip per tier. */
 .star-rail {
@@ -367,6 +385,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   .row[data-layer="constellation"][data-full="1"] .star.is-lit > i { animation: none; }
   .star { transition: none; }
   .res.constellation.is-full { background: rgba(143, 208, 255, 0.1); }
+  .res.meridian.is-crowned { background: rgba(255, 210, 122, 0.1); }
   .gauge > i { transition: none; }
   .toast { transition: none; }
 }

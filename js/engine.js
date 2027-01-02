@@ -318,7 +318,12 @@ export function genMarginalAether(state, i) {
     // The Constellation prices the *shape* of the ladder, so one more unit of a
     // tier can raise or dim the whole firmament. Applying the relative pattern
     // delta here keeps relays, the UI ranking and the simulator honest.
-    .mul(constellationMarginal(state, i));
+    .mul(constellationMarginal(state, i))
+    // The Meridian prices the *peak* of the ladder: one more unit only pays
+    // when it takes the crown from the current tier, so the same honesty rule
+    // applies — a unit that crowns a deeper tier is worth more than its own
+    // output, and a unit that leaves the crown where it is is neutral.
+    .mul(meridianMarginal(state, i));
 }
 
 export function genBulkCost(state, i, k) {
@@ -1859,6 +1864,128 @@ export function buyLens(state) {
   return { ok: true };
 }
 
+// ---- Aetheric Meridian (permanent crowned-peak layer) ----------------------
+//
+// The Constellation pays for breadth: every tier inside one band of the
+// brightest is a star. The Meridian pays for the opposite shape — the single
+// brightest running tier is crowned, and its stack depth spills into all
+// Aether. The two layers pull purchase routing in opposite directions: pouring
+// units into the head raises the band bar and dims the tail stars, while
+// spreading units to keep the sky lit leaves the crown on a shallow tier.
+// Nothing about the crown is stored: it is derived from live counts, so any
+// reset that empties the ladder uncrowns the peak and the run crowns it again.
+// The only persisted field is the permanent Meridian level ladder, which
+// scales the crown's depth into the multiplier.
+
+/** The Meridian is revealed by the first Apotheosis and never re-locks. */
+export function meridianUnlocked(state) {
+  return state.apotheosis >= C.MERIDIAN_UNLOCK_APOTHEOSIS ||
+    !!(state.unlocks && state.unlocks.meridian) ||
+    !!(state.luminaryTotal && state.luminaryTotal.gt(0)) || !!(state.luminaries && state.luminaries.gt(0));
+}
+
+/** Installed Meridian levels, clamped to the bounded ladder. */
+export function meridianLevels(state) {
+  return Math.min(C.MERIDIAN_MAX_LEVELS, safeCounter(state.meridian));
+}
+
+/**
+ * Index of the crowned tier: the brightest running tier (first maximum wins
+ * ties), or -1 while the layer is locked or the ladder is empty. An override
+ * pair lets the marginal helper price "one more unit of tier i" — including a
+ * unit that takes the crown from the current peak — without mutating state.
+ */
+export function meridianTier(state, overrideIndex = -1, overrideCount = 0) {
+  if (!meridianUnlocked(state)) return -1;
+  let best = -1;
+  let bestCount = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    const n = i === overrideIndex ? overrideCount : constellationCount(state, i);
+    if (n > bestCount) {
+      bestCount = n;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/**
+ * Crown depth: `1 + Convection depth` of the crowned tier, or 0 while the
+ * layer is locked or the ladder is empty. Depth is stack depth, not unit
+ * count, so the crown rewards a deep peak rather than a merely large one.
+ */
+export function meridianDepth(state, overrideIndex = -1, overrideCount = 0) {
+  const tier = meridianTier(state, overrideIndex, overrideCount);
+  if (tier < 0) return 0;
+  return 1 + convectionDepth(state, tier);
+}
+
+/** All-Aether multiplier of the crown (x1 while locked, level-less or empty). */
+export function meridianMult(state) {
+  const levels = meridianLevels(state);
+  const depth = meridianDepth(state);
+  if (!(levels > 0) || !(depth > 0)) return Decimal.ONE;
+  return Decimal.ONE.add(D(C.MERIDIAN_POWER).mul(levels).mul(depth));
+}
+
+/**
+ * Relative Aether value of one more unit of tier `i`. The crown only moves
+ * when that unit takes the peak from the current tier, so a purchase inside
+ * the crowned tier is exactly neutral and a purchase that crowns a deeper
+ * tier is priced as the gain it is. Used by `genMarginalAether`, so relays,
+ * the UI ranking and the simulator route for the peak instead of blindly
+ * stacking the head.
+ */
+export function meridianMarginal(state, i) {
+  if (!meridianUnlocked(state)) return Decimal.ONE;
+  const levels = meridianLevels(state);
+  if (!(levels > 0)) return Decimal.ONE;
+  const count = constellationCount(state, i);
+  const tier = meridianTier(state);
+  // Frame-budget guard: a unit that neither is the crowned tier nor overtakes
+  // its count cannot move the depth at all, so the common case is one bounded
+  // scan. A count tie is NOT skipped: a deeper stack can take the crown on a
+  // tie, because the first maximum wins ties.
+  if (tier >= 0 && i !== tier && count + 1 < constellationCount(state, tier)) return Decimal.ONE;
+  const k = 1 / C.MERIDIAN_POWER;
+  const before = levels * meridianDepth(state);
+  const after = levels * meridianDepth(state, i, count + 1);
+  if (after === before) return Decimal.ONE;
+  return D(k + after).div(D(k + before));
+}
+
+/** Aether price of the next Meridian level (0 when the ladder is complete). */
+export function meridianCost(state) {
+  const level = meridianLevels(state);
+  if (level >= C.MERIDIAN_MAX_LEVELS) return D(0);
+  return D(C.MERIDIAN_AETHER_BASE).mul(D(C.MERIDIAN_AETHER_MULT).pow(level));
+}
+
+export function canMeridian(state) {
+  if (!meridianUnlocked(state)) return false;
+  if (meridianLevels(state) >= C.MERIDIAN_MAX_LEVELS) return false;
+  return state.aether.gte(meridianCost(state));
+}
+
+/**
+ * Charge one Meridian level from the primary currency. The level only scales
+ * the crown's depth into the multiplier; it never writes a count, a tier or a
+ * multiplier, so the peak it crowns still has to be paid for on the generator
+ * ladder it sits on.
+ */
+export function buyMeridian(state) {
+  if (!meridianUnlocked(state)) return { ok: false, reason: "locked" };
+  const level = meridianLevels(state);
+  if (level >= C.MERIDIAN_MAX_LEVELS) return { ok: false, reason: "max" };
+  const cost = meridianCost(state);
+  if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
+  state.aether = state.aether.sub(cost);
+  state.meridian = level + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.meridian = 1;
+  return { ok: true };
+}
+
 // ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
 // A reset arms exactly one slot. `buyImprint` spends the current threshold and
 // consumes that slot, so a rich bank cannot sweep several events without resets.
@@ -2243,6 +2370,9 @@ const UNLOCK_RULES = [
   { id: "constellation", label: "Aetheric Constellation", need: "reach Confluence once",
     when: (s) => s.confluence >= C.CONSTELLATION_UNLOCK_CONFLUENCE ||
       s.aeonTotal.gt(0) || s.aeons.gt(0) },
+  { id: "meridian", label: "Aetheric Meridian", need: "reach Apotheosis once",
+    when: (s) => s.apotheosis >= C.MERIDIAN_UNLOCK_APOTHEOSIS ||
+      s.luminaryTotal.gt(0) || s.luminaries.gt(0) },
   { id: "accords", label: "Luminary Accords", need: "earn Luminaries", sameAs: "luminaries" },
   { id: "zeniths", label: "Zeniths", need: "reach Zenith",
     when: (s) => s.zenith > 0 || s.zenithTotal.gt(0) || s.zeniths.gt(0) },
@@ -2713,6 +2843,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(harmonicMult(state))
     .mul(breachMult(state))
     .mul(constellationMult(state))
+    .mul(meridianMult(state))
     .mul(res.aether)
     .mul(attu.aether)
     .mul(laws.aether)
@@ -3414,6 +3545,7 @@ export function createState(now = Date.now()) {
     vigilLit: 0,
     umbral: 0,
     lenses: 0,
+    meridian: 0,
     unbind: 0,
     realize: 0,
     confluence: 0,
@@ -3692,6 +3824,11 @@ export function apotheosis(state) {
   state.luminaries = state.luminaries.add(gain);
   state.luminaryTotal = state.luminaryTotal.add(gain);
   addCounter(state, "apotheosis");
+  // Deeper resets wipe the Apotheosis counter and Luminaries, so disclose the
+  // Meridian at the moment it is earned — the same way resetRun preserves the
+  // Vault's discovery across a burst of consecutive resets.
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.meridian = 1;
 
   // Apotheosis is above every existing ladder. It wipes the run, all reset
   // currencies and counters, and the entire Aeon cycle. Permanent investment

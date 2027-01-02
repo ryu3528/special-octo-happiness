@@ -1611,8 +1611,24 @@ export const CONSTELLATION_POWER = 0.004;
 export const LENS_AETHER_BASE = "1e24";
 export const LENS_AETHER_MULT = 1e15;
 
+// Aetheric Meridian: the crowned peak. The brightest running tier is crowned,
+// and its stack depth (1 + Convection depth) spills into all Aether, scaled by
+// the permanent Meridian level ladder. The crown is derived from live counts
+// exactly like the stars, so a reset uncrowns the peak and every run crowns it
+// again. The reward is linear in depth and levels, never in unit count, so the
+// crown pays once for the shape of the ladder and its marginal value per price
+// falls as the ladder deepens. Concentrating to crown a deep tier dims the
+// tail stars; spreading to keep the sky lit dilutes the crown. The Lens widens
+// the band for stars; Meridian levels deepen the crown. No older price curve,
+// requirement or exponent is softened.
+export const MERIDIAN_UNLOCK_APOTHEOSIS = 1;
+export const MERIDIAN_POWER = 0.002;
+export const MERIDIAN_MAX_LEVELS = 5;
+export const MERIDIAN_AETHER_BASE = "1e30";
+export const MERIDIAN_AETHER_MULT = 1e20;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 37;
+export const SAVE_VERSION = 38;
 export const AUTOSAVE_SECONDS = 10;

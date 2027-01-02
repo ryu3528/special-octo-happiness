@@ -22,6 +22,7 @@
  *      SIM_TIDE=0 npm run simulate           (matched control without Aetheric Tides)
  *      SIM_OVERDRIVE=0 npm run simulate      (matched control without Aetheric Overdrive)
  *      SIM_IMPRINT=0 npm run simulate        (matched control without Vault conversions)
+ *      SIM_MERIDIAN=0 npm run simulate       (matched control without Meridian play)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
@@ -59,6 +60,12 @@ const CONSTELLATION = process.env.SIM_CONSTELLATION !== "0";
 const CONSTELLATION_LENS_RESERVE = 10; // keep this many lens prices in the bank
 const CONSTELLATION_CHASE_UNITS = 12; // a star worth chasing is this close
 const CONSTELLATION_CHASE_SHARE = 0.05; // ... and costs this slice of the bank
+// SIM_MERIDIAN=0 ablates the Meridian *policy* (no level charges and no peak
+// blocking). The passive crown multiplier itself is derived from live unit
+// counts, so it cannot be zeroed from outside without falsifying the engine;
+// the report line says so instead of pretending a disabled layer.
+const MERIDIAN = process.env.SIM_MERIDIAN !== "0";
+const MERIDIAN_LEVEL_RESERVE = 4; // keep this many level prices in the bank
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -97,6 +104,11 @@ let firstLensTime = null;
 let peakConstellationStars = 0;
 let peakConstellationMult = null;
 const lensTimes = [];
+let firstMeridianTime = null;
+let firstMeridianLevelTime = null;
+let peakMeridianDepth = 0;
+let peakMeridianMult = null;
+const meridianLevelTimes = [];
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -548,6 +560,33 @@ function manualPurchases(s, t) {
             if (firstConstellationTime === null) {
               firstConstellationTime = t;
               note("first star", t, s);
+            }
+          }
+        }
+      }
+    }
+    // Aetheric Meridian. Levels are permanent and priced on the primary
+    // currency, so charge them out of surplus just like a Lens. Crowning a
+    // deeper peak is *not* chased with a blind head-block purchase: the normal
+    // generator ranking already prices every tier through `genMarginalAether`,
+    // which carries both the star marginal and the crown marginal.
+    if (E.meridianUnlocked(s)) {
+      const depth = E.meridianDepth(s);
+      const mult = E.meridianMult(s);
+      if (depth > peakMeridianDepth) peakMeridianDepth = depth;
+      if (peakMeridianMult === null || mult.gt(peakMeridianMult)) peakMeridianMult = mult;
+      if (E.meridianTier(s) >= 0 && firstMeridianTime === null) {
+        firstMeridianTime = t;
+        note("first crown", t, s);
+      }
+      if (MERIDIAN) {
+        const levelPrice = E.meridianCost(s);
+        if (E.canMeridian(s) && s.aether.gte(levelPrice.mul(MERIDIAN_LEVEL_RESERVE))) {
+          if (E.buyMeridian(s).ok) {
+            meridianLevelTimes.push(t);
+            if (firstMeridianLevelTime === null) {
+              firstMeridianLevelTime = t;
+              note("first meridian level", t, s);
             }
           }
         }
@@ -1287,6 +1326,48 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
     console.log("  constellation gate  no dim tier: every running star is inside the band");
   }
 }
+{
+  const tier = E.meridianTier(s);
+  const depth = E.meridianDepth(s);
+  const mult = E.meridianMult(s);
+  console.log("  meridian      " + (tier >= 0
+      ? `tier ${tier} · depth ${fmtNum(depth)}`
+      : (E.meridianUnlocked(s) ? "uncrowned" : "locked until the first Apotheosis")) +
+    " · all Aether x" + fmtNum(mult) +
+    " · level " + E.meridianLevels(s) + "/" + C.MERIDIAN_MAX_LEVELS +
+    (MERIDIAN ? "" : " (SIM_MERIDIAN=0 control: policy ablated, passive crown remains)"));
+  console.log("  meridian      " + (firstMeridianTime !== null
+      ? "first crown @" + fmt(firstMeridianTime)
+      : (E.meridianUnlocked(s) ? "never crowned in this run" : "locked until the first Apotheosis")) +
+    " · peak depth " + fmtNum(peakMeridianDepth) +
+    " · peak x" + (peakMeridianMult === null ? "1" : fmtNum(peakMeridianMult)) +
+    " · levels charged " + meridianLevelTimes.length +
+    (firstMeridianLevelTime !== null ? " (first @" + fmt(firstMeridianLevelTime) + ")" : ""));
+  if (E.meridianUnlocked(s) && tier >= 0) {
+    let deepest = -1;
+    let deepestDepth = depth;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      if (i === tier) continue;
+      const d = 1 + E.convectionDepth(s, i);
+      if (d > deepestDepth) {
+        deepestDepth = d;
+        deepest = i;
+      }
+    }
+    if (deepest >= 0) {
+      const brightest = Math.max(0, ...s.gens.map((n) => Number(n) || 0));
+      const need = Math.max(1, brightest - (Number(s.gens[deepest]) || 0) + 1);
+      const cost = E.genBulkCost(s, deepest, need);
+      const dollars = s.aether.gte(cost) ? "affordable" : "short x" + fmtNum(cost.div(s.aether.gt(0) ? s.aether : D(1)));
+      console.log("  meridian gate  tier " + deepest + " needs " + need + " unit(s) for " + fmtNum(cost) +
+        " (" + dollars + ") · depth " + fmtNum(depth) + " → " + fmtNum(deepestDepth) +
+        " · level " + (E.meridianLevels(s) >= C.MERIDIAN_MAX_LEVELS
+          ? "maxed" : "next " + fmtNum(E.meridianCost(s))));
+    } else {
+      console.log("  meridian gate  no deeper stack: the crowned tier is the deepest peak");
+    }
+  }
+}
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
   " · hottest x" + E.overdriveBestMult(s).toString() +
   (firstOverdriveTime !== null ? " · first heat @" + fmt(firstOverdriveTime) : " · no heat banked in this run"));
@@ -2003,6 +2084,44 @@ for (const check of STAGNATION_SHOPS) {
     console.log("  constellation lens only widens:", widening);
     console.log("  constellation value per lens falls:", lensFalls);
   }
+  // Aetheric Meridian: the crown is the single brightest tier, the crown depth
+  // is stack depth, the multiplier is linear in level x depth, and the
+  // two-sided marginal routes a purchase that takes the crown.
+  const mBrightest = Math.max(0, ...s.gens.map((n) => Number(n) || 0));
+  let mTier = -1;
+  let mDepth = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    const n = Number(s.gens[i]) || 0;
+    if (n > mDepth) {
+      mDepth = n;
+      mTier = i;
+    }
+  }
+  console.log("  meridian crown exact:", !E.meridianUnlocked(s) ||
+    (mDepth === 0 ? E.meridianTier(s) === -1 : E.meridianTier(s) === mTier));
+  console.log("  meridian depth matches crown:", !E.meridianUnlocked(s) ||
+    Math.abs(E.meridianDepth(s) - (mTier < 0 ? 0 : 1 + E.convectionDepth(s, mTier))) < 1e-9);
+  const mLevels = E.meridianLevels(s);
+  console.log("  meridian multiplier matches depth:",
+    Math.abs(E.meridianMult(s).toNumber() -
+      (1 + C.MERIDIAN_POWER * mLevels * E.meridianDepth(s))) < 1e-9);
+  // Value per price falls: each level adds the same depth x power, while the
+  // Aether price grows 1e20x per level, so the multiplier gained per decade of
+  // price falls with every rung of the ladder.
+  let mValueFalls = true;
+  let mPrevValue = Infinity;
+  for (let lvl = 0; lvl < C.MERIDIAN_MAX_LEVELS; lvl++) {
+    const price = D(C.MERIDIAN_AETHER_BASE).mul(D(C.MERIDIAN_AETHER_MULT).pow(lvl));
+    const value = C.MERIDIAN_POWER * E.meridianDepth(s) / (1 + price.log10().toNumber());
+    if (value > mPrevValue + 1e-12) mValueFalls = false;
+    mPrevValue = value;
+  }
+  console.log("  meridian value per level falls:", mValueFalls);
+  // A unit inside the crowned tier is neutral; a unit that takes the crown
+  // from a shallower tier is priced as the gain it is.
+  const mNeutral = E.meridianTier(s);
+  console.log("  meridian crowned-tier unit is neutral:",
+    mNeutral < 0 || Math.abs(E.meridianMarginal(s, mNeutral).toNumber() - 1) < 1e-12);
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;
