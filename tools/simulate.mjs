@@ -24,6 +24,7 @@
  *      SIM_IMPRINT=0 npm run simulate        (matched control without Vault conversions)
  *      SIM_SYNTHESIS=0 npm run simulate      (matched control without Synthesis charges)
  *      SIM_CONTINUANCE=0 npm run simulate    (matched control without Continuance wards)
+ *      SIM_EPHEMERIS=0 npm run simulate      (matched control without Ephemeris focus)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
@@ -70,6 +71,9 @@ const SYNTHESIS_CHARGE_RESERVE = 4; // keep this many shared prices in the bank
 // but the bot never spends Aether/Axioms on the Convergence inheritance ward.
 const CONTINUANCE = process.env.SIM_CONTINUANCE !== "0";
 const CONTINUANCE_RESERVE = 2; // keep two prices banked for generators and shops
+// Ephemeris is a player routing policy, not an engine switch. The control
+// leaves wards and epochs intact but never arms a one-shot focus.
+const EPHEMERIS = process.env.SIM_EPHEMERIS !== "0";
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -117,6 +121,13 @@ let lastContinuanceEpochs = 0;
 let continuanceEpochEvents = 0;
 let peakContinuanceEpochs = 0;
 let peakContinuanceMult = null;
+const ephemerisArms = [];
+let firstEphemerisTime = null;
+let firstEphemerisUseTime = null;
+let ephemerisUses = 0;
+let ephemerisLastFocus = 0;
+let ephemerisLastConv = 0;
+let peakEphemerisTransfer = 0;
 let firstMeridianTime = null;
 let peakMeridianDepth = 0;
 let peakMeridianMult = null;
@@ -182,6 +193,20 @@ function trackContinuance(s, t) {
     }
   }
   lastContinuanceEpochs = epochs;
+}
+
+/** Observe real one-shot focus consumption without writing progression state. */
+function trackEphemeris(s, t) {
+  const focus = E.continuanceFocusTier(s);
+  if (ephemerisLastFocus > 0 && s.conv > ephemerisLastConv) {
+    ephemerisUses++;
+    if (firstEphemerisUseTime === null) {
+      firstEphemerisUseTime = t;
+      note("first ephemeris focus used", t, s);
+    }
+  }
+  ephemerisLastFocus = focus;
+  ephemerisLastConv = s.conv;
 }
 
 function trackGenerators(s, t) {
@@ -530,8 +555,56 @@ function prismPolicy(s, t) {
   }
 }
 
+/** Arm the best meaningful focus through the same action a player uses. */
+function ephemerisPolicy(s, t) {
+  if (!EPHEMERIS || !E.ephemerisUnlocked(s) || E.continuanceFocusTier(s) !== 0) return;
+  // Do not spend a one-shot instruction on an unrelated Ascension or a deeper
+  // reset. Arm only for the Convergence the player is about to take.
+  if (E.deepestReadyReset(s) !== "converge") return;
+  const candidates = E.continuanceFocusCandidates(s);
+  if (candidates.length === 0) return;
+  const carry = E.continuanceCarry(s);
+  const broadcast = E.continuanceInherited(s, carry, 0);
+  const broadcastState = { ...s, gens: broadcast };
+  const broadcastValue = E.aetherPS(broadcastState, t * 1000);
+  let best = -1;
+  let bestValue = null;
+  let bestTransfer = 0;
+  for (const i of candidates) {
+    const transfer = E.continuanceFocusTransfer(s, i + 1);
+    if (transfer <= 0) continue;
+    const focused = E.continuanceInherited(s, carry, i + 1);
+    const focusedState = { ...s, gens: focused };
+    // Do not turn inheritance into a deeper price wall. A manual player may
+    // accept that risk, but the bot only routes when the focused tier's next
+    // unit is no more expensive than the unit it could buy this run.
+    if (E.genUnitCost(focusedState, i).gt(E.genUnitCost(s, i))) continue;
+    const value = E.aetherPS(focusedState, t * 1000);
+    // Compare the whole ladder, not just one tier's marginal ratio. This
+    // prices output, the exponential unit curve's current shape, and the
+    // Constellation/Meridian factors without changing the engine or its prices.
+    if (value.lt(broadcastValue)) continue;
+    if (bestValue === null || value.gt(bestValue)) {
+      bestValue = value;
+      best = i;
+      bestTransfer = transfer;
+    }
+  }
+  if (best < 0) return;
+  if (E.setContinuanceFocus(s, best + 1).ok) {
+    ephemerisArms.push(t);
+    if (firstEphemerisTime === null) {
+      firstEphemerisTime = t;
+      note("first ephemeris focus armed", t, s);
+    }
+    if (bestTransfer > peakEphemerisTransfer) peakEphemerisTransfer = bestTransfer;
+  }
+}
+
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
+  ephemerisPolicy(s, t);
+  trackEphemeris(s, t);
   for (let pass = 0; pass < 5; pass++) {
     // Aetheric Continuance is bought out of surplus, never by draining the bank
     // that generators and shops need. One ward level per pass is a real player
@@ -1023,6 +1096,10 @@ function manualPurchases(s, t) {
     }
     if (s.flux.gte(E.condenseCost(s).mul(1000))) E.condense(s, t * 1000);
   }
+  // Re-evaluate after the real reset chain: a consumed focus may be re-armed
+  // only if the new projected shape is genuinely better than broadcast.
+  ephemerisPolicy(s, t);
+  trackEphemeris(s, t);
 }
 
 const s = E.createState(0);
@@ -1045,6 +1122,11 @@ while (t < MAX_SECONDS) {
     const tethersBefore = E.tetherTotal(s);
     const breachesBefore = E.breachLevels(s);
     const tidesBefore = E.tideTotal(s);
+    // A player can arm the focus in the same frame as a ready Convergence;
+    // do it before the real automation action so the instruction is not
+    // wasted on an unrelated reset.
+    ephemerisPolicy(s, t);
+    trackEphemeris(s, t);
     // The control disables only Tether automation. It deliberately leaves
     // Anchor and every milestone formula untouched, making this a true A/B.
     E.runAutomation(s, t * 1000, {
@@ -1053,6 +1135,7 @@ while (t < MAX_SECONDS) {
       generatorValue: TETHER_POLICY ? generatorRatio : undefined,
     });
     trackContinuance(s, t);
+    trackEphemeris(s, t);
     prismPolicy(s, t);
     if (E.tetherTotal(s) > tethersBefore) {
       if (firstTetherTime === null) firstTetherTime = t;
@@ -1215,6 +1298,7 @@ while (t < MAX_SECONDS) {
   // ...and the player still buys conduits/upgrades/generators by hand.
   manualPurchases(s, t);
   trackContinuance(s, t);
+  trackEphemeris(s, t);
   trackGenerators(s, t);
   if (E.vigilUnlocked(s)) {
     const umbral = Math.floor(Number(s.umbral) || 0);
@@ -1508,6 +1592,16 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
     const cost = E.continuanceCost(s);
     console.log("  continuance gate next ward " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Axioms ${fmtNum(cost.axioms)}/${fmtNum(s.axioms)}, reserve x${CONTINUANCE_RESERVE}, run ${fmtNum(s.runSeconds)}s`);
   }
+}
+{
+  const focus = E.continuanceFocusTier(s);
+  console.log("  ephemeris     " + (E.ephemerisUnlocked(s)
+      ? `focus ${focus > 0 ? `tier ${focus}` : "broadcast"} · ${ephemerisArms.length} arms · ${ephemerisUses} Convergence uses · peak projected transfer ${fmtInt(peakEphemerisTransfer)}`
+      : "locked until a Continuance ward") +
+    (EPHEMERIS ? "" : " (SIM_EPHEMERIS=0 control: no focus armed)"));
+  console.log("  ephemeris     " + (firstEphemerisTime !== null
+      ? `first arm @${fmt(firstEphemerisTime)}` + (firstEphemerisUseTime !== null ? ` · first use @${fmt(firstEphemerisUseTime)}` : " · no Convergence use yet")
+      : (E.ephemerisUnlocked(s) ? "never armed in this run" : "locked")));
 }
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
   " · hottest x" + E.overdriveBestMult(s).toString() +
@@ -2333,6 +2427,25 @@ for (const check of STAGNATION_SHOPS) {
     console.log("  continuance value per level falls:", valueFalls);
     console.log("  continuance newest layer exercised:",
       CONTINUANCE && continuanceTimes.length > 0 && continuanceEpochEvents > 0);
+  }
+  // Ephemeris is a routing invariant, not a multiplier probe: focusing must
+  // move existing carried units without increasing the carried total.
+  {
+    const probe = E.createState(0);
+    probe.conv = 1;
+    probe.continuance = 1;
+    probe.unlocks.continuance = 1;
+    probe.gens[0] = 1000;
+    probe.gens[1] = 1000;
+    probe.gens[2] = 1000;
+    const carry = E.continuanceCarry(probe);
+    const broadcast = E.continuanceInherited(probe, carry, 0);
+    const focused = E.continuanceInherited(probe, carry, 1);
+    const sum = (a) => a.reduce((total, n) => total + n, 0);
+    console.log("  ephemeris transfer conserves carried units:",
+      sum(focused) === sum(broadcast) && focused[0] > broadcast[0]);
+    console.log("  ephemeris newest layer exercised:",
+      EPHEMERIS && ephemerisArms.length > 0 && ephemerisUses > 0);
   }
 }
 

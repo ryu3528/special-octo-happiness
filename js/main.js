@@ -367,6 +367,20 @@ const ui = new UI(state, {
     else if (r.reason === "max") ui.toast("The Continuance ward is complete");
     else ui.toast("Need more Aether and Axioms");
   },
+  "focus-continuance": (d) => {
+    const tier = Number(d.tier);
+    const r = E.setContinuanceFocus(state, tier);
+    if (r.ok && tier > 0) ui.toast(`Ephemeris armed: ${C.GENERATORS[tier - 1].name} receives the next focused inheritance`);
+    else if (r.ok) ui.toast("Ephemeris broadcast: uniform Continuance inheritance");
+    else if (r.reason === "locked") ui.toast("Ephemeris opens with a Continuance ward");
+    else if (r.reason === "eligible") ui.toast("Choose a running generator tier");
+    else ui.toast("That generator tier is not available");
+  },
+  "broadcast-continuance": () => {
+    const r = E.broadcastContinuance(state);
+    if (r.ok) ui.toast("Ephemeris broadcast: uniform Continuance inheritance");
+    else ui.toast("Ephemeris opens with a Continuance ward");
+  },
   "route-prism": (d) => {
     const i = Number(d.i);
     const r = E.routePrism(state, i);

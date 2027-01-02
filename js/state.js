@@ -157,6 +157,10 @@
  *    its Reservoir ladder cleared on load.
  *  - v40 retires the fixed-price `lenses`, `meridian` and `reservoir` ladders
  *    and folds their levels into the shared four-voice `synthesis` array.
+ *  - v41 adds Aetheric Continuance's permanent `continuance` ward counter and
+ *    `epochs` ledger at zero.
+ *  - v42 adds the one-shot Ephemeris `continuanceFocus` instruction at zero;
+ *    old saves resume in uniform broadcast and retain every ward and epoch.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -888,6 +892,19 @@ function migrateV40(o) {
   };
 }
 
+/**
+ * v41 -> v42: add the one-shot Ephemeris focus instruction. Existing wards,
+ * epochs, relays and every other field are preserved; no focus is armed by a
+ * migration, so an old save always resumes in the legacy broadcast mode.
+ */
+function migrateV41(o) {
+  return {
+    ...o,
+    v: 42,
+    continuanceFocus: 0,
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -926,6 +943,7 @@ const MIGRATIONS = Object.freeze({
   38: migrateV38,
   39: migrateV39,
   40: migrateV40,
+  41: migrateV41,
 });
 
 /**
@@ -1078,6 +1096,7 @@ export function serialize(state) {
     prismRoute: state.prismRoute,
     continuance: state.continuance,
     epochs: state.epochs,
+    continuanceFocus: state.continuanceFocus,
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -1366,6 +1385,16 @@ export function deserialize(raw) {
     ? safeInt(o.epochs, C.CONTINUANCE_EPOCH_MAX)
     : 0;
   if (!continuanceEarned) s.unlocks.continuance = 0;
+  // Ephemeris is a one-shot instruction, not a permanent upgrade. A migrated
+  // or hand-edited payload can carry a bounded tier number only when an
+  // installed ward independently proves the prerequisite; a lone disclosure
+  // flag cannot mint focus. The final syncUnlocks call restores the flag for
+  // legitimate wards without trusting a forged one.
+  const ephemerisEarned = s.continuance >= C.EPHEMERIS_UNLOCK_WARD;
+  s.continuanceFocus = ephemerisEarned
+    ? Math.min(C.GEN_COUNT, safeInt(o.continuanceFocus, Number.MAX_SAFE_INTEGER))
+    : 0;
+  if (!ephemerisEarned) s.unlocks.ephemeris = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

@@ -26,6 +26,8 @@
   --synthesis-deep: #3b2d56;
   --continuance: #9cf0c8;
   --continuance-deep: #21453a;
+  --ephemeris: #8de7ff;
+  --ephemeris-deep: #1f4854;
   --loom: #ff9fdf;
   --warn: #ffb86b;
   --disabled: #3a4451;
@@ -111,6 +113,13 @@ header {
   border-radius: 8px;
 }
 .res.continuance.is-warded .res-value { text-shadow: 0 0 10px rgba(156, 240, 200, 0.5); }
+.res.ephemeris .res-value { color: var(--ephemeris); font-variant-numeric: tabular-nums; }
+.res.ephemeris .res-rate { color: var(--muted); }
+.res.ephemeris.is-armed {
+  background: linear-gradient(150deg, rgba(141, 231, 255, 0.16), transparent 75%);
+  border-radius: 8px;
+}
+.res.ephemeris.is-armed .res-value { text-shadow: 0 0 10px rgba(141, 231, 255, 0.55); }
 .res.imprints .res-value { color: var(--imprint); }
 .res.imprints .res-rate { color: var(--imprint); opacity: 0.8; }
 #res-loomshards .res-value { color: var(--loom); }
@@ -414,6 +423,42 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   to { box-shadow: inset 0 0 0 1px rgba(156, 240, 200, 0.36), inset 0 0 28px rgba(33, 69, 58, 0.52); }
 }
 
+/* Ephemeris: a cool focus rail over the mint inheritance ward. */
+.row[data-layer="ephemeris"] {
+  border-left: 3px solid var(--ephemeris);
+  background: linear-gradient(125deg, rgba(141, 231, 255, 0.07), transparent 58%), var(--panel);
+}
+.row[data-layer="ephemeris"] .count { color: var(--ephemeris); font-variant-numeric: tabular-nums; }
+.row[data-layer="ephemeris"][data-armed="1"] {
+  box-shadow: inset 0 0 0 1px rgba(141, 231, 255, 0.20), inset 0 0 24px rgba(31, 72, 84, 0.38);
+}
+.row[data-layer="ephemeris"].afford { animation: ephemeris-arm 2.8s ease-in-out infinite alternate; }
+@keyframes ephemeris-arm {
+  from { box-shadow: inset 0 0 0 1px rgba(141, 231, 255, 0.14), inset 0 0 18px rgba(31, 72, 84, 0.26); }
+  to { box-shadow: inset 0 0 0 1px rgba(141, 231, 255, 0.36), inset 0 0 26px rgba(31, 72, 84, 0.48); }
+}
+.focus-rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 12px;
+}
+.focus-chip {
+  min-width: 34px;
+  padding: 5px 8px;
+  border-color: var(--line);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+.focus-chip:hover:not(:disabled) { border-color: var(--ephemeris); color: var(--ephemeris); }
+.focus-chip.is-focus {
+  border-color: var(--ephemeris);
+  background: rgba(141, 231, 255, 0.14);
+  color: var(--ephemeris);
+  box-shadow: 0 0 10px rgba(141, 231, 255, 0.18);
+}
+
 /* The star rail is the layer's whole readout: one composited chip per tier. */
 .star-rail {
   display: grid;
@@ -502,6 +547,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     box-shadow: inset 0 0 0 1px rgba(156, 240, 200, 0.22), inset 0 0 20px rgba(33, 69, 58, 0.35);
   }
   .res.continuance.is-warded { background: rgba(156, 240, 200, 0.1); }
+  .row[data-layer="ephemeris"].afford {
+    animation: none;
+    box-shadow: inset 0 0 0 1px rgba(141, 231, 255, 0.22), inset 0 0 20px rgba(31, 72, 84, 0.35);
+  }
+  .res.ephemeris.is-armed { background: rgba(141, 231, 255, 0.1); }
+  .focus-chip { transition: none; }
   .voice { transition: none; }
   .gauge > i { transition: none; }
   .toast { transition: none; }

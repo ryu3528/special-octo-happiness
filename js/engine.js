@@ -2125,6 +2125,106 @@ export function continuanceCarry(state) {
   return Math.min(1, C.CONTINUANCE_CARRY_PER_LEVEL * continuanceLevel(state));
 }
 
+/**
+ * Ephemeris is the focus sub-layer of Continuance. A ward is required for the
+ * actual transfer; a persisted disclosure flag may reveal the panel after a
+ * deeper reset, but cannot mint focus without an installed ward.
+ */
+export function ephemerisUnlocked(state) {
+  return continuanceLevel(state) >= C.EPHEMERIS_UNLOCK_WARD ||
+    !!(state.unlocks && state.unlocks.ephemeris && continuanceUnlocked(state));
+}
+
+/** Zero means broadcast; 1…GEN_COUNT names the one-based focused tier. */
+export function continuanceFocusTier(state) {
+  return Math.min(C.GEN_COUNT, safeCounter(state.continuanceFocus));
+}
+
+/** Running tiers that can receive a meaningful focus transfer right now. */
+export function continuanceFocusCandidates(state) {
+  const out = [];
+  if (continuanceLevel(state) < C.EPHEMERIS_UNLOCK_WARD || continuanceCarry(state) <= 0) return out;
+  if (!Array.isArray(state.gens)) return out;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    const count = Number(state.gens[i]);
+    if (Number.isFinite(count) && count > 0) out.push(i);
+  }
+  return out;
+}
+
+/**
+ * Project the counts that Continuance will carry into the next run.
+ *
+ * The optional `focus` argument is a preview override; normal reset and UI
+ * calls use the armed one-shot instruction. With focus zero this is exactly
+ * the old uniform carry. With a focus, each other tier gives up 25% of its
+ * carried units (rounded down) and the focused tier receives the sum. The
+ * operation conserves the carried total exactly: integer floors leave the
+ * fractional portion behind, and the existing count cap limits movement rather
+ * than deleting any excess.
+ */
+export function continuanceInherited(state, carry = continuanceCarry(state), focus = continuanceFocusTier(state)) {
+  const fraction = Number.isFinite(carry) ? Math.max(0, Math.min(1, carry)) : 0;
+  const base = Array.from({ length: C.GEN_COUNT }, (_, i) => {
+    const count = Array.isArray(state.gens) ? Number(state.gens[i]) : 0;
+    if (!Number.isFinite(count) || count <= 0 || fraction <= 0) return 0;
+    return Math.min(MAX_GEN_COUNT, Math.floor(count * fraction));
+  });
+  const tier = Math.min(C.GEN_COUNT, Math.max(0, Math.floor(Number(focus) || 0)));
+  if (tier === 0 || fraction <= 0 || continuanceLevel(state) < C.EPHEMERIS_UNLOCK_WARD) return base;
+  const target = tier - 1;
+  if (!continuanceFocusCandidates(state).includes(target)) return base;
+  const next = base.slice();
+  let requested = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    if (i !== target) requested += Math.floor(base[i] * C.EPHEMERIS_TRANSFER_FRACTION);
+  }
+  // The existing count cap limits the transfer, not the source stacks. Take
+  // only what fits (in tier order); any unaccepted portion remains behind so
+  // focusing can never delete carried units at the cap.
+  let remaining = Math.min(requested, Math.max(0, MAX_GEN_COUNT - next[target]));
+  let moved = 0;
+  for (let i = 0; i < C.GEN_COUNT && remaining > 0; i++) {
+    if (i === target) continue;
+    const portion = Math.min(Math.floor(base[i] * C.EPHEMERIS_TRANSFER_FRACTION), remaining);
+    next[i] -= portion;
+    moved += portion;
+    remaining -= portion;
+  }
+  next[target] += moved;
+  return next;
+}
+
+/** Units moved into the focused tier by the current projection. */
+export function continuanceFocusTransfer(state, focus = continuanceFocusTier(state)) {
+  const tier = Math.min(C.GEN_COUNT, Math.max(0, Math.floor(Number(focus) || 0)));
+  if (tier === 0) return 0;
+  const carry = continuanceCarry(state);
+  const broadcast = continuanceInherited(state, carry, 0);
+  const focused = continuanceInherited(state, carry, tier);
+  return Math.max(0, (focused[tier - 1] || 0) - (broadcast[tier - 1] || 0));
+}
+
+/** Arm one running tier for the next reset; zero restores uniform broadcast. */
+export function setContinuanceFocus(state, tier) {
+  if (!ephemerisUnlocked(state) || continuanceLevel(state) < C.EPHEMERIS_UNLOCK_WARD) {
+    return { ok: false, reason: "locked" };
+  }
+  const value = Number(tier);
+  if (!Number.isInteger(value) || value < 0 || value > C.GEN_COUNT) {
+    return { ok: false, reason: "tier" };
+  }
+  if (value > 0 && !continuanceFocusCandidates(state).includes(value - 1)) {
+    return { ok: false, reason: "eligible" };
+  }
+  state.continuanceFocus = value;
+  return { ok: true, tier: value };
+}
+
+export function broadcastContinuance(state) {
+  return setContinuanceFocus(state, 0);
+}
+
 /** Permanent Aether multiplier from banked epochs, linear in the ledger. */
 export function continuanceEpochMult(state) {
   if (!continuanceUnlocked(state)) return Decimal.ONE;
@@ -2173,6 +2273,7 @@ export function buyContinuance(state) {
   state.continuance = continuanceLevel(state) + 1;
   if (!state.unlocks) state.unlocks = {};
   state.unlocks.continuance = 1;
+  state.unlocks.ephemeris = 1;
   return { ok: true, cost };
 }
 
@@ -2538,6 +2639,8 @@ const UNLOCK_RULES = [
     when: (s) => imprintsUnlocked(s) },
   { id: "continuance", label: "Aetheric Continuance", need: "Converge once",
     when: (s) => continuanceUnlocked(s) },
+  { id: "ephemeris", label: "Aetheric Ephemeris", need: "install a Continuance ward",
+    when: (s) => ephemerisUnlocked(s) },
   { id: "tides", label: "Aetheric Tides", need: "Unbind once",
     when: (s) => s.unbind >= C.TIDES_UNLOCK_UNBIND ||
       !!(s.essenceTotal && s.essenceTotal.gt(0)) || !!(s.essence && s.essence.gt(0)) },
@@ -3743,6 +3846,7 @@ export function createState(now = Date.now()) {
     synthesis: new Array(C.SYNTHESIS_VOICE_COUNT).fill(0),
     continuance: 0,
     epochs: 0,
+    continuanceFocus: 0,
     unbind: 0,
     realize: 0,
     confluence: 0,
@@ -3839,17 +3943,15 @@ function resetRun(state, wipeBasins = false, continuance = false) {
     state.epochs = Math.min(C.CONTINUANCE_EPOCH_MAX, continuanceEpochs(state) + gain);
   }
   const carry = continuance ? continuanceCarry(state) : 0;
-  const inherited = carry > 0 && Array.isArray(state.gens)
-    ? Array.from({ length: C.GEN_COUNT }, (_, i) => {
-      const count = Number(state.gens[i]);
-      if (!Number.isFinite(count) || count <= 0) return 0;
-      return Math.min(MAX_GEN_COUNT, Math.floor(count * carry));
-    })
-    : null;
+  const inherited = carry > 0 ? continuanceInherited(state, carry) : null;
   state.aether = D(0);
   state.flux = D(0);
   state.runAether = D(0);
   state.gens = inherited || new Array(C.GEN_COUNT).fill(0);
+  // Ephemeris is an instruction for one reset, not a permanent tier lock.
+  // Capture it above, then consume it even when a deeper reset makes the
+  // focused tier ineligible; the next run starts in broadcast mode again.
+  state.continuanceFocus = 0;
   state.upg = new Array(C.GEN_COUNT).fill(0);
   state.amp = 0;
   // Resonators are part of the run (bought with aether, wiped with it); the
