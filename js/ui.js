@@ -52,6 +52,7 @@ const EXPANSIONS = [
   { name: "Aetheric Synthesis", tag: "Four-voice chord", desc: "Breadth, Crown, Depth and Watch are four voices of one chord. Charge whichever voice the run needs; every charge raises the shared price.", unlock: "synthesis" },
   { name: "Aetheric Continuance", tag: "Unbroken-run inheritance", desc: "Carry a fraction of every tier's actual stack across Convergences and bank each completed run's unbroken depth as permanent Aether epochs.", unlock: "continuance" },
   { name: "Aetheric Ephemeris", tag: "Focused inheritance", desc: "Arm one Convergence to move part of the other tiers' carried stacks into a chosen running tier; any reset consumes the focus.", unlock: "ephemeris" },
+  { name: "Aetheric Palimpsest", tag: "Upgrade echo", desc: "Each Convergence echoes a bounded slice of the outgoing run's Upgrade depth into the next run, so late-run inscription is a timing choice, not a loss.", unlock: "palimpsest" },
   { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth is the Crown voice of Synthesis. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
   { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth is the Depth voice of Synthesis. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
@@ -193,6 +194,10 @@ const HEADER_FIELDS = [
         ? `${C.GENERATORS[focus - 1].name} · next reset`
         : `${(C.EPHEMERIS_TRANSFER_FRACTION * 100).toFixed(0)}% focus transfer · one-shot`;
     } },
+  { key: "palimpsest", node: "palimpsest", group: "res-palimpsest", unlock: "palimpsest", value: (s) =>
+    `${(E.palimpsestEchoFraction(s) * 100).toFixed(0)}% echo` },
+  { key: "palimpsestSub", node: "palimpsestSub", group: "res-palimpsest", unlock: "palimpsest", value: (s) =>
+    `L${fmtInt(E.palimpsestLevel(s))} · ${fmtInt(E.palimpsestEchoUnits(s))} Upgrade levels would echo` },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -677,6 +682,7 @@ export class UI {
       synthesisTile: byId("res-synthesis"),
       continuanceTile: byId("res-continuance"),
       ephemerisTile: byId("res-ephemeris"),
+      palimpsestTile: byId("res-palimpsest"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -836,6 +842,9 @@ export class UI {
     if (this.el.ephemerisTile) {
       this.el.ephemerisTile.classList.toggle("is-armed", E.continuanceFocusTier(s) > 0);
     }
+    if (this.el.palimpsestTile) {
+      this.el.palimpsestTile.classList.toggle("is-echoed", E.palimpsestLevel(s) > 0);
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -897,6 +906,7 @@ export class UI {
       synthesis: () => this._synthesis(),
       continuance: () => this._continuance(),
       ephemeris: () => this._ephemeris(),
+      palimpsest: () => this._palimpsest(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1100,6 +1110,7 @@ export class UI {
       { id: "synthesis", label: "Synthesis", unlock: "synthesis" },
       { id: "continuance", label: "Continuance", unlock: "continuance" },
       { id: "ephemeris", label: "Ephemeris", unlock: "ephemeris" },
+      { id: "palimpsest", label: "Palimpsest", unlock: "palimpsest" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1176,6 +1187,7 @@ export class UI {
       return E.ephemerisUnlocked(s) && E.continuanceFocusTier(s) === 0 &&
         E.continuanceFocusCandidates(s).length > 0 ? "1" : "";
     }
+    if (id === "palimpsest") return E.canPalimpsest(s) ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1226,6 +1238,7 @@ export class UI {
     if (section === "synthesis") return nav + this._synthesis();
     if (section === "continuance") return nav + this._continuance();
     if (section === "ephemeris") return nav + this._ephemeris();
+    if (section === "palimpsest") return nav + this._palimpsest();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2547,6 +2560,56 @@ export class UI {
       ${voices}`;
   }
 
+  _palimpsest() {
+    const s = this.state;
+    if (!this._unlocked("palimpsest")) {
+      return `<h2>Aetheric Palimpsest</h2>${row({
+        title: "Aetheric Palimpsest",
+        count: "Locked",
+        desc: "Deepen the Continuance ward to inscribe the outgoing run's Upgrade depth onto the next one.",
+        subs: [
+          `Progress · ${fmtInt(Math.min(E.continuanceLevel(s), C.PALIMPSEPT_UNLOCK_WARD))}/${C.PALIMPSEPT_UNLOCK_WARD} Continuance wards`,
+          E.unlockNeed("palimpsest") + ". The echo is a starting floor, not a permanent Upgrade level.",
+        ],
+        locked: true,
+        parts: { layer: "palimpsest" },
+      })}`;
+    }
+    const level = E.palimpsestLevel(s);
+    const fraction = E.palimpsestEchoFraction(s);
+    const nextFraction = Math.min(1, C.PALIMPSEPT_ECHO_PER_LEVEL * (level + 1));
+    const units = E.palimpsestEchoUnits(s);
+    const cost = E.palimpsestCost(s);
+    const can = E.canPalimpsest(s);
+    const pct = level / C.PALIMPSEPT_MAX_LEVELS * 100;
+    return `<h2>Aetheric Palimpsest <span class="count">${(fraction * 100).toFixed(0)}% echo</span></h2>
+      <p class="hint">Continuance carries <strong>counts</strong> and Ephemeris aims them; the Palimpsest carries <strong>depth</strong>. When Convergence turns the run, each tier echoes <strong>${(fraction * 100).toFixed(0)}%</strong> of its Upgrade levels (floored, at most ${fmtInt(C.PALIMPSEPT_ECHO_MAX)} per tier) into the incoming run, where they rebuild the Convection, Constellation and Meridian stacks immediately. Only Convergence pays the echo, an unrebought echo decays, and buying Upgrades late in a run is now a timing choice: inscribe for a head start, or bank the Aether.</p>
+      ${row({
+        title: "Second inscription",
+        count: `${fmtInt(units)} Upgrade levels would echo`,
+        desc: `${(fraction * 100).toFixed(0)}% of live Upgrade depth survives Convergence · ${fmtInt(level)}/${C.PALIMPSEPT_MAX_LEVELS} inscription levels installed`,
+        extra: gauge(pct),
+        afford: level > 0 && units > 0,
+        parts: { layer: "palimpsest", echoed: level > 0 ? 1 : 0 },
+      })}
+      ${row({
+        title: level >= C.PALIMPSEPT_MAX_LEVELS ? "Palimpsest complete" : "Inscribe the run",
+        count: level >= C.PALIMPSEPT_MAX_LEVELS ? `Level ${fmtInt(level)}` : `Level ${fmtInt(level)} → ${fmtInt(level + 1)}`,
+        desc: level >= C.PALIMPSEPT_MAX_LEVELS
+          ? `The inscription echoes ${(fraction * 100).toFixed(0)}% of every tier's Upgrade stack at each Convergence, forever.`
+          : `Raise the echo from ${(fraction * 100).toFixed(0)}% to ${(nextFraction * 100).toFixed(0)}% of every tier's Upgrade depth at each Convergence.`,
+        subs: level >= C.PALIMPSEPT_MAX_LEVELS
+          ? ["Every completed Convergence still echoes its depth.", "Counts ride Continuance; depth rides the Palimpsest."]
+          : [`Next inscription · ${fmt(cost.aether)} Aether and ${fmt(cost.axioms)} Axioms (both charged together)`,
+            "Geometric prices outrun the linear echo fraction, so each level costs more than the last."],
+        afford: can,
+        actions: level >= C.PALIMPSEPT_MAX_LEVELS
+          ? ""
+          : `<button data-action="buy-palimpsest" ${can ? "" : "disabled"}>Inscribe ${fmtInt(level + 1)}</button>`,
+        parts: { layer: "palimpsest", echoed: level > 0 ? 1 : 0 },
+      })}`;
+  }
+
   _ephemeris() {
     const s = this.state;
     if (!this._unlocked("ephemeris")) {
@@ -2902,6 +2965,16 @@ export class UI {
         parts: { layer: "imprint" },
       });
     }
+    if (this._unlocked("palimpsest")) {
+      h += row({
+        title: "Aetheric Palimpsest",
+        subs: [
+          `${fmtInt(E.palimpsestLevel(s))}/${C.PALIMPSEPT_MAX_LEVELS} inscriptions · ${(E.palimpsestEchoFraction(s) * 100).toFixed(0)}% Upgrade echo`,
+          `${fmtInt(E.palimpsestEchoUnits(s))} Upgrade levels would echo at the next Convergence`,
+        ],
+        parts: { layer: "palimpsest" },
+      });
+    }
     if (this._unlocked("tethers")) {
       h += row({
         title: "Aetheric Tethers",
@@ -2936,7 +3009,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "tides", "tethers", "capacitance",
+  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "tides", "tethers", "capacitance",
   "vigil", "constellation", "meridian", "reservoir", "synthesis",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",

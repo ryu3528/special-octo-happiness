@@ -1,6 +1,72 @@
 # Aetherbound expansion field report
 
-## Expansion 42 — Aetheric Ephemeris (focused inheritance) (current)
+## Expansion 43 — Aetheric Palimpsest (Upgrade-depth echo) (current)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion43.test.js`).**
+
+### (a) Files read and documentation delta
+
+Read in this disciplined pass: repository tree and file sizes; `package.json`; `index.html`; `ARCHITECTURE.md` (full currency/save/UI maps plus targeted ranges); `FIELD_REPORT.md` (Expansion 42/41/40 sections and open items); `README.md` (interface list, Continuance/Ephemeris sections, measured pacing, controls); `css/style.css` (tokens, header tiles, Continuance/Ephemeris rows, reduced-motion block); `js/config.js` (reset/gain ladders, Continuance/Ephemeris tuning, `SAVE_VERSION`); `js/decimal.js` + `js/format.js` (surface); `js/engine.js` (imports/safe counters, `upgCost`/`buyUpg`, Synthesis/Continuance/Ephemeris blocks, `globalMult`, `createState`, `resetRun`, `converge`, `UNLOCK_RULES`); `js/state.js` (version history, `migrateV40`–`migrateV41`, `MIGRATIONS`, serialize, Continuance/Ephemeris sanitization); `js/ui.js` (registries, header fields/tiles, `_permanentSections`, section badges, `_continuance`/`_ephemeris`, `_stats`, `PERMANENT_ORDER`); `js/main.js` (Synthesis/Continuance/Ephemeris actions); `tools/serve.mjs`; `tools/simulation-policy.mjs`; `tools/simulate.mjs` (controls, `ephemerisPolicy`, `manualPurchases`, report lines, probes); `test/expansion42.test.js` (full); `test/expansion41.test.js` (targeted). This is the exact read set; historical suites were executed, not re-read in full. Updated `ARCHITECTURE.md` (save v43, Palimpsest paragraph, v42→v43 migration note, UI registry, `SIM_PALIMPSEPT=0` and invariants), `README.md` (interface list, mechanic bullet and section, pacing, controls), and this section — the single canonical ledger; no `AUDIT.md` split.
+
+### (b) Design thesis
+
+1. **Fantasy:** Continuance decides *how much* survives a Convergence and Ephemeris decides *where it goes*; the Palimpsest decides *how deep the next run starts*.
+2. **Core loop delta:** each Convergence echoes a bounded, floored slice of the outgoing run's Upgrade levels into the incoming run, so buying Upgrades just before turning becomes a timing choice instead of a guaranteed total loss.
+3. **Risk/reward:** inscribing deep tiers rebuilds their Convection/Constellation/Meridian stacks immediately but spends banked Aether now; the echo is strictly smaller than its source and decays when not rebought, so it can never bootstrap itself.
+4. **Reset pacing and integrity:** only Convergence pays the echo, no reset threshold, reward exponent or relay floor changes, and no currency, reset rung, shop, relay or softcap is added.
+5. **Presentation:** copper second-inscription tokens over the mint ward/cyan focus, a live "would echo" projection in the header tile, and reduced-motion-safe states; the internal codename never reaches the UI.
+
+### (c) Bottleneck audit (taxonomy, before/after coupling, matched-control delta)
+
+| Class | Item | Before formula or coupling | After / root fix | Matched-control delta |
+| --- | --- | --- | --- | --- |
+| Reset-churn depth wipe (neutral bottleneck) | Every Convergence wiped `upg` to zero while permanent Conduits/ResUpg survived, so the log-depth stacks behind Convection, star weight and crown were rebuilt from scratch ~804 times/day with no routing choice | `state.upg = zeros` in `resetRun` for every Infrastructure reset alike | Convergence-only echo `min(250, floor(upg[i] × 0.05 × level))` read before the wipe; shallower/deeper resets keep the total wipe | Enabled 24h: **789 echo events**, peak **11** echoed levels, inscription 6/6. `SIM_PALIMPSEPT=0`: **0/0** and reproduces the previous build's displayed finals exactly (`3.129e8133`), proving inertness until earned |
+| Observability / rounding drag | Floors on small stacks echo nothing, invisibly | No projection existed | Header tile and panel show live `palimpsestEchoUnits` ("N Upgrade levels would echo"); floors are documented in copy and probed exactly (`100→30`, `10→3`, `3→0` at cap) | Simulator probe `palimpsest echo exact and bounded: true` in both arms |
+| Bot-policy false gate (diagnosed, root-fixed in policy, engine unchanged) | First 4h run bought 5 inscriptions but peaked at **1** echoed level: the bot's distributed shallow stacks floor to ~0 at 5–25% | Greedy value-only Upgrade buying, no pre-turn inscription | Player-policy addition: when Convergence is the deepest ready reset and an inscription is installed, spend surplus (×2 price reserve) on best-value Upgrades before turning — the timing choice a human makes; engine echo formula unchanged | Peak echoed **1 → 11**; 4h lifetime unchanged (`5.247e2800` both arms), so no free lunch is claimed from the policy |
+| Persistence and forged progress | No inscription counter existed in save v42 | — | v43 adds `palimpsest`; migration defaults to zero, serialization round-trips, deserialization clamps to 6 and requires two installed wards | Migration, round-trip, clamp, one-ward and lone-flag forgery, deeper-reset retention tests pass |
+| UI/DOM/CSS/listener wiring | No Palimpsest tile, panel, badge, Records row or action | — | Reused header registry, Permanent navigation, `row()` helper, delegated `buy-palimpsest` action, scoped copper tokens, reduced-motion rules | Static scan: all 8 new exports consumed, `res-palimpsest`/`palimpsest`/`palimpsestSub` IDs resolve, 1 new action with handler, codename scan clean |
+| Deferred deep horizon (carried debt, sunset Expansion 45) | Infinitude and Loom unreached in 24h (pre-existing, not this layer) | Steep lifetime gates, threshold-derived rewards | No gate/reward formula changed; exact-threshold engine suites still pass in the full run | Both arms: **3.465e22 lifetime Eternities**, Infinitude's `1e24` gate ×28.86 away; Loom needs `1e24` lifetime Firmaments from zero. Pulling either forward would break the threshold-derived reward invariant and Earned Stagnation; review at **Expansion 45** |
+
+No arbitrary softcap, new currency, duplicate production primitive or hidden engine bypass was introduced. The simulator's inscription spending is player policy only; the engine remains the authority for eligibility, charging, echo and resets.
+
+### (d) Bugs squashed and curves tuned
+
+- **Depth wipe addressed at the root:** `resetRun` already read Continuance carry before replacing `gens`; the echo now reads `upg` at the same point and installs it as the incoming run's starting floor. Echoed levels are ordinary run-scoped Upgrade levels (they re-cost, re-wipe and re-echo by decay), never permanent grants.
+- **Decay invariant:** echo fraction peaks at 30% (< 1), floors leave stacks of ≤3 with no echo at the cap, and an unbought echo shrinks 30 → 9 → 2 → 0. Regression and simulator probes both verify exactness and decay.
+- **Tamper quarantine:** invalid/negative/non-finite Upgrade stacks echo zero; per-tier echo capped at 250; inscription counter clamped on load; a forged flag or one-ward claim mints nothing, while two permanent wards retain legitimate inscriptions after deeper resets wipe cycle evidence.
+- **Historical version pin:** `test/expansion42.test.js` asserted `SAVE_VERSION === 42`; relaxed to forward-compatible `>= 42` (the same treatment earlier historical pins received). No other suite failure required changes.
+- No price or reward curve was softened. Inscription prices are geometric in Aether (`1e560 × 1e170^level`) and Axioms (`1e2 × 1e25^level`) against a linear echo fraction, so value per level falls at every level (simulator probe `true` in both arms).
+
+### (e) New mechanic and gating
+
+**Aetheric Palimpsest** is disclosed by installing two Continuance wards (`continuance >= 2`). A persisted disclosure flag can keep the panel visible after a deeper reset, but cannot spend or echo without the two wards.
+
+```text
+echoFraction = min(1, 0.05 × palimpsestLevel)          (0% … 30%)
+echo[i]      = min(250, floor(upg[i] × echoFraction))   (Convergence only)
+```
+
+Only `converge()` passes the echo into `resetRun`; every other reset retains its established total Upgrade wipe. Echoed levels merge with nothing (the incoming `upg` is otherwise zero) and simply become that run's starting Upgrade floors. **SAVE_VERSION 43**; `migrateV42` preserves all existing fields and defaults the inscription to zero. Structural counts unchanged: **20 reset rungs, 17 permanent shops, 33 relays**. Aether remains sovereign; the layer creates no currency and directly multiplies nothing — its effect enters only through real Upgrade depth in the next run.
+
+### (f) Visual craft, disclosure and navigation
+
+- Added scoped `--palimpsest` / `--palimpsest-deep` copper tokens, the `res-palimpsest` header tile (`is-echoed` state), `data-layer="palimpsest"` rows, and a `palimpsest-inscribe` affordability glow. Values use tabular numerals; no layout animation was added.
+- The Permanent section includes Palimpsest in progression order after Ephemeris. The locked teaser names the two-ward requirement; earned navigation, header disclosure (live echo % and would-echo count), affordability badge, Records row, and the Inscribe control use the existing delegated listener path (`buy-palimpsest`).
+- The panel shows the current echo fraction, live would-echo Upgrade levels, per-tier cap, dual next-inscription price, and the Convergence-only/decay rules in one hint block.
+- `@media (prefers-reduced-motion: reduce)` disables the inscription animation and replaces the glow with a static tint. The internal codename does not occur in `index.html`, `js/ui.js`, `js/main.js`, or `css/style.css` (guarded by test).
+
+### (g) Verification
+
+- `npm test`: **824 passed, 0 failed, 0 skipped** (808 baseline + 16 new in `test/expansion43.test.js`, covering schema/migration, tamper quarantine, gating, geometric dual pricing, atomic purchase, exact echo, cap, decay, Convergence-only scope, invalid stacks, real-depth effect, UI disclosure, delegated control, reduced motion, and codename hygiene).
+- `npm run simulate -- --fast`: exit 0; probes `palimpsest echo exact and bounded/decays/w=true`, newest-layer correctly `false` at 900 s (two wards are not yet earned — a bounded smoke result, not acceptance evidence).
+- **4-hour diagnostic pair** (`SIM_SECONDS=14400`, ~25 s each): enabled reached inscription **5/6**, first purchase **2h 19m**, first echo **2h 20m**, **56 echo events**, peak **11** echoed levels, lifetime `5.247e2800`, ward 3/6, 167 epochs. Control (`SIM_PALIMPSEPT=0`): 0 purchases/echoes, identical lifetime/ward/epoch/ephemeris lines; log diff confined to Palimpsest telemetry plus a 3-level conduit knock-on from inscription spending.
+- **Final default 24-hour enabled run** (`npm run simulate`): exit **0**, wall **261 s**. Inscription **6/6** (30% echo), **6 purchases**, **789 echo events**, peak **11** echoed levels, first inscription/echo **2h 19m/2h 20m**. Continuance 6/6 wards, 4,439 epochs, 801 epoch events; Ephemeris 348 arms/uses, peak transfer 35; **804 Convergences**, Confluence #1 **17h 39m**, Zenith #1/Eternity #1 **17h 40m**, **41/61** unlock flags, **30/30** tiers. Displayed lifetime `1.099e8135`, final-frame Aether/s `1.761e6564`, Flux/s `8.767e625`. All five Palimpsest probes `true`; no `NaN`/`Infinity`/`undefined` in the log.
+- **Final matched 24-hour control** (`SIM_PALIMPSEPT=0 npm run simulate`): exit **0**, wall **258 s**. Inscription 0/6, 0 echo events, newest-layer probe correctly `false`; displayed lifetime `3.129e8133` and rates `3.494e6564`/`1.007e626` reproduce the previous build exactly, with the same 804 Convergences, epoch ledger, Ephemeris arms and deep milestones. Displayed-lifetime ratio enabled/control ≈ **35.1**; final-frame rate ratio ≈ **0.50** (the final frame follows the manual reset pass, and lifetime is a 15-significant-digit displayed dominant total) — measurements recorded, no throughput-superiority claim made.
+- **Extended-horizon proof:** the full suite's exact-threshold Infinitude/Loom engine tests pass within the 824; both 24h arms end at **3.465e22 lifetime Eternities** (Infinitude gate ×28.86 away, displayed shortfall ≈ `9.653e23`) and **0 Firmaments/Loomshards** (full `1e24` remaining). These are controlled engine proofs, not organic day-scale reachability claims; the deep ladder stays deferred to the **Expansion 45** boundary, and Continuance's separate balance review remains open.
+
+---
+
+## Expansion 42 — Aetheric Ephemeris (focused inheritance) (historical; sunset at Expansion 45)
 
 **Internal codename only; never rendered in the game UI (guarded by `test/expansion42.test.js`).**
 

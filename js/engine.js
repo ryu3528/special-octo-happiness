@@ -2277,6 +2277,95 @@ export function buyContinuance(state) {
   return { ok: true, cost };
 }
 
+// ---- Aetheric Palimpsest (Upgrade-depth echo across Convergence) ----------
+// The second inscription: counts are Continuance's, depth is the Palimpsest's.
+// Installing levels lets a Convergence echo a bounded, floored slice of the
+// outgoing run's Upgrade levels into the incoming run (see config.js). The
+// echo is read from live `upg` before the wipe, is always strictly smaller
+// than the stack it came from, and re-echoing an untouched echo decays, so
+// inscription can never compound itself for free.
+
+/**
+ * Palimpsest disclosure. A deeper ward (two installed Continuance levels)
+ * reveals it; a persisted flag may keep the panel visible after cycle evidence
+ * is wiped, exactly like Ephemeris, but cannot spend without the ward.
+ */
+export function palimpsestUnlocked(state) {
+  return continuanceLevel(state) >= C.PALIMPSEPT_UNLOCK_WARD ||
+    !!(state.unlocks && state.unlocks.palimpsest && continuanceUnlocked(state));
+}
+
+/** Installed inscription levels, tolerant of short or tampered saves. */
+export function palimpsestLevel(state) {
+  return Math.min(C.PALIMPSEPT_MAX_LEVELS, safeCounter(state.palimpsest));
+}
+
+/** Fraction of each tier's Upgrade stack echoed across a Convergence. */
+export function palimpsestEchoFraction(state) {
+  if (!palimpsestUnlocked(state)) return 0;
+  if (continuanceLevel(state) < C.PALIMPSEPT_UNLOCK_WARD) return 0;
+  return Math.min(1, C.PALIMPSEPT_ECHO_PER_LEVEL * palimpsestLevel(state));
+}
+
+/**
+ * Project the Upgrade levels the next Convergence will echo into the incoming
+ * run. The optional `fraction` argument is a preview override (clamped to
+ * 0..1); normal reset and UI calls use the installed inscription. Invalid,
+ * negative or non-finite stacks contribute zero, every tier is capped, and
+ * integer floors leave small stacks with no echo at all.
+ */
+export function palimpsestEcho(state, fraction = palimpsestEchoFraction(state)) {
+  const frac = Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0;
+  return Array.from({ length: C.GEN_COUNT }, (_, i) => {
+    const level = Array.isArray(state.upg) ? Number(state.upg[i]) : 0;
+    if (!Number.isFinite(level) || level <= 0 || frac <= 0) return 0;
+    return Math.min(C.PALIMPSEPT_ECHO_MAX, Math.floor(level * frac));
+  });
+}
+
+/** Total Upgrade levels the next Convergence would echo, across all tiers. */
+export function palimpsestEchoUnits(state) {
+  return palimpsestEcho(state).reduce((total, n) => total + n, 0);
+}
+
+/** Geometric dual price of the next inscription level; zero once at the cap. */
+export function palimpsestCost(state) {
+  const level = palimpsestLevel(state);
+  if (level >= C.PALIMPSEPT_MAX_LEVELS) return { aether: D(0), axioms: D(0) };
+  return {
+    aether: D(C.PALIMPSEPT_AETHER_BASE).mul(D(C.PALIMPSEPT_AETHER_MULT).pow(level)),
+    axioms: D(C.PALIMPSEPT_AXIOM_BASE).mul(D(C.PALIMPSEPT_AXIOM_MULT).pow(level)),
+  };
+}
+
+export function canPalimpsest(state) {
+  const level = palimpsestLevel(state);
+  if (!palimpsestUnlocked(state)) return false;
+  if (continuanceLevel(state) < C.PALIMPSEPT_UNLOCK_WARD) return false;
+  if (level >= C.PALIMPSEPT_MAX_LEVELS) return false;
+  const cost = palimpsestCost(state);
+  return state.aether.gte(cost.aether) && state.axioms.gte(cost.axioms);
+}
+
+/** Charge one inscription level atomically in Aether and Axioms. */
+export function buyPalimpsest(state) {
+  if (!palimpsestUnlocked(state) ||
+      continuanceLevel(state) < C.PALIMPSEPT_UNLOCK_WARD) {
+    return { ok: false, reason: "locked" };
+  }
+  if (palimpsestLevel(state) >= C.PALIMPSEPT_MAX_LEVELS) return { ok: false, reason: "max" };
+  const cost = palimpsestCost(state);
+  if (state.aether.lt(cost.aether) || state.axioms.lt(cost.axioms)) {
+    return { ok: false, reason: "cost" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "axioms", cost.axioms);
+  state.palimpsest = palimpsestLevel(state) + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.palimpsest = 1;
+  return { ok: true, cost };
+}
+
 // ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
 // A reset arms exactly one slot. `buyImprint` spends the current threshold and
 // consumes that slot, so a rich bank cannot sweep several events without resets.
@@ -2641,6 +2730,8 @@ const UNLOCK_RULES = [
     when: (s) => continuanceUnlocked(s) },
   { id: "ephemeris", label: "Aetheric Ephemeris", need: "install a Continuance ward",
     when: (s) => ephemerisUnlocked(s) },
+  { id: "palimpsest", label: "Aetheric Palimpsest", need: `set ${C.PALIMPSEPT_UNLOCK_WARD} Continuance wards`,
+    when: (s) => palimpsestUnlocked(s) },
   { id: "tides", label: "Aetheric Tides", need: "Unbind once",
     when: (s) => s.unbind >= C.TIDES_UNLOCK_UNBIND ||
       !!(s.essenceTotal && s.essenceTotal.gt(0)) || !!(s.essence && s.essence.gt(0)) },
@@ -3847,6 +3938,7 @@ export function createState(now = Date.now()) {
     continuance: 0,
     epochs: 0,
     continuanceFocus: 0,
+    palimpsest: 0,
     unbind: 0,
     realize: 0,
     confluence: 0,
@@ -3944,6 +4036,11 @@ function resetRun(state, wipeBasins = false, continuance = false) {
   }
   const carry = continuance ? continuanceCarry(state) : 0;
   const inherited = carry > 0 ? continuanceInherited(state, carry) : null;
+  // The Palimpsest echoes Upgrade *depth* the same way: only Convergence pays
+  // it, it is read from the outgoing run's live stacks before they are wiped,
+  // and every other reset keeps the established total-loss wipe. An echo is a
+  // starting floor for the incoming run, never a permanent Upgrade level.
+  const echoed = continuance ? palimpsestEcho(state) : null;
   state.aether = D(0);
   state.flux = D(0);
   state.runAether = D(0);
@@ -3952,7 +4049,7 @@ function resetRun(state, wipeBasins = false, continuance = false) {
   // Capture it above, then consume it even when a deeper reset makes the
   // focused tier ineligible; the next run starts in broadcast mode again.
   state.continuanceFocus = 0;
-  state.upg = new Array(C.GEN_COUNT).fill(0);
+  state.upg = echoed || new Array(C.GEN_COUNT).fill(0);
   state.amp = 0;
   // Resonators are part of the run (bought with aether, wiped with it); the
   // Resonance currency and Harmony Upgrades are permanent.

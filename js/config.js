@@ -1714,8 +1714,38 @@ export const CONTINUANCE_AXIOM_MULT = 1e40;
 export const EPHEMERIS_UNLOCK_WARD = 1;
 export const EPHEMERIS_TRANSFER_FRACTION = 0.25;
 
+// ---- Aetheric Palimpsest (Upgrade-depth echo across Convergence) ----------
+// Continuance carries generator *counts* and Ephemeris aims them, yet every
+// Convergence still wiped every Upgrade level to zero — while Permanent
+// Conduits and Harmony Upgrades survived. Upgrade depth is what feeds the
+// log-space stacks behind Convection, the Constellation star weight and the
+// Meridian crown, so rebuilding it from scratch every couple of minutes was
+// pure neutral friction: the player paid the same geometric replay cost for
+// the same shape, with no routing choice attached. The Palimpsest is the
+// second inscription on that wiped page. Each installed level echoes a
+// bounded slice of the outgoing run's Upgrade levels into the next run:
+//
+//   echo[i] = min(PALIMPSEPT_ECHO_MAX, floor(upg[i] x 0.05 x level))
+//
+// Only Convergence pays the echo (the same gate as Continuance carry), the
+// fraction peaks at 30% at the six-level cap, and an echo left unbought decays
+// geometrically (30 -> 9 -> 2 -> 0), so it can never bootstrap itself. Buying
+// Upgrades late in a run therefore becomes a timing choice — inscribe now for
+// a head start next run, or bank the Aether — instead of a guaranteed loss at
+// the turn. Prices are dual geometric Aether+Axioms while the echoed fraction
+// is linear in level, so value per level falls at every level; no softcap.
+export const PALIMPSEPT_UNLOCK_WARD = 2;
+export const PALIMPSEPT_MAX_LEVELS = 6;
+export const PALIMPSEPT_ECHO_PER_LEVEL = 0.05;
+/** Tamper guard: no single tier echoes more than this many Upgrade levels. */
+export const PALIMPSEPT_ECHO_MAX = 250;
+export const PALIMPSEPT_AETHER_BASE = "1e560";
+export const PALIMPSEPT_AETHER_MULT = 1e170;
+export const PALIMPSEPT_AXIOM_BASE = "1e2";
+export const PALIMPSEPT_AXIOM_MULT = 1e25;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 42;
+export const SAVE_VERSION = 43;
 export const AUTOSAVE_SECONDS = 10;
