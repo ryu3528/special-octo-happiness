@@ -29,7 +29,7 @@ function runningWard(level = 1) {
 // ---- schema, migration and validation -------------------------------------
 
 test("v42 adds Ephemeris without adding a reset rung, shop or relay", () => {
-  assert.equal(C.SAVE_VERSION, 42);
+  assert.ok(C.SAVE_VERSION >= 42);
   const s = fresh();
   assert.equal(s.continuanceFocus, 0);
   assert.equal(E.UNLOCK_IDS.includes("ephemeris"), true);

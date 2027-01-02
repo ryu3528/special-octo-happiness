@@ -161,6 +161,8 @@
  *    `epochs` ledger at zero.
  *  - v42 adds the one-shot Ephemeris `continuanceFocus` instruction at zero;
  *    old saves resume in uniform broadcast and retain every ward and epoch.
+ *  - v43 adds the Aetheric Palimpsest's permanent `palimpsest` inscription
+ *    counter at zero; wards, epochs, focus and every other field carry over.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -905,6 +907,19 @@ function migrateV41(o) {
   };
 }
 
+/**
+ * v42 -> v43: add the Palimpsest inscription counter. Existing wards, epochs,
+ * relays and every other field are preserved; no inscription is granted by a
+ * migration, so an old save resumes exactly as it was until it pays.
+ */
+function migrateV42(o) {
+  return {
+    ...o,
+    v: 43,
+    palimpsest: 0,
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -944,6 +959,7 @@ const MIGRATIONS = Object.freeze({
   39: migrateV39,
   40: migrateV40,
   41: migrateV41,
+  42: migrateV42,
 });
 
 /**
@@ -1097,6 +1113,7 @@ export function serialize(state) {
     continuance: state.continuance,
     epochs: state.epochs,
     continuanceFocus: state.continuanceFocus,
+    palimpsest: state.palimpsest,
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -1395,6 +1412,16 @@ export function deserialize(raw) {
     ? Math.min(C.GEN_COUNT, safeInt(o.continuanceFocus, Number.MAX_SAFE_INTEGER))
     : 0;
   if (!ephemerisEarned) s.unlocks.ephemeris = 0;
+  // The Palimpsest inscription is permanent like the ward it hangs from: two
+  // installed ward levels are direct evidence, and ward levels survive every
+  // reset, so a legitimate inscription is retained after deeper resets wipe
+  // cycle evidence. A lone disclosure flag or a one-ward claim cannot mint
+  // levels; the final syncUnlocks restores the flag for earned inscriptions.
+  const palimpsestEarned = s.continuance >= C.PALIMPSEPT_UNLOCK_WARD;
+  s.palimpsest = palimpsestEarned
+    ? Math.min(C.PALIMPSEPT_MAX_LEVELS, safeInt(o.palimpsest, Number.MAX_SAFE_INTEGER))
+    : 0;
+  if (!palimpsestEarned) s.unlocks.palimpsest = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

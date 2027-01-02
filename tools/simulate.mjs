@@ -25,6 +25,7 @@
  *      SIM_SYNTHESIS=0 npm run simulate      (matched control without Synthesis charges)
  *      SIM_CONTINUANCE=0 npm run simulate    (matched control without Continuance wards)
  *      SIM_EPHEMERIS=0 npm run simulate      (matched control without Ephemeris focus)
+ *      SIM_PALIMPSEPT=0 npm run simulate     (matched control without Palimpsest inscriptions)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
@@ -74,6 +75,11 @@ const CONTINUANCE_RESERVE = 2; // keep two prices banked for generators and shop
 // Ephemeris is a player routing policy, not an engine switch. The control
 // leaves wards and epochs intact but never arms a one-shot focus.
 const EPHEMERIS = process.env.SIM_EPHEMERIS !== "0";
+// The Palimpsest is bought like the ward it hangs from: a permanent inscription
+// charged atomically in Aether+Axioms out of surplus. The control ablates only
+// the bot's purchases; the engine echo stays available to a player who buys it.
+const PALIMPSEPT = process.env.SIM_PALIMPSEPT !== "0";
+const PALIMPSEPT_RESERVE = 2; // keep two prices banked for generators and shops
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -128,6 +134,11 @@ let ephemerisUses = 0;
 let ephemerisLastFocus = 0;
 let ephemerisLastConv = 0;
 let peakEphemerisTransfer = 0;
+const palimpsestTimes = [];
+let firstPalimpsestTime = null;
+let palimpsestEchoEvents = 0;
+let palimpsestLastConv = 0;
+let peakPalimpsestEcho = 0;
 let firstMeridianTime = null;
 let peakMeridianDepth = 0;
 let peakMeridianMult = null;
@@ -207,6 +218,24 @@ function trackEphemeris(s, t) {
   }
   ephemerisLastFocus = focus;
   ephemerisLastConv = s.conv;
+}
+
+/** Observe real Convergence echoes without writing progression state. */
+function trackPalimpsest(s, t) {
+  if (E.palimpsestLevel(s) > 0 && s.conv > palimpsestLastConv) {
+    palimpsestEchoEvents++;
+    if (firstPalimpsestTime !== null && palimpsestEchoEvents === 1) {
+      note("first palimpsest echo", t, s);
+    }
+  }
+  palimpsestLastConv = s.conv;
+  // On the tracking call right after a Convergence the incoming Upgrade stack
+  // is the echo itself (plus any same-batch purchases), so record that sum as
+  // the observed echo size rather than projecting a second echo from it.
+  if (E.palimpsestLevel(s) > 0) {
+    const units = s.upg.reduce((total, n) => total + (Number.isFinite(n) && n > 0 ? n : 0), 0);
+    if (units > peakPalimpsestEcho) peakPalimpsestEcho = units;
+  }
 }
 
 function trackGenerators(s, t) {
@@ -623,7 +652,27 @@ function manualPurchases(s, t) {
         }
       }
     }
+    // The Palimpsest inscription is bought the same way: out of surplus, one
+    // level per pass, atomically in Aether+Axioms through the real engine.
+    // The bot already buys Upgrades every run, so each later Convergence
+    // genuinely echoes whatever depth this run built.
+    if (PALIMPSEPT && E.palimpsestUnlocked(s) &&
+        E.continuanceLevel(s) >= C.PALIMPSEPT_UNLOCK_WARD &&
+        E.palimpsestLevel(s) < C.PALIMPSEPT_MAX_LEVELS) {
+      const cost = E.palimpsestCost(s);
+      if (s.aether.gte(cost.aether.mul(PALIMPSEPT_RESERVE)) &&
+          s.axioms.gte(cost.axioms.mul(PALIMPSEPT_RESERVE))) {
+        if (E.buyPalimpsest(s).ok) {
+          palimpsestTimes.push(t);
+          if (firstPalimpsestTime === null) {
+            firstPalimpsestTime = t;
+            note("first palimpsest inscription", t, s);
+          }
+        }
+      }
+    }
     trackContinuance(s, t);
+    trackPalimpsest(s, t);
     // Aetheric Synthesis: one shared price, four voices. The bot compares the
     // marginal log-gain of every live voice and charges the one that lifts the
     // quietest factor most, out of surplus Aether. Because the price rises with
@@ -1073,6 +1122,19 @@ function manualPurchases(s, t) {
     const gv = g >= 0 ? genValue(s, g) : null;
     if (u >= 0 && (gv === null || upgradeValue(s, u).gte(gv))) E.buyUpg(s, u);
     else if (g >= 0) E.buyGen(s, g, 1);
+    // Palimpsest inscription, played the way a person would: when a Convergence
+    // is ready and an inscription is installed, spend surplus on the best
+    // Upgrade right before turning, so that depth is partly written into the
+    // next run instead of wiped. Bounded by the same x2 price reserve as the
+    // inscription purchases; the engine still owns every charge and the echo.
+    if (PALIMPSEPT && E.palimpsestLevel(s) > 0 && E.deepestReadyReset(s) === "converge") {
+      for (let n = 0; n < 4; n++) {
+        const iu = bestUpgradeValue(s);
+        if (iu < 0) break;
+        if (s.aether.lt(E.upgCost(s, iu).mul(PALIMPSEPT_RESERVE))) break;
+        if (!E.buyUpg(s, iu).ok) break;
+      }
+    }
     const r = bestResonator(s);
     if (r >= 0) E.buyResGenMax(s, r);
     // The Aetheric Lattice competes for aether and resonance in the same pass as
@@ -1135,6 +1197,7 @@ while (t < MAX_SECONDS) {
       generatorValue: TETHER_POLICY ? generatorRatio : undefined,
     });
     trackContinuance(s, t);
+    trackPalimpsest(s, t);
     trackEphemeris(s, t);
     prismPolicy(s, t);
     if (E.tetherTotal(s) > tethersBefore) {
@@ -1298,6 +1361,7 @@ while (t < MAX_SECONDS) {
   // ...and the player still buys conduits/upgrades/generators by hand.
   manualPurchases(s, t);
   trackContinuance(s, t);
+  trackPalimpsest(s, t);
   trackEphemeris(s, t);
   trackGenerators(s, t);
   if (E.vigilUnlocked(s)) {
@@ -1602,6 +1666,22 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
   console.log("  ephemeris     " + (firstEphemerisTime !== null
       ? `first arm @${fmt(firstEphemerisTime)}` + (firstEphemerisUseTime !== null ? ` · first use @${fmt(firstEphemerisUseTime)}` : " · no Convergence use yet")
       : (E.ephemerisUnlocked(s) ? "never armed in this run" : "locked")));
+}
+{
+  const level = E.palimpsestLevel(s);
+  console.log("  palimpsest    " + (E.palimpsestUnlocked(s)
+      ? `inscription ${level}/${C.PALIMPSEPT_MAX_LEVELS} · ${(E.palimpsestEchoFraction(s) * 100).toFixed(0)}% Upgrade echo · ${fmtInt(E.palimpsestEchoUnits(s))} levels would echo now`
+      : "locked until two Continuance wards") +
+    (PALIMPSEPT ? "" : " (SIM_PALIMPSEPT=0 control: no inscriptions purchased)"));
+  console.log("  palimpsest    " + (firstPalimpsestTime !== null
+      ? `first inscription @${fmt(firstPalimpsestTime)} · ${palimpsestTimes.length} purchases`
+      : (E.palimpsestUnlocked(s) ? "never purchased in this run" : "locked")) +
+    ` · echo events ${palimpsestEchoEvents}` +
+    ` · peak echoed ${fmtInt(peakPalimpsestEcho)} Upgrade levels`);
+  if (E.palimpsestUnlocked(s) && level < C.PALIMPSEPT_MAX_LEVELS) {
+    const cost = E.palimpsestCost(s);
+    console.log("  palimpsest gate next inscription " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Axioms ${fmtNum(cost.axioms)}/${fmtNum(s.axioms)}, reserve x${PALIMPSEPT_RESERVE}`);
+  }
 }
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
   " · hottest x" + E.overdriveBestMult(s).toString() +
@@ -2446,6 +2526,48 @@ for (const check of STAGNATION_SHOPS) {
       sum(focused) === sum(broadcast) && focused[0] > broadcast[0]);
     console.log("  ephemeris newest layer exercised:",
       EPHEMERIS && ephemerisArms.length > 0 && ephemerisUses > 0);
+  }
+  // Palimpsest: geometric dual prices against a linear echo fraction, an exact
+  // floored echo that is strictly smaller than its source stack, and decay —
+  // re-echoing an untouched echo must shrink, never hold or grow.
+  {
+    const probe = E.createState(0);
+    probe.conv = 1;
+    probe.continuance = C.PALIMPSEPT_UNLOCK_WARD;
+    probe.palimpsest = C.PALIMPSEPT_MAX_LEVELS;
+    probe.upg[0] = 100;
+    probe.upg[1] = 10;
+    probe.upg[2] = 3;
+    const echo = E.palimpsestEcho(probe);
+    const exact = echo[0] === 30 && echo[1] === 3 && echo[2] === 0 &&
+      echo.every((n, i) => n >= 0 && n <= (probe.upg[i] || 0));
+    const decayed = E.palimpsestEcho({ ...probe, upg: echo })[0];
+    console.log("  palimpsest echo exact and bounded:", exact);
+    console.log("  palimpsest echo decays when unbought:", decayed > 0 && decayed < echo[0]);
+    let geometric = true;
+    let valueFalls = true;
+    let previous = Infinity;
+    for (let level = 0; level < C.PALIMPSEPT_MAX_LEVELS; level++) {
+      const insc = E.createState(0);
+      insc.continuance = C.PALIMPSEPT_UNLOCK_WARD;
+      insc.palimpsest = level;
+      const cost = E.palimpsestCost(insc);
+      const next = E.createState(0);
+      next.continuance = C.PALIMPSEPT_UNLOCK_WARD;
+      next.palimpsest = level + 1;
+      const nextCost = E.palimpsestCost(next);
+      if (level < C.PALIMPSEPT_MAX_LEVELS - 1 &&
+          (!cost.aether.mul(D(C.PALIMPSEPT_AETHER_MULT)).eq(nextCost.aether) ||
+           !cost.axioms.mul(D(C.PALIMPSEPT_AXIOM_MULT)).eq(nextCost.axioms))) geometric = false;
+      const value = D(level + 1).mul(D(C.PALIMPSEPT_ECHO_PER_LEVEL))
+        .div(cost.aether).log10().toNumber();
+      if (value > previous + 1e-12) valueFalls = false;
+      previous = value;
+    }
+    console.log("  palimpsest inscription price geometric:", geometric);
+    console.log("  palimpsest value per level falls:", valueFalls);
+    console.log("  palimpsest newest layer exercised:",
+      PALIMPSEPT && palimpsestTimes.length > 0 && palimpsestEchoEvents > 0);
   }
 }
 

@@ -367,6 +367,14 @@ const ui = new UI(state, {
     else if (r.reason === "max") ui.toast("The Continuance ward is complete");
     else ui.toast("Need more Aether and Axioms");
   },
+  "buy-palimpsest": () => {
+    const r = E.buyPalimpsest(state);
+    if (r.ok) {
+      ui.toast(`Palimpsest inscription ${E.palimpsestLevel(state)}: ${(E.palimpsestEchoFraction(state) * 100).toFixed(0)}% Upgrade echo · ${E.palimpsestEchoUnits(state)} levels would echo`);
+    } else if (r.reason === "locked") ui.toast("Palimpsest opens with two Continuance wards");
+    else if (r.reason === "max") ui.toast("The Palimpsest is complete");
+    else ui.toast("Need more Aether and Axioms");
+  },
   "focus-continuance": (d) => {
     const tier = Number(d.tier);
     const r = E.setContinuanceFocus(state, tier);
