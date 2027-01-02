@@ -348,25 +348,15 @@ const ui = new UI(state, {
     const r = E.breakVigil(state);
     if (r.ok) ui.toast("Vigil broken — the watch is fading");
   },
-  "buy-lens": () => {
-    const r = E.buyLens(state);
-    if (r.ok) ui.toast(`Deep-field lens charged: band ×${fmtInt(E.constellationBand(state))}, ${E.constellationStars(state)}/${C.GEN_COUNT} stars lit`);
-    else if (r.reason === "locked") ui.toast("The Constellation opens at your first Confluence");
-    else if (r.reason === "max") ui.toast("The lens ladder is complete");
-    else ui.toast("Need more aether");
-  },
-  "buy-meridian": () => {
-    const r = E.buyMeridian(state);
-    if (r.ok) ui.toast(`Meridian level charged: crown depth ×${fmt(E.meridianMult(state))} on all Aether`);
-    else if (r.reason === "locked") ui.toast("The Meridian opens at your first Apotheosis");
-    else if (r.reason === "max") ui.toast("The Meridian ladder is complete");
-    else ui.toast("Need more aether");
-  },
-  "buy-reservoir": () => {
-    const r = E.buyReservoir(state);
-    if (r.ok) ui.toast(`Reservoir level charged: impounded depth ×${fmt(E.reservoirMult(state))} on all Aether`);
-    else if (r.reason === "locked") ui.toast("The Reservoir opens at your first Transcendence");
-    else if (r.reason === "max") ui.toast("The Reservoir ladder is complete");
+  "buy-synthesis": (d) => {
+    const voice = Number(d.voice);
+    const r = E.buySynthesis(state, voice);
+    if (r.ok) {
+      const label = ["Breadth", "Crown", "Depth", "Watch"][voice] || "Voice";
+      ui.toast(`Synthesis ${label} charged: chord ×${fmt(E.synthesisMult(state))} on all Aether`);
+    } else if (r.reason === "voiceLocked") ui.toast("That voice opens with its own layer");
+    else if (r.reason === "max") ui.toast("The Synthesis chord is complete");
+    else if (r.reason === "locked") ui.toast("Synthesis opens at your first Transcendence");
     else ui.toast("Need more aether");
   },
   "route-prism": (d) => {

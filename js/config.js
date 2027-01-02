@@ -670,7 +670,13 @@ export const DECREE_ZENITH_COST_MULT = 1e18;
 // multiplier (eleventh power) and are also spent in the Doctrine shop below;
 // lifetime Eternities keep that multiplier active after banked Eternities are
 // spent.
-export const ETERNITY_REQ_ZENITH_BASE = 1e24;
+// Expansion 40 structural debt retirement: the old 1e24 entry gate sat x5.62e3
+// beyond the single 1.78e20 Zenith payout a 24-hour run produces, leaving the
+// whole Eternity-and-above ladder unreachable without inflating Thunder (which
+// would break Earned Stagnation). A compressed one-rung entry threshold puts
+// Eternity #1 one Zenith payout past Zenith #1; the 1e60 jump to Eternity #2
+// and the 1/11 gain / ^11 lifetime multiplier are untouched.
+export const ETERNITY_REQ_ZENITH_BASE = 1e20;
 export const ETERNITY_REQ_MULT = 1e60;
 export const ETERNITY_GAIN_EXP = 1 / 11;
 export const ETERNITY_MULT_EXP = 11;
@@ -1606,47 +1612,67 @@ export const VIGIL_MAX_TIER = 32;
 export const CONSTELLATION_UNLOCK_CONFLUENCE = 1;
 export const CONSTELLATION_BAND = 10;
 export const CONSTELLATION_BAND_STEP = 5;
-export const CONSTELLATION_MAX_LENSES = 5;
-export const CONSTELLATION_POWER = 0.004;
-export const LENS_AETHER_BASE = "1e24";
-export const LENS_AETHER_MULT = 1e15;
 
 // Aetheric Meridian: the crowned peak. The brightest running tier is crowned,
-// and its stack depth (1 + Convection depth) spills into all Aether, scaled by
-// the permanent Meridian level ladder. The crown is derived from live counts
-// exactly like the stars, so a reset uncrowns the peak and every run crowns it
-// again. The reward is linear in depth and levels, never in unit count, so the
-// crown pays once for the shape of the ladder and its marginal value per price
-// falls as the ladder deepens. Concentrating to crown a deep tier dims the
-// tail stars; spreading to keep the sky lit dilutes the crown. The Lens widens
-// the band for stars; Meridian levels deepen the crown. No older price curve,
-// requirement or exponent is softened.
+// and its stack depth (1 + Convection depth) is one of the four Synthesis
+// voices. The crown is derived from live counts exactly like the stars, so a
+// reset uncrowns the peak and every run crowns it again. Concentrating to crown
+// a deep tier dims the tail stars; spreading to keep the sky lit dilutes the
+// crown. No older price curve, requirement or exponent is softened.
 export const MERIDIAN_UNLOCK_APOTHEOSIS = 1;
-export const MERIDIAN_POWER = 0.002;
-export const MERIDIAN_MAX_LEVELS = 5;
-export const MERIDIAN_AETHER_BASE = "1e30";
-export const MERIDIAN_AETHER_MULT = 1e20;
 
 // Aetheric Reservoir: impounded Flux. Banked Flux is a reservoir, not a river:
-// its log-depth spills into all Aether, scaled by the permanent Reservoir level
-// ladder. Depth is log10(1 + banked Flux), so a googology-scale stockpile costs
-// one logarithm and can never overflow; spending Flux (Amplifiers, Capacitors,
-// Tide dams, Condense) shallows the reservoir, holding deepens it. The reward
-// is linear in depth and levels, never in Flux count, so the reservoir pays
-// once for the shape of the stockpile and its marginal value per price falls
-// as the stockpile deepens. Flux itself is never multiplied, so the reservoir
-// cannot bootstrap its own input. Earned at the first Transcendence (the Flux
-// era); the disclosure flag persists, so a deeper reset never re-locks it.
+// its log-depth log10(1 + banked Flux) is another Synthesis voice, so a
+// googology-scale stockpile costs one logarithm and can never overflow.
+// Spending Flux (Amplifiers, Capacitors, Tide dams, Condense) shallows the
+// reservoir, holding deepens it. Flux itself is never multiplied, so the
+// reservoir cannot bootstrap its own input. Earned at the first Transcendence
+// (the Flux era); the disclosure flag persists, so a deeper reset never
+// re-locks it.
 export const RESERVOIR_UNLOCK_TRANSCEND = 1;
-export const RESERVOIR_POWER = 0.0003;
-export const RESERVOIR_MAX_LEVELS = 5;
-export const RESERVOIR_AETHER_BASE = "1e30";
-export const RESERVOIR_AETHER_MULT = 1e20;
 /** Tamper guard: log-depth beyond this is unreachable in play. */
 export const RESERVOIR_DEPTH_MAX = 1e6;
+
+// ---- Aetheric Synthesis (shared four-voice shape ladder) --------------------
+// The Expansion 40 structural retirement: Lens, Meridian levels and Reservoir
+// levels were three fixed-price five-rung ladders that served the identical
+// mathematical purpose (scale one derived shape into all Aether) and were swept
+// in a single automation pass ~6900 orders below the bank. They are replaced by
+// one shared live-anchored ladder with four choosable voices:
+//   0 Breadth — log10(1 + starWeight); its level widens the Constellation band
+//   1 Crown   — log10(1 + crownDepth)
+//   2 Depth   — log10(1 + reservoirDepth)
+//   3 Watch   — log10(1 + umbral), the permanent kept-dark-watch record
+// Every voice contributes a factor `1 + SYNTHESIS_POWER x level x intensity`
+// to one global chord. Because the four factors multiply and share one price,
+// the highest marginal log-gain goes to the weakest voice — balancing breadth,
+// peak, stockpile and watch beats specializing in any one of them.
+//
+// Balance (the increment law):
+//  - Effect is linear in level and in log-intensity while the shared price
+//    grows SYNTHESIS_CHARGE_MULT^charges, so value per charge falls at every
+//    charge count and every economy scale, with no softcap.
+//  - The price is anchored to the deepest tier's live unit price divided by
+//    SYNTHESIS_ANCHOR_DIVISOR, with a fixed floor. Fixed prices went stale as
+//    the economy inflated; a live anchor paces each charge to the stack the
+//    player actually built, mirroring Aetheric Seeds.
+//  - Earned at the first Transcendence and persisted, so deeper resets never
+//    re-lock it. Breadth/Crown/Depth/Watch intensities stay inert until their
+//    own layers are discovered, preserving progressive disclosure.
+export const SYNTHESIS_UNLOCK_TRANSCEND = 1;
+export const SYNTHESIS_VOICE_COUNT = 4;
+export const SYNTHESIS_POWER = 1.5;
+export const SYNTHESIS_AETHER_BASE = "1e20";
+export const SYNTHESIS_ANCHOR_DIVISOR = 1e6;
+export const SYNTHESIS_CHARGE_MULT = 1e12;
+export const SYNTHESIS_INTENSITY_MAX = 1e6;
+/** Per-voice cap: no single early voice may consume the whole shared ladder. */
+export const SYNTHESIS_VOICE_MAX_LEVELS = 5;
+/** Tamper guard: four voices x the per-voice cap, with one shared price. */
+export const SYNTHESIS_MAX_CHARGES = SYNTHESIS_VOICE_MAX_LEVELS * SYNTHESIS_VOICE_COUNT;
 
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 39;
+export const SAVE_VERSION = 40;
 export const AUTOSAVE_SECONDS = 10;

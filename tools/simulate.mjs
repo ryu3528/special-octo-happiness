@@ -22,8 +22,7 @@
  *      SIM_TIDE=0 npm run simulate           (matched control without Aetheric Tides)
  *      SIM_OVERDRIVE=0 npm run simulate      (matched control without Aetheric Overdrive)
  *      SIM_IMPRINT=0 npm run simulate        (matched control without Vault conversions)
- *      SIM_MERIDIAN=0 npm run simulate       (matched control without Meridian play)
- *      SIM_RESERVOIR=0 npm run simulate      (matched control without Reservoir play)
+ *      SIM_SYNTHESIS=0 npm run simulate      (matched control without Synthesis charges)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
@@ -58,21 +57,13 @@ const VIGIL = process.env.SIM_VIGIL !== "0"; // SIM_VIGIL=0 is the matched no-Vi
 // counts, so it cannot be zeroed from outside without falsifying the engine; the
 // report line says so instead of pretending a disabled layer.
 const CONSTELLATION = process.env.SIM_CONSTELLATION !== "0";
-const CONSTELLATION_LENS_RESERVE = 10; // keep this many lens prices in the bank
 const CONSTELLATION_CHASE_UNITS = 12; // a star worth chasing is this close
 const CONSTELLATION_CHASE_SHARE = 0.05; // ... and costs this slice of the bank
-// SIM_MERIDIAN=0 ablates the Meridian *policy* (no level charges and no peak
-// blocking). The passive crown multiplier itself is derived from live unit
-// counts, so it cannot be zeroed from outside without falsifying the engine;
-// the report line says so instead of pretending a disabled layer.
-const MERIDIAN = process.env.SIM_MERIDIAN !== "0";
-const MERIDIAN_LEVEL_RESERVE = 4; // keep this many level prices in the bank
-// SIM_RESERVOIR=0 ablates the Reservoir *policy* (no level charges). The passive
-// impounded-depth multiplier itself is derived from the live Flux bank, so it
-// cannot be zeroed from outside without falsifying the engine; the report line
-// says so instead of pretending a disabled layer.
-const RESERVOIR = process.env.SIM_RESERVOIR !== "0";
-const RESERVOIR_LEVEL_RESERVE = 4; // keep this many level prices in the bank
+// SIM_SYNTHESIS=0 ablates Synthesis charges. The four derived shape readouts
+// (stars, crown, reservoir depth, kept watch) remain live, so the control
+// isolates the shared chord's charges from the underlying layers.
+const SYNTHESIS = process.env.SIM_SYNTHESIS !== "0";
+const SYNTHESIS_CHARGE_RESERVE = 4; // keep this many shared prices in the bank
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -107,20 +98,20 @@ const breachTimes = [];
 let firstCapacitanceTime = null;
 let firstHarmonicTime = null;
 let firstConstellationTime = null;
-let firstLensTime = null;
 let peakConstellationStars = 0;
 let peakConstellationMult = null;
-const lensTimes = [];
+const synthesisTimes = [];
+const synthesisVoiceCounts = [0, 0, 0, 0];
+let firstSynthesisTime = null;
+let peakSynthesisMult = null;
 let firstMeridianTime = null;
-let firstMeridianLevelTime = null;
 let peakMeridianDepth = 0;
 let peakMeridianMult = null;
-const meridianLevelTimes = [];
+
 let firstReservoirTime = null;
-let firstReservoirLevelTime = null;
 let peakReservoirDepth = 0;
 let peakReservoirMult = null;
-const reservoirLevelTimes = [];
+
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -511,6 +502,42 @@ function prismPolicy(s, t) {
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    // Aetheric Synthesis: one shared price, four voices. The bot compares the
+    // marginal log-gain of every live voice and charges the one that lifts the
+    // quietest factor most, out of surplus Aether. Because the price rises with
+    // total charges, spending on one voice always raises the cost of the rest.
+    if (E.synthesisUnlocked(s)) {
+      const mult = E.synthesisMult(s);
+      if (peakSynthesisMult === null || mult.gt(peakSynthesisMult)) peakSynthesisMult = mult;
+      if (SYNTHESIS) {
+        const price = E.synthesisCost(s);
+        if (price.gt(0) && s.aether.gte(price.mul(SYNTHESIS_CHARGE_RESERVE))) {
+          let best = -1;
+          let bestGain = 0;
+          for (let v = 0; v < C.SYNTHESIS_VOICE_COUNT; v++) {
+            if (!E.synthesisVoiceUnlocked(s, v)) continue;
+            if (E.synthesisLevel(s, v) >= C.SYNTHESIS_VOICE_MAX_LEVELS) continue;
+            const intensity = E.synthesisIntensity(s, v);
+            if (!(intensity > 0)) continue;
+            const level = E.synthesisLevel(s, v);
+            const gain = C.SYNTHESIS_POWER * intensity /
+              (1 + C.SYNTHESIS_POWER * level * intensity);
+            if (gain > bestGain) {
+              bestGain = gain;
+              best = v;
+            }
+          }
+          if (best >= 0 && E.buySynthesis(s, best).ok) {
+            synthesisTimes.push(t);
+            synthesisVoiceCounts[best]++;
+            if (firstSynthesisTime === null) {
+              firstSynthesisTime = t;
+              note("first synthesis charge", t, s);
+            }
+          }
+        }
+      }
+    }
     // Aetheric Constellation. The layer prices the *shape* of the ladder, so the
     // bot plays it the way a player does: charge a Lens out of surplus, and pay
     // for the cheapest star that is only a short run of units outside the band.
@@ -528,23 +555,13 @@ function manualPurchases(s, t) {
         note("first star", t, s);
       }
       if (CONSTELLATION) {
-        const lensPrice = E.lensCost(s);
-        if (E.canLens(s) && s.aether.gte(lensPrice.mul(CONSTELLATION_LENS_RESERVE))) {
-          if (E.buyLens(s).ok) {
-            lensTimes.push(t);
-            if (firstLensTime === null) {
-              firstLensTime = t;
-              note("first lens", t, s);
-            }
-          }
-        }
         // A star is judged as a whole block of units, and only against the best
         // generator purchase available this pass: the block is worth it when the
         // Aether/s it adds per Aether spent beats buying the ladder normally. A
         // policy that ignores that comparison is exactly the star-chasing burn
         // this ablation control is meant to expose.
         const starNow = E.starWeight(s);
-        const starBase = 1 / C.CONSTELLATION_POWER + starNow;
+        const starBase = E.synthesisVoiceTerm(s, 0);
         const ps = E.aetherPS(s);
         const anchor = bestGenerator(s);
         const anchorRatio = anchor >= 0 ? genValue(s, anchor) : null;
@@ -557,8 +574,8 @@ function manualPurchases(s, t) {
           if (need <= 0 || need > CONSTELLATION_CHASE_UNITS) continue;
           const cost = E.genBulkCost(s, i, need);
           if (cost.lte(0) || s.aether.lt(cost)) continue;
-          const after = 1 / C.CONSTELLATION_POWER + E.starWeight(s, i, (Number(s.gens[i]) || 0) + need);
-          const ratio = ps.mul(after / starBase - 1).div(cost);
+          const after = E.synthesisVoiceTerm(s, 0, E.starWeight(s, i, (Number(s.gens[i]) || 0) + need));
+          const ratio = ps.mul(after.div(starBase).sub(1)).div(cost);
           if (chaseRatio === null || ratio.gt(chaseRatio)) {
             chaseRatio = ratio;
             chaseCost = cost;
@@ -591,24 +608,9 @@ function manualPurchases(s, t) {
         firstMeridianTime = t;
         note("first crown", t, s);
       }
-      if (MERIDIAN) {
-        const levelPrice = E.meridianCost(s);
-        if (E.canMeridian(s) && s.aether.gte(levelPrice.mul(MERIDIAN_LEVEL_RESERVE))) {
-          if (E.buyMeridian(s).ok) {
-            meridianLevelTimes.push(t);
-            if (firstMeridianLevelTime === null) {
-              firstMeridianLevelTime = t;
-              note("first meridian level", t, s);
-            }
-          }
-        }
-      }
     }
-    // Aetheric Reservoir. Levels are permanent and priced on the primary
-    // currency, so charge them out of surplus just like a Lens. The banked
-    // Flux itself is never hoarded by policy: ordinary Flux spending ranks
-    // every purchase through the engine, and the reservoir passively rewards
-    // whatever bank the run is already carrying.
+    // Aetheric Reservoir: banked Flux is impounded depth, derived from the
+    // live bank and never hoarded by policy.
     if (E.reservoirUnlocked(s)) {
       const depth = E.reservoirDepth(s);
       const mult = E.reservoirMult(s);
@@ -617,18 +619,6 @@ function manualPurchases(s, t) {
       if (depth > 0 && firstReservoirTime === null) {
         firstReservoirTime = t;
         note("first impoundment", t, s);
-      }
-      if (RESERVOIR) {
-        const levelPrice = E.reservoirCost(s);
-        if (E.canReservoir(s) && s.aether.gte(levelPrice.mul(RESERVOIR_LEVEL_RESERVE))) {
-          if (E.buyReservoir(s).ok) {
-            reservoirLevelTimes.push(t);
-            if (firstReservoirLevelTime === null) {
-              firstReservoirLevelTime = t;
-              note("first reservoir level", t, s);
-            }
-          }
-        }
       }
     }
     // The Vault is a manual, once-per-reset conversion. The bot uses the real
@@ -1333,15 +1323,14 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
   const mult = E.constellationMult(s);
   console.log("  constellation " + E.constellationStars(s) + "/" + C.GEN_COUNT + " stars · band x" + band +
     " · weight " + fmtNum(E.starWeight(s)) + " · all Aether x" + fmtNum(mult) +
-    " · lens " + E.lensLevels(s) + "/" + C.CONSTELLATION_MAX_LENSES +
+    " · Breadth voice " + E.synthesisLevel(s, 0) +
     (CONSTELLATION ? "" : " (SIM_CONSTELLATION=0 control: policy ablated, passive stars remain)"));
   console.log("  constellation " + (firstConstellationTime !== null
       ? "first star @" + fmt(firstConstellationTime)
       : (E.constellationUnlocked(s) ? "never lit" : "locked until the first Confluence")) +
     " · peak stars " + peakConstellationStars + "/" + C.GEN_COUNT +
     " · peak x" + (peakConstellationMult === null ? "1" : fmtNum(peakConstellationMult)) +
-    " · lenses charged " + lensTimes.length +
-    (firstLensTime !== null ? " (first @" + fmt(firstLensTime) + ")" : ""));
+    " · peak x" + (peakConstellationMult === null ? "1" : fmtNum(peakConstellationMult)));
   // First false gate for the next star: the cheapest dim tier and what it costs.
   let dimTier = -1;
   let dimNeed = 0;
@@ -1359,8 +1348,7 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
   if (E.constellationUnlocked(s) && dimTier >= 0) {
     const dollars = s.aether.gte(dimCost) ? "affordable" : "short x" + fmtNum(dimCost.div(s.aether.gt(0) ? s.aether : D(1)));
     console.log("  constellation gate  tier " + dimTier + " needs " + dimNeed + " unit(s) for " + fmtNum(dimCost) +
-      " (bank " + fmtNum(s.aether) + ", " + dollars + ") · band x" + band + " · lens " +
-      (E.lensLevels(s) >= C.CONSTELLATION_MAX_LENSES ? "maxed" : "next " + fmtNum(E.lensCost(s))));
+      " (bank " + fmtNum(s.aether) + ", " + dollars + ") · band x" + band);
   } else if (E.constellationUnlocked(s)) {
     console.log("  constellation gate  no dim tier: every running star is inside the band");
   }
@@ -1373,15 +1361,14 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
       ? `tier ${tier} · depth ${fmtNum(depth)}`
       : (E.meridianUnlocked(s) ? "uncrowned" : "locked until the first Apotheosis")) +
     " · all Aether x" + fmtNum(mult) +
-    " · level " + E.meridianLevels(s) + "/" + C.MERIDIAN_MAX_LEVELS +
-    (MERIDIAN ? "" : " (SIM_MERIDIAN=0 control: policy ablated, passive crown remains)"));
+    " · Crown voice " + E.synthesisLevel(s, 1) +
+    (E.meridianUnlocked(s) ? "" : " (locked until the first Apotheosis)"));
   console.log("  meridian      " + (firstMeridianTime !== null
       ? "first crown @" + fmt(firstMeridianTime)
       : (E.meridianUnlocked(s) ? "never crowned in this run" : "locked until the first Apotheosis")) +
     " · peak depth " + fmtNum(peakMeridianDepth) +
     " · peak x" + (peakMeridianMult === null ? "1" : fmtNum(peakMeridianMult)) +
-    " · levels charged " + meridianLevelTimes.length +
-    (firstMeridianLevelTime !== null ? " (first @" + fmt(firstMeridianLevelTime) + ")" : ""));
+    " · peak x" + (peakMeridianMult === null ? "1" : fmtNum(peakMeridianMult)));
   if (E.meridianUnlocked(s) && tier >= 0) {
     let deepest = -1;
     let deepestDepth = depth;
@@ -1400,8 +1387,7 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
       const dollars = s.aether.gte(cost) ? "affordable" : "short x" + fmtNum(cost.div(s.aether.gt(0) ? s.aether : D(1)));
       console.log("  meridian gate  tier " + deepest + " needs " + need + " unit(s) for " + fmtNum(cost) +
         " (" + dollars + ") · depth " + fmtNum(depth) + " → " + fmtNum(deepestDepth) +
-        " · level " + (E.meridianLevels(s) >= C.MERIDIAN_MAX_LEVELS
-          ? "maxed" : "next " + fmtNum(E.meridianCost(s))));
+        " · Crown voice " + E.synthesisLevel(s, 1));
     } else {
       console.log("  meridian gate  no deeper stack: the crowned tier is the deepest peak");
     }
@@ -1414,21 +1400,38 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
       ? `depth ${fmtNum(depth)} · banked flux ${fmtNum(s.flux)}`
       : (E.reservoirUnlocked(s) ? "empty" : "locked until the first Transcendence")) +
     " · all Aether x" + fmtNum(mult) +
-    " · level " + E.reservoirLevels(s) + "/" + C.RESERVOIR_MAX_LEVELS +
-    (RESERVOIR ? "" : " (SIM_RESERVOIR=0 control: policy ablated, passive impoundment remains)"));
+    " · Depth voice " + E.synthesisLevel(s, 2));
   console.log("  reservoir     " + (firstReservoirTime !== null
       ? "first impoundment @" + fmt(firstReservoirTime)
       : (E.reservoirUnlocked(s) ? "never impounded in this run" : "locked until the first Transcendence")) +
     " · peak depth " + fmtNum(peakReservoirDepth) +
     " · peak x" + (peakReservoirMult === null ? "1" : fmtNum(peakReservoirMult)) +
-    " · levels charged " + reservoirLevelTimes.length +
-    (firstReservoirLevelTime !== null ? " (first @" + fmt(firstReservoirLevelTime) + ")" : ""));
-  if (E.reservoirUnlocked(s) && E.reservoirLevels(s) < C.RESERVOIR_MAX_LEVELS) {
-    const price = E.reservoirCost(s);
-    const dollars = s.aether.gte(price) ? "affordable" : "short x" + fmtNum(price.div(s.aether.gt(0) ? s.aether : D(1)));
-    console.log("  reservoir gate  next level " + fmtNum(price) + " (" + dollars + ") · depth " + fmtNum(depth) +
-      " · level " + E.reservoirLevels(s) + "/" + C.RESERVOIR_MAX_LEVELS);
+    " · peak x" + (peakReservoirMult === null ? "1" : fmtNum(peakReservoirMult)));
+  if (E.reservoirUnlocked(s)) {
+    console.log("  reservoir gate  Depth voice level " + E.synthesisLevel(s, 2) +
+      " · depth " + fmtNum(depth) + " · banked flux " + fmtNum(s.flux));
   }
+}
+{
+  const voices = ["Breadth", "Crown", "Depth", "Watch"];
+  const levels = E.synthesisUnlocked(s)
+    ? voices.map((_, v) => E.synthesisLevel(s, v)).join(",")
+    : "locked";
+  const intensities = E.synthesisUnlocked(s)
+    ? voices.map((_, v) => fmtNum(E.synthesisIntensity(s, v))).join(",")
+    : "locked";
+  console.log("  synthesis     " + (E.synthesisUnlocked(s)
+      ? "chord x" + fmtNum(E.synthesisMult(s)) + " · anchor " + fmtNum(E.synthesisAnchor(s)) +
+        " · next charge " + fmtNum(E.synthesisCost(s)) + " Aether"
+      : "locked until the first Transcendence") +
+    " · charges " + E.synthesisCharges(s) + "/" + C.SYNTHESIS_MAX_CHARGES +
+    " · voices " + levels + " · intensity " + intensities +
+    (SYNTHESIS ? "" : " (SIM_SYNTHESIS=0 control: no charges)"));
+  console.log("  synthesis     " + (firstSynthesisTime !== null
+      ? "first charge @" + fmt(firstSynthesisTime)
+      : (E.synthesisUnlocked(s) ? "never charged in this run" : "locked until the first Transcendence")) +
+    " · peak x" + (peakSynthesisMult === null ? "1" : fmtNum(peakSynthesisMult)) +
+    " · charged by voice " + synthesisVoiceCounts.join(","));
 }
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
   " · hottest x" + E.overdriveBestMult(s).toString() +
@@ -2108,8 +2111,8 @@ for (const check of STAGNATION_SHOPS) {
     console.log("  vigil ceiling value per kept second falls:", falling);
   }
   // Aetheric Constellation: the banding rule, the weight sum, the "value per
-  // lens falls" curve, and the two-sided marginal (a star is worth lighting, and
-  // a head purchase that raises the bar is priced as the loss it is).
+  // Breadth voice curve, and the two-sided marginal (a star is worth lighting,
+  // and a head purchase that raises the bar is priced as the loss it is).
   const cBand = E.constellationBand(s);
   const cBrightest = Math.max(0, ...s.gens.map((n) => Number(n) || 0));
   let cStars = 0;
@@ -2123,28 +2126,21 @@ for (const check of STAGNATION_SHOPS) {
   console.log("  constellation banding exact:", cStars === E.constellationStars(s));
   console.log("  constellation weight matches stars:",
     Math.abs(cWeight - E.starWeight(s)) < 1e-9 &&
-    Math.abs(E.constellationMult(s).toNumber() - (1 + C.CONSTELLATION_POWER * cWeight)) < 1e-9);
+    Math.abs(E.constellationMult(s).toNumber() -
+      (1 + C.SYNTHESIS_POWER * E.synthesisLevel(s, 0) * E.synthesisIntensity(s, 0))) < 1e-9);
   {
-    const keep = s.lenses;
+    const keep = s.synthesis ? s.synthesis.slice() : [0, 0, 0, 0];
     const starsByLevel = [];
-    for (let lvl = 0; lvl <= C.CONSTELLATION_MAX_LENSES; lvl++) {
-      s.lenses = lvl;
+    for (let lvl = 0; lvl <= 8; lvl++) {
+      s.synthesis = [lvl, keep[1], keep[2], keep[3]];
       starsByLevel.push(E.constellationStars(s));
     }
-    s.lenses = keep;
+    s.synthesis = keep;
     let widening = true;
-    let lensFalls = true;
-    let prevValue = Infinity;
-    for (let lvl = 1; lvl <= C.CONSTELLATION_MAX_LENSES; lvl++) {
-      const gained = starsByLevel[lvl] - starsByLevel[lvl - 1];
-      if (gained < 0) widening = false;
-      const price = D(C.LENS_AETHER_BASE).mul(D(C.LENS_AETHER_MULT).pow(lvl - 1));
-      const value = (1 + gained) / (1 + price.log10().toNumber());
-      if (value > prevValue + 1e-12) lensFalls = false;
-      prevValue = value;
+    for (let lvl = 1; lvl <= 8; lvl++) {
+      if (starsByLevel[lvl] < starsByLevel[lvl - 1]) widening = false;
     }
-    console.log("  constellation lens only widens:", widening);
-    console.log("  constellation value per lens falls:", lensFalls);
+    console.log("  constellation breadth voice only widens:", widening);
   }
   // Aetheric Meridian: the crown is the single brightest tier, the crown depth
   // is stack depth, the multiplier is linear in level x depth, and the
@@ -2164,21 +2160,9 @@ for (const check of STAGNATION_SHOPS) {
   console.log("  meridian depth matches crown:", !E.meridianUnlocked(s) ||
     Math.abs(E.meridianDepth(s) - (mTier < 0 ? 0 : 1 + E.convectionDepth(s, mTier))) < 1e-9);
   const mLevels = E.meridianLevels(s);
-  console.log("  meridian multiplier matches depth:",
+  console.log("  meridian voice matches crown depth:",
     Math.abs(E.meridianMult(s).toNumber() -
-      (1 + C.MERIDIAN_POWER * mLevels * E.meridianDepth(s))) < 1e-9);
-  // Value per price falls: each level adds the same depth x power, while the
-  // Aether price grows 1e20x per level, so the multiplier gained per decade of
-  // price falls with every rung of the ladder.
-  let mValueFalls = true;
-  let mPrevValue = Infinity;
-  for (let lvl = 0; lvl < C.MERIDIAN_MAX_LEVELS; lvl++) {
-    const price = D(C.MERIDIAN_AETHER_BASE).mul(D(C.MERIDIAN_AETHER_MULT).pow(lvl));
-    const value = C.MERIDIAN_POWER * E.meridianDepth(s) / (1 + price.log10().toNumber());
-    if (value > mPrevValue + 1e-12) mValueFalls = false;
-    mPrevValue = value;
-  }
-  console.log("  meridian value per level falls:", mValueFalls);
+      (1 + C.SYNTHESIS_POWER * mLevels * E.synthesisIntensity(s, 1))) < 1e-9);
   // A unit inside the crowned tier is neutral; a unit that takes the crown
   // from a shallower tier is priced as the gain it is.
   const mNeutral = E.meridianTier(s);
@@ -2192,30 +2176,56 @@ for (const check of STAGNATION_SHOPS) {
   console.log("  reservoir depth matches bank:",
     !E.reservoirUnlocked(s) || s.flux.isZero() ||
     Math.abs(rDepth - Math.min(C.RESERVOIR_DEPTH_MAX, s.flux.log10().toNumber())) < 1e-9);
-  console.log("  reservoir multiplier matches depth:",
+  console.log("  reservoir voice matches depth:",
     Math.abs(E.reservoirMult(s).toNumber() -
-      (1 + C.RESERVOIR_POWER * rLevels * rDepth)) < 1e-9);
-  let rValueFalls = true;
-  let rPrevValue = Infinity;
-  for (let lvl = 0; lvl < C.RESERVOIR_MAX_LEVELS; lvl++) {
-    const price = D(C.RESERVOIR_AETHER_BASE).mul(D(C.RESERVOIR_AETHER_MULT).pow(lvl));
-    const value = C.RESERVOIR_POWER * Math.max(1, rDepth) / (1 + price.log10().toNumber());
-    if (value > rPrevValue + 1e-12) rValueFalls = false;
-    rPrevValue = value;
-  }
-  console.log("  reservoir value per level falls:", rValueFalls);
+      (1 + C.SYNTHESIS_POWER * rLevels * E.synthesisIntensity(s, 2))) < 1e-9);
   {
     // Spending shallows: charging Amplifiers out of the live bank can only
     // lower (never raise) the impounded depth, and Flux is never multiplied.
     const probe = E.createState(0);
     probe.trans = 1;
-    probe.unlocks = { reservoir: 1 };
-    probe.reservoir = C.RESERVOIR_MAX_LEVELS;
+    probe.unlocks = { reservoir: 1, synthesis: 1 };
+    probe.synthesis = [0, 0, 4, 0];
     probe.flux = D("1e400");
     const before = E.reservoirDepth(probe);
     probe.flux = probe.flux.div(10);
     const after = E.reservoirDepth(probe);
     console.log("  reservoir spending shallows depth:", after < before && Math.abs(before - after - 1) < 1e-9);
+  }
+  // Aetheric Synthesis: the chord is the product of the four voice factors,
+  // intensities stay finite, the shared price is geometric, value per charge
+  // falls, and the bot's routing picks the voice with the highest marginal
+  // log-gain (the quietest voice).
+  {
+    let product = D(1);
+    let finite = true;
+    for (let v = 0; v < C.SYNTHESIS_VOICE_COUNT; v++) {
+      const intensity = E.synthesisIntensity(s, v);
+      if (!Number.isFinite(intensity) || intensity < 0 || intensity > C.SYNTHESIS_INTENSITY_MAX) finite = false;
+      product = product.mul(E.synthesisVoiceTerm(s, v));
+    }
+    console.log("  synthesis chord matches voices:", product.eq(E.synthesisMult(s)));
+    console.log("  synthesis intensities finite:", finite);
+    const anchor = E.synthesisAnchor(s);
+    let geometric = true;
+    let valueFalls = true;
+    let prevValue = Infinity;
+    for (let c = 0; c < C.SYNTHESIS_MAX_CHARGES; c++) {
+      const price = anchor.mul(D(C.SYNTHESIS_CHARGE_MULT).pow(c));
+      if (c > 0 && !price.div(anchor.mul(D(C.SYNTHESIS_CHARGE_MULT).pow(c - 1))).eq(C.SYNTHESIS_CHARGE_MULT)) {
+        geometric = false;
+      }
+      const value = C.SYNTHESIS_POWER * 5 / (1 + price.log10().toNumber());
+      if (value > prevValue + 1e-12) valueFalls = false;
+      prevValue = value;
+    }
+    console.log("  synthesis charge price geometric:", geometric);
+    console.log("  synthesis value per charge falls:", valueFalls);
+    console.log("  synthesis per-voice cap holds:",
+      synthesisVoiceCounts.every((n) => n <= C.SYNTHESIS_VOICE_MAX_LEVELS));
+    console.log("  synthesis chord live at 24h:", E.synthesisMult(s).gt(1));
+    console.log("  synthesis charges balance across unlocked voices:",
+      synthesisVoiceCounts.filter((n) => n > 0).length >= 2);
   }
 }
 

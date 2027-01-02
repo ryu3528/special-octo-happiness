@@ -155,6 +155,8 @@
  *    bank, so older saves simply impound whatever Flux they still hold. A
  *    payload without Transcendence, an Echo record or the disclosure flag has
  *    its Reservoir ladder cleared on load.
+ *  - v40 retires the fixed-price `lenses`, `meridian` and `reservoir` ladders
+ *    and folds their levels into the shared four-voice `synthesis` array.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -854,6 +856,25 @@ function migrateV38(o) {
   };
 }
 
+/**
+ * v39 -> v40: retire the three fixed-price five-rung shape ladders (lenses,
+ * meridian, reservoir) into the shared four-voice Aetheric Synthesis array.
+ * Legacy levels map to Breadth, Crown and Depth; Watch starts at zero.
+ */
+function migrateV39(o) {
+  const { lenses, meridian, reservoir, ...rest } = o;
+  return {
+    ...rest,
+    v: 40,
+    synthesis: [
+      Number.isFinite(lenses) && lenses > 0 ? Math.floor(lenses) : 0,
+      Number.isFinite(meridian) && meridian > 0 ? Math.floor(meridian) : 0,
+      Number.isFinite(reservoir) && reservoir > 0 ? Math.floor(reservoir) : 0,
+      0,
+    ],
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -890,6 +911,7 @@ const MIGRATIONS = Object.freeze({
   36: migrateV36,
   37: migrateV37,
   38: migrateV38,
+  39: migrateV39,
 });
 
 /**
@@ -976,9 +998,9 @@ export function serialize(state) {
     watch: state.watch,
     vigilLit: state.vigilLit,
     umbral: state.umbral,
-    lenses: state.lenses,
-    meridian: state.meridian,
-    reservoir: state.reservoir,
+    synthesis: Array.isArray(state.synthesis)
+      ? state.synthesis.slice()
+      : new Array(C.SYNTHESIS_VOICE_COUNT).fill(0),
     unbind: state.unbind,
     realize: state.realize,
     confluence: state.confluence,
@@ -1280,40 +1302,42 @@ export function deserialize(raw) {
     s.vigilLit = 0;
     s.umbral = 0;
   }
-  // The Constellation is earned by the first Confluence. Its only persisted
-  // field is the Lens ladder (the stars themselves are derived from live unit
-  // counts), so a payload with no Confluence, no Aeon record and no disclosure
-  // flag cannot claim charged lenses, and an earned ladder is clamped to the
-  // bounded maximum.
-  // The disclosure flag alone is not evidence here: the Confluence counter can be
-  // wiped by a deeper reset, but the lifetime Aeon record cannot, so a payload
-  // with neither is a forged claim and its Lens ladder is dropped.
+  // The Constellation is earned by the first Confluence. Nothing about the
+  // pattern is persisted (stars are derived from live unit counts, and the old
+  // Lens ladder now lives in `synthesis`), so the persisted disclosure flag is
+  // the evidence that a deeper reset did not re-lock the readout.
   const constellationEarned = s.confluence >= C.CONSTELLATION_UNLOCK_CONFLUENCE ||
-    s.aeonTotal.gt(0) || s.aeons.gt(0);
-  s.lenses = constellationEarned ? safeInt(o.lenses, C.CONSTELLATION_MAX_LENSES) : 0;
+    s.aeonTotal.gt(0) || s.aeons.gt(0) || !!(s.unlocks && s.unlocks.constellation);
   if (!constellationEarned) s.unlocks.constellation = 0;
-  // The Meridian is earned by the first Apotheosis. A persisted disclosure flag
-  // is evidence (a deeper reset wipes both the Apotheosis counter and the
-  // Luminary records, but never the flag), and so is any Luminary record; the
-  // flag is set by the engine at the instant of the first Apotheosis. Its only
-  // persisted field is the level ladder (the crowned tier itself is derived
-  // from live unit counts), so a payload with none of those cannot claim
-  // charged levels, and an earned ladder is clamped to the bounded maximum.
+  // The Meridian's crown is derived from live unit counts and its old level
+  // ladder lives in `synthesis`, so only its disclosure flag survives. A
+  // persisted flag or any Luminary record is evidence after a deeper reset,
+  // which wipes both the Apotheosis counter and the Luminary records.
   const meridianEarned = s.apotheosis >= C.MERIDIAN_UNLOCK_APOTHEOSIS ||
     s.luminaryTotal.gt(0) || s.luminaries.gt(0) || !!(s.unlocks && s.unlocks.meridian);
-  s.meridian = meridianEarned ? safeInt(o.meridian, C.MERIDIAN_MAX_LEVELS) : 0;
   if (!meridianEarned) s.unlocks.meridian = 0;
-  // The Reservoir is earned by the first Transcendence. A persisted disclosure
-  // flag is evidence (a deeper reset wipes the Transcendence counter and the
-  // Echo records, but never the flag), and so is any Echo record; the flag is
-  // set by the engine at the instant of the first Transcendence. Its only
-  // persisted field is the level ladder (the impounded depth itself is derived
-  // from the live Flux bank), so a payload with none of those cannot claim
-  // charged levels, and an earned ladder is clamped to the bounded maximum.
+  // The Reservoir's depth is derived from the live Flux bank and never stored;
+  // its disclosure flag is earned at the first Transcendence.
   const reservoirEarned = s.trans >= C.RESERVOIR_UNLOCK_TRANSCEND ||
     s.echoTotal.gt(0) || s.echoes.gt(0) || !!(s.unlocks && s.unlocks.reservoir);
-  s.reservoir = reservoirEarned ? safeInt(o.reservoir, C.RESERVOIR_MAX_LEVELS) : 0;
   if (!reservoirEarned) s.unlocks.reservoir = 0;
+  // Aetheric Synthesis replaces the retired Lens/Meridian/Reservoir ladders.
+  // Its four voice levels are earned by the first Transcendence, clamped to the
+  // total charge cap, and dropped on a payload with no independent evidence.
+  const synthesisEarned = s.trans >= C.SYNTHESIS_UNLOCK_TRANSCEND ||
+    s.echoTotal.gt(0) || s.echoes.gt(0) || !!(s.unlocks && s.unlocks.synthesis);
+  s.synthesis = synthesisEarned
+    ? safeArr(o.synthesis, C.SYNTHESIS_VOICE_COUNT, C.SYNTHESIS_VOICE_MAX_LEVELS)
+    : new Array(C.SYNTHESIS_VOICE_COUNT).fill(0);
+  if (s.synthesis.reduce((a, b) => a + b, 0) > C.SYNTHESIS_MAX_CHARGES) {
+    let left = C.SYNTHESIS_MAX_CHARGES;
+    s.synthesis = s.synthesis.map((n) => {
+      const take = Math.min(n, left);
+      left -= take;
+      return take;
+    });
+  }
+  if (!synthesisEarned) s.unlocks.synthesis = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must
