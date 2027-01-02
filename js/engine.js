@@ -2646,6 +2646,83 @@ export function buyChronicle(state) {
   return { ok: true, cost };
 }
 
+// ---- Aetheric Recurrence (turn testimony for the deep crowns) --------------
+//
+// The Reliquary reads live milestone steps and is silenced by every deep
+// reset; the Chronicle reads the banked epoch ledger, which grows by holding
+// Convergence runs longer. The Recurrence reads the third tempo: how many
+// times the cathedral has turned at all. `turns` is incremented by converge()
+// alone (one count per completed Convergence, clamped to the ledger max) and
+// survives every reset, including the deep resets it enlarges. Stitching
+// levels lets that counted frequency multiply the prestige gained from
+// Zenith and every rung above it. Levels are dual-priced in Aether and
+// banked Zeniths (which Eternity wipes), so stitching before the turn
+// competes with Zenith Decrees, Reliquary consecration and Chronicle
+// inscription in the same window.
+
+/** Persisted disclosure plus the real earned prerequisite for spending. */
+export function recurrenceUnlocked(state) {
+  return reliquaryEarned(state) || !!(state.unlocks && state.unlocks.recurrence);
+}
+
+/** Installed Recurrence levels, tolerant of short or tampered saves. */
+export function recurrenceLevel(state) {
+  return Math.min(C.RECURRENCE_MAX_LEVELS, safeCounter(state && state.recurrence));
+}
+
+/** Permanent counted turns, clamped against tampering. */
+export function recurrenceTurns(state) {
+  return Math.min(C.RECURRENCE_TURNS_MAX, safeCounter(state && state.turns));
+}
+
+/**
+ * Prestige multiplier applied to Zenith and every deeper reset reward.
+ * Linear in installed levels and the already-clamped turn ledger, so it can
+ * never bootstrap itself or break the threshold-derived reward invariant.
+ * Mirrors `chroniclePrestige`: a forged turn ledger without the Continuance
+ * disclosure behind it testifies nothing.
+ */
+export function recurrencePrestige(state) {
+  if (!reliquaryEarned(state) || !continuanceUnlocked(state)) return Decimal.ONE;
+  const level = recurrenceLevel(state);
+  if (level === 0) return Decimal.ONE;
+  const turns = recurrenceTurns(state);
+  if (turns <= 0) return Decimal.ONE;
+  return D(1).add(D(C.RECURRENCE_POWER * level * turns));
+}
+
+/** Geometric dual price of the next Recurrence level. */
+export function recurrenceCost(state) {
+  const level = recurrenceLevel(state);
+  return {
+    aether: D(C.RECURRENCE_AETHER_BASE).mul(D(C.RECURRENCE_AETHER_MULT).pow(level)),
+    zeniths: D(C.RECURRENCE_ZENITH_BASE).mul(D(C.RECURRENCE_ZENITH_MULT).pow(level)),
+  };
+}
+
+export function canRecurrence(state) {
+  if (!reliquaryEarned(state)) return false;
+  if (recurrenceLevel(state) >= C.RECURRENCE_MAX_LEVELS) return false;
+  const cost = recurrenceCost(state);
+  return state.aether.gte(cost.aether) && state.zeniths.gte(cost.zeniths);
+}
+
+/** Stitch one level atomically in Aether and banked Zeniths. */
+export function buyRecurrence(state) {
+  if (!reliquaryEarned(state)) return { ok: false, reason: "locked" };
+  if (recurrenceLevel(state) >= C.RECURRENCE_MAX_LEVELS) return { ok: false, reason: "max" };
+  const cost = recurrenceCost(state);
+  if (state.aether.lt(cost.aether) || state.zeniths.lt(cost.zeniths)) {
+    return { ok: false, reason: "cost" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "zeniths", cost.zeniths);
+  state.recurrence = recurrenceLevel(state) + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.recurrence = 1;
+  return { ok: true, cost };
+}
+
 // ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
 // A reset arms exactly one slot. `buyImprint` spends the current threshold and
 // consumes that slot, so a rich bank cannot sweep several events without resets.
@@ -3017,6 +3094,8 @@ const UNLOCK_RULES = [
   { id: "reliquary", label: "Aetheric Reliquary", need: "reach Zenith once",
     when: (s) => reliquaryEarned(s) },
   { id: "chronicle", label: "Aetheric Chronicle", need: "reach Zenith once",
+    when: (s) => reliquaryEarned(s) },
+  { id: "recurrence", label: "Aetheric Recurrence", need: "reach Zenith once",
     when: (s) => reliquaryEarned(s) },
   { id: "tides", label: "Aetheric Tides", need: "Unbind once",
     when: (s) => s.unbind >= C.TIDES_UNLOCK_UNBIND ||
@@ -4071,6 +4150,7 @@ export function zenithGain(state) {
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
+    .mul(recurrencePrestige(state))
     .floor();
 }
 
@@ -4114,6 +4194,7 @@ export function eternityGain(state) {
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
+    .mul(recurrencePrestige(state))
     .floor();
 }
 
@@ -4157,6 +4238,7 @@ export function infinitudeGain(state) {
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
+    .mul(recurrencePrestige(state))
     .floor();
 }
 
@@ -4235,6 +4317,8 @@ export function createState(now = Date.now()) {
     reliquary: 0,
     relicTier: 1,
     chronicle: 0,
+    recurrence: 0,
+    turns: 0,
     unbind: 0,
     realize: 0,
     confluence: 0,
@@ -4426,6 +4510,10 @@ export function converge(state) {
   state.axioms = state.axioms.add(gain);
   state.axiomTotal = state.axiomTotal.add(gain);
   addCounter(state, "conv");
+  // The Recurrence counts every completed turn permanently: Convergence is
+  // the only reset that turns the cathedral, so the stitch ledger grows here
+  // alone and survives the deeper resets that wipe the cycle-local `conv`.
+  state.turns = Math.min(C.RECURRENCE_TURNS_MAX, recurrenceTurns(state) + 1);
   // Persist the independent Convergence record before any immediate deeper
   // reset can clear the cycle-local counters. The Vault uses this record as
   // evidence after Unbinding, so it must not wait for the next animation frame.
@@ -4735,6 +4823,7 @@ export function paragonGain(state) {
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
+    .mul(recurrencePrestige(state))
     .floor();
 }
 
@@ -4827,6 +4916,7 @@ export function apexGain(state) {
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
+    .mul(recurrencePrestige(state))
     .floor();
 }
 
@@ -4921,6 +5011,7 @@ export function ultimaGain(state) {
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
+    .mul(recurrencePrestige(state))
     .floor();
 }
 
@@ -5018,6 +5109,7 @@ export function pinnacleGain(state) {
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
+    .mul(recurrencePrestige(state))
     .floor();
 }
 
@@ -5118,6 +5210,7 @@ export function summitGain(state) {
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
+    .mul(recurrencePrestige(state))
     .floor();
 }
 
@@ -5222,6 +5315,7 @@ export function horizonGain(state) {
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
+    .mul(recurrencePrestige(state))
     .floor();
 }
 
@@ -5329,6 +5423,7 @@ export function eschatonGain(state) {
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
+    .mul(recurrencePrestige(state))
     .floor();
 }
 
@@ -5429,6 +5524,7 @@ export function firmamentGain(state) {
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
+    .mul(recurrencePrestige(state))
     .floor();
 }
 
@@ -5486,6 +5582,7 @@ export function loomGain(state) {
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
+    .mul(recurrencePrestige(state))
     .floor();
 }
 

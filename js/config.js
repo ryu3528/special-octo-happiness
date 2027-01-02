@@ -1846,8 +1846,47 @@ export const CHRONICLE_ZENITH_MULT = 1e10;
 /** Tamper guard: unbounded in play, far beyond any reachable price. */
 export const CHRONICLE_MAX_LEVELS = 1e6;
 
+// ---- Aetheric Recurrence (turn testimony for the deep crowns) --------------
+// The Reliquary testifies from what is *live* (one tier's milestone steps,
+// silenced by every deep reset); the Chronicle testifies from what is
+// *banked in duration* (Continuance's epoch ledger of unbroken runs). The
+// Recurrence completes the triad with what is *banked in frequency*: every
+// completed Convergence is one turn of the cathedral, counted permanently in
+// `turns`, and after the first Zenith the player stitches Recurrence levels
+// that let those counted turns multiply the prestige of Zenith and every
+// rung above it.
+//
+//   turns       = count of completed Convergences (permanent, clamped)
+//   prestigeMult = 1 + RECURRENCE_POWER x level x turns
+//
+// Why this is a routing/timing mechanic rather than another flat row:
+//  - The driver rewards the opposite tempo to the Chronicle: epochs grow by
+//    holding runs longer, turns grow by cycling sooner. Before a crown turn
+//    the player chooses between lingering runs (deeper epochs and live
+//    steps) and frequent turns (more of them), and the 60-second relay floor
+//    bounds how fast frequency can be farmed without breaking reset cadence.
+//  - Frequency is the one driver already maximal at the payout instant: the
+//    Zenith wipe silences live steps and the banked-Zenith price of the next
+//    level is spent in the same window, while counted turns survive every
+//    reset unspent, so the testimony pays undiluted into Eternity #1.
+//  - Levels are dual-priced in Aether plus banked Zeniths (which Eternity
+//    wipes), so stitching before the turn competes directly with Zenith
+//    Decrees, Reliquary consecration and Chronicle inscription.
+//  - The counter grows only linearly with completed Convergences while both
+//    prices grow geometrically, so value per level falls at every level with
+//    no cap and no softcap; Apotheosis and shallower gains are untouched.
+export const RECURRENCE_POWER = 0.004;
+export const RECURRENCE_AETHER_BASE = "1e480";
+export const RECURRENCE_AETHER_MULT = 1e150;
+export const RECURRENCE_ZENITH_BASE = "1e2";
+export const RECURRENCE_ZENITH_MULT = 1e10;
+/** Tamper guard: unbounded in play, far beyond any reachable price. */
+export const RECURRENCE_MAX_LEVELS = 1e6;
+/** Tamper guard on the permanent turn ledger (one count per Convergence). */
+export const RECURRENCE_TURNS_MAX = 1e9;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 46;
+export const SAVE_VERSION = 47;
 export const AUTOSAVE_SECONDS = 10;

@@ -56,6 +56,7 @@ const EXPANSIONS = [
   { name: "Aetheric Residue", tag: "Charge residue", desc: "Each Convergence leaves a bounded slice of the outgoing Amplifier charge in the vessel, so charging before the turn deepens the next run.", unlock: "residue" },
   { name: "Aetheric Reliquary", tag: "Live testimony", desc: "Elect one running tier as the Relic; its live milestone weight multiplies every deep crown's prestige until the next reset silences it.", unlock: "reliquary" },
   { name: "Aetheric Chronicle", tag: "Banked testimony", desc: "The permanent epoch ledger of unbroken runs multiplies every deep crown's prestige, and no reset can silence a banked record.", unlock: "chronicle" },
+  { name: "Aetheric Recurrence", tag: "Turn testimony", desc: "Every completed Convergence is a counted turn; stitch the Recurrence and that frequency multiplies every deep crown's prestige.", unlock: "recurrence" },
   { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth is the Crown voice of Synthesis. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
   { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth is the Depth voice of Synthesis. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
@@ -213,6 +214,10 @@ const HEADER_FIELDS = [
     `×${fmt(E.chroniclePrestige(s))}` },
   { key: "chronicleSub", node: "chronicleSub", group: "res-chronicle", unlock: "chronicle", value: (s) =>
     `L${fmtInt(E.chronicleLevel(s))} · ${fmtInt(E.continuanceEpochs(s))} epochs banked` },
+  { key: "recurrence", node: "recurrence", group: "res-recurrence", unlock: "recurrence", value: (s) =>
+    `×${fmt(E.recurrencePrestige(s))}` },
+  { key: "recurrenceSub", node: "recurrenceSub", group: "res-recurrence", unlock: "recurrence", value: (s) =>
+    `L${fmtInt(E.recurrenceLevel(s))} · ${fmtInt(E.recurrenceTurns(s))} turns counted` },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -701,6 +706,7 @@ export class UI {
       residueTile: byId("res-residue"),
       reliquaryTile: byId("res-reliquary"),
       chronicleTile: byId("res-chronicle"),
+      recurrenceTile: byId("res-recurrence"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -872,6 +878,9 @@ export class UI {
     if (this.el.chronicleTile) {
       this.el.chronicleTile.classList.toggle("is-chronicled", E.chronicleLevel(s) > 0 && E.continuanceEpochs(s) > 0);
     }
+    if (this.el.recurrenceTile) {
+      this.el.recurrenceTile.classList.toggle("is-turned", E.recurrenceLevel(s) > 0 && E.recurrenceTurns(s) > 0);
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -937,6 +946,7 @@ export class UI {
       residue: () => this._residue(),
       reliquary: () => this._reliquary(),
       chronicle: () => this._chronicle(),
+      recurrence: () => this._recurrence(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1144,6 +1154,7 @@ export class UI {
       { id: "residue", label: "Residue", unlock: "residue" },
       { id: "reliquary", label: "Reliquary", unlock: "reliquary" },
       { id: "chronicle", label: "Chronicle", unlock: "chronicle" },
+      { id: "recurrence", label: "Recurrence", unlock: "recurrence" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1224,6 +1235,7 @@ export class UI {
     if (id === "residue") return E.canResidue(s) ? "1" : "";
     if (id === "reliquary") return E.canReliquary(s) ? "1" : "";
     if (id === "chronicle") return E.canChronicle(s) ? "1" : "";
+    if (id === "recurrence") return E.canRecurrence(s) ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1278,6 +1290,7 @@ export class UI {
     if (section === "residue") return nav + this._residue();
     if (section === "reliquary") return nav + this._reliquary();
     if (section === "chronicle") return nav + this._chronicle();
+    if (section === "recurrence") return nav + this._recurrence();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2795,6 +2808,51 @@ export class UI {
       })}`;
   }
 
+  _recurrence() {
+    const s = this.state;
+    if (!this._unlocked("recurrence")) {
+      return `<h2>Aetheric Recurrence</h2>${row({
+        title: "Aetheric Recurrence",
+        count: "Locked",
+        desc: "Let every turn of the cathedral testify for the deep crowns.",
+        subs: [
+          "Progress · the first Zenith has not yet been reached",
+          E.unlockNeed("recurrence") + ". Turns are counted by every Convergence from the beginning; no reset uncounts them.",
+        ],
+        locked: true,
+        parts: { layer: "recurrence" },
+      })}`;
+    }
+    const level = E.recurrenceLevel(s);
+    const turns = E.recurrenceTurns(s);
+    const prestige = E.recurrencePrestige(s);
+    const nextPrestige = D(1).add(D(C.RECURRENCE_POWER * (level + 1) * turns));
+    const cost = E.recurrenceCost(s);
+    const can = E.canRecurrence(s);
+    return `<h2>Aetheric Recurrence <span class="count">×${fmt(prestige)} prestige</span></h2>
+      <p class="hint">The Chronicle testifies from how <strong>long</strong> your unbroken runs lasted; the Recurrence testifies from how <strong>often</strong> the cathedral turned. Every completed Convergence is counted permanently, and those counted turns now multiply the prestige of Zenith and every crown above it by <strong>×${fmt(prestige)}</strong> right now. Lingering deepens the epochs; cycling sooner adds turns — before a crown turn, the tempo is the choice. The price is Aether and banked Zeniths, so stitching competes with Zenith Decrees, Reliquary consecration and Chronicle inscription in the same window.</p>
+      ${row({
+        title: "The turns testify",
+        count: `${fmtInt(turns)} turns counted`,
+        desc: `×${fmt(prestige)} on Zenith and every deeper prestige reward · each level adds ×${fmt(C.RECURRENCE_POWER)} per counted turn`,
+        subs: [
+          `Next level would testify at ×${fmt(nextPrestige)} while the count stands at ${fmtInt(turns)} turns`,
+          "Turns are counted by completing Convergences, whatever their depth; the voice survives the reset it enlarges.",
+        ],
+        afford: level > 0 && turns > 0,
+        parts: { layer: "recurrence", turned: level > 0 && turns > 0 ? 1 : 0 },
+      })}
+      ${row({
+        title: "Stitch the recurrence",
+        count: `Level ${fmtInt(level)} → ${fmtInt(level + 1)}`,
+        desc: "Each level reads the whole turn count again. Geometric prices outrun a linear voice, so size the stitch to the turn.",
+        subs: [`Next level · ${fmt(cost.aether)} Aether and ${fmt(cost.zeniths)} banked Zeniths (both charged together)`],
+        afford: can,
+        actions: `<button data-action="buy-recurrence" ${can ? "" : "disabled"}>Stitch ${fmtInt(level + 1)}</button>`,
+        parts: { layer: "recurrence", turned: level > 0 && turns > 0 ? 1 : 0 },
+      })}`;
+  }
+
   _ephemeris() {
     const s = this.state;
     if (!this._unlocked("ephemeris")) {
@@ -3190,6 +3248,16 @@ export class UI {
         parts: { layer: "chronicle" },
       });
     }
+    if (this._unlocked("recurrence")) {
+      h += row({
+        title: "Aetheric Recurrence",
+        subs: [
+          `${fmtInt(E.recurrenceLevel(s))} levels · ${fmtInt(E.recurrenceTurns(s))} turns counted`,
+          `×${fmt(E.recurrencePrestige(s))} on Zenith and deeper prestige rewards`,
+        ],
+        parts: { layer: "recurrence" },
+      });
+    }
     if (this._unlocked("tethers")) {
       h += row({
         title: "Aetheric Tethers",
@@ -3224,7 +3292,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "reliquary", "chronicle", "tides", "tethers", "capacitance",
+  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "reliquary", "chronicle", "recurrence", "tides", "tethers", "capacitance",
   "vigil", "constellation", "meridian", "reservoir", "synthesis",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",

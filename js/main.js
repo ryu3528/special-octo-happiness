@@ -399,6 +399,14 @@ const ui = new UI(state, {
     else if (r.reason === "max") ui.toast("The Chronicle is complete");
     else ui.toast("Need more Aether and banked Zeniths");
   },
+  "buy-recurrence": () => {
+    const r = E.buyRecurrence(state);
+    if (r.ok) {
+      ui.toast(`Recurrence stitched ${E.recurrenceLevel(state)}: ${E.recurrenceTurns(state)} counted turns testify ×${fmt(E.recurrencePrestige(state))} on deep prestige`);
+    } else if (r.reason === "locked") ui.toast("The Recurrence opens at your first Zenith");
+    else if (r.reason === "max") ui.toast("The Recurrence is complete");
+    else ui.toast("Need more Aether and banked Zeniths");
+  },
   "elect-relic": (d) => {
     const tier = Number(d.tier);
     const r = E.setRelicTier(state, tier);

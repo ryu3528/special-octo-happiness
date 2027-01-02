@@ -169,6 +169,8 @@
  *    elected `relicTier` at zero/one; every other field carries over.
  *  - v46 adds the Aetheric Chronicle's permanent `chronicle` counter at zero;
  *    every other field carries over.
+ *  - v47 adds the Aetheric Recurrence's permanent `recurrence` counter and the
+ *    `turns` ledger at zero; every other field carries over.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -967,6 +969,22 @@ function migrateV45(o) {
   };
 }
 
+/**
+ * v46 -> v47: add the Recurrence counter and the permanent turn ledger.
+ * Existing chronicle levels, epochs, wards, relays and every other field are
+ * preserved; no stitch or turn is granted by a migration (turns accrue from
+ * Convergences completed after the upgrade, exactly as epochs began at zero
+ * in v41).
+ */
+function migrateV46(o) {
+  return {
+    ...o,
+    v: 47,
+    recurrence: 0,
+    turns: 0,
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -1008,7 +1026,7 @@ const MIGRATIONS = Object.freeze({
   41: migrateV41,
   42: migrateV42,
   43: migrateV43,
-  44: migrateV44, 45: migrateV45,
+  44: migrateV44, 45: migrateV45, 46: migrateV46,
 });
 
 /**
@@ -1167,6 +1185,8 @@ export function serialize(state) {
     reliquary: state.reliquary,
     relicTier: state.relicTier,
     chronicle: state.chronicle,
+    recurrence: state.recurrence,
+    turns: state.turns,
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -1505,6 +1525,19 @@ export function deserialize(raw) {
     ? Math.min(C.CHRONICLE_MAX_LEVELS, safeInt(o.chronicle, Number.MAX_SAFE_INTEGER))
     : 0;
   if (!reliquaryEarnedNow) s.unlocks.chronicle = 0;
+  // Recurrence stitches hang from the same earned deep crown. The turn ledger
+  // itself is retained with the Continuance evidence above (`continuanceEarned`)
+  // so a pre-Zenith player keeps turns already counted, and after any crown a
+  // deeper reset cannot strand the ledger; prestige additionally requires both
+  // the crown and the Continuance disclosure, so forged turns alone testify
+  // nothing. Claims without either evidence are dropped.
+  s.recurrence = reliquaryEarnedNow
+    ? Math.min(C.RECURRENCE_MAX_LEVELS, safeInt(o.recurrence, Number.MAX_SAFE_INTEGER))
+    : 0;
+  if (!reliquaryEarnedNow) s.unlocks.recurrence = 0;
+  s.turns = reliquaryEarnedNow || continuanceEarned
+    ? safeInt(o.turns, C.RECURRENCE_TURNS_MAX)
+    : 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

@@ -29,6 +29,7 @@
  *      SIM_RESIDUE=0 npm run simulate        (matched control without Residue charge)
  *      SIM_RELIQUARY=0 npm run simulate      (matched control without Reliquary testimony)
  *      SIM_CHRONICLE=0 npm run simulate      (matched control without Chronicle testimony)
+ *      SIM_RECURRENCE=0 npm run simulate      (matched control without Recurrence testimony)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
@@ -99,6 +100,11 @@ const RELIQUARY_RESERVE = 2; // keep two prices banked for generators and shops
 // engine testimony stays available to a player who inscribes.
 const CHRONICLE = process.env.SIM_CHRONICLE !== "0";
 const CHRONICLE_RESERVE = 2; // keep two prices banked for generators and shops
+// The Recurrence is stitched the same way, out of surplus, hanging from the
+// first earned Zenith. The control ablates only the bot's stitches; the engine
+// testimony stays available to a player who stitches.
+const RECURRENCE = process.env.SIM_RECURRENCE !== "0";
+const RECURRENCE_RESERVE = 2; // keep two prices banked for generators and shops
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -176,6 +182,12 @@ let chronicleEvents = 0;
 let chronicleLastTotals = null;
 let chronicleLastPrestige = null;
 let peakChroniclePrestige = null;
+const recurrenceTimes = [];
+let firstRecurrenceTime = null;
+let recurrenceEvents = 0;
+let recurrenceLastTotals = null;
+let recurrenceLastPrestige = null;
+let peakRecurrencePrestige = null;
 let firstMeridianTime = null;
 let peakMeridianDepth = 0;
 let peakMeridianMult = null;
@@ -356,6 +368,35 @@ function trackChronicle(s, t) {
   }
   chronicleLastTotals = DEEP_TOTALS.map((f) => s[f]);
   chronicleLastPrestige = prestige;
+}
+
+/**
+ * Observe counted-turn Recurrence testimony without writing progression
+ * state. A deep reset paid the testimony when any lifetime deep total grew
+ * since the last pass while the prestige stood above x1 on the previous pass
+ * (independent of the Chronicle tracker, which measures its own voice).
+ */
+function trackRecurrence(s, t) {
+  const level = E.recurrenceLevel(s);
+  let prestige = null;
+  if (level > 0) {
+    prestige = E.recurrencePrestige(s);
+    if (!peakRecurrencePrestige || prestige.gt(peakRecurrencePrestige)) peakRecurrencePrestige = prestige;
+  }
+  let paid = false;
+  if (recurrenceLastTotals) {
+    for (let i = 0; i < DEEP_TOTALS.length; i++) {
+      const before = recurrenceLastTotals[i];
+      const now = s[DEEP_TOTALS[i]];
+      if (before && now && now.gt(before)) { paid = true; break; }
+    }
+  }
+  if (paid && level > 0 && recurrenceLastPrestige && recurrenceLastPrestige.gt(1)) {
+    recurrenceEvents++;
+    if (recurrenceEvents === 1) note("first turned deep reset", t, s);
+  }
+  recurrenceLastTotals = DEEP_TOTALS.map((f) => s[f]);
+  recurrenceLastPrestige = prestige;
 }
 
 function trackGenerators(s, t) {
@@ -861,11 +902,31 @@ function manualPurchases(s, t) {
         }
       }
     }
+    // Recurrence testimony, played the way a person would: after the
+    // Chronicle inscription, stitch out of the same Aether + banked-Zenith
+    // surplus through the real engine. The counted turns need no rebuilding,
+    // so the stitch stands ready for the very next crown turn.
+    if (RECURRENCE && E.reliquaryEarned(s)) {
+      if (E.recurrenceLevel(s) < C.RECURRENCE_MAX_LEVELS) {
+        const cost = E.recurrenceCost(s);
+        if (s.aether.gte(cost.aether.mul(RECURRENCE_RESERVE)) &&
+            s.zeniths.gte(cost.zeniths.mul(RECURRENCE_RESERVE))) {
+          if (E.buyRecurrence(s).ok) {
+            recurrenceTimes.push(t);
+            if (firstRecurrenceTime === null) {
+              firstRecurrenceTime = t;
+              note("first recurrence stitch", t, s);
+            }
+          }
+        }
+      }
+    }
     trackContinuance(s, t);
     trackPalimpsest(s, t);
     trackResidue(s, t);
     trackReliquary(s, t);
     trackChronicle(s, t);
+    trackRecurrence(s, t);
     // Aetheric Synthesis: one shared price, four voices. The bot compares the
     // marginal log-gain of every live voice and charges the one that lifts the
     // quietest factor most, out of surplus Aether. Because the price rises with
@@ -1571,6 +1632,7 @@ while (t < MAX_SECONDS) {
   trackEphemeris(s, t);
   trackReliquary(s, t);
   trackChronicle(s, t);
+  trackRecurrence(s, t);
   trackGenerators(s, t);
   if (E.vigilUnlocked(s)) {
     const umbral = Math.floor(Number(s.umbral) || 0);
@@ -1938,6 +2000,22 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
   if (E.chronicleUnlocked(s) && level < C.CHRONICLE_MAX_LEVELS) {
     const cost = E.chronicleCost(s);
     console.log("  chronicle gate next inscription " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Zeniths ${fmtNum(cost.zeniths)}/${fmtNum(s.zeniths)}, reserve x${CHRONICLE_RESERVE}`);
+  }
+}
+{
+  const level = E.recurrenceLevel(s);
+  console.log("  recurrence    " + (E.recurrenceUnlocked(s)
+      ? `turn testimony L${level} · ${fmtInt(E.recurrenceTurns(s))} turns counted · ×${fmtNum(E.recurrencePrestige(s))} deep prestige`
+      : "locked until the first Zenith") +
+    (RECURRENCE ? "" : " (SIM_RECURRENCE=0 control: no stitches)"));
+  console.log("  recurrence    " + (firstRecurrenceTime !== null
+      ? `first stitch @${fmt(firstRecurrenceTime)} · ${recurrenceTimes.length} purchases`
+      : (E.recurrenceUnlocked(s) ? "never stitched in this run" : "locked")) +
+    ` · turned deep resets ${recurrenceEvents}` +
+    ` · peak prestige ×${peakRecurrencePrestige ? fmtNum(peakRecurrencePrestige) : "1"}`);
+  if (E.recurrenceUnlocked(s) && level < C.RECURRENCE_MAX_LEVELS) {
+    const cost = E.recurrenceCost(s);
+    console.log("  recurrence gate next stitch " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Zeniths ${fmtNum(cost.zeniths)}/${fmtNum(s.zeniths)}, reserve x${RECURRENCE_RESERVE}`);
   }
 }
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
@@ -2981,6 +3059,65 @@ for (const check of STAGNATION_SHOPS) {
     console.log("  chronicle zenith gain matches testimony:", gainMatches);
     console.log("  chronicle newest layer exercised:",
       CHRONICLE && chronicleTimes.length > 0 && chronicleEvents > 0);
+  }
+  // Recurrence: the counted-turn ledger drives a linear prestige voice; deep
+  // resets never silence it, prices grow geometrically, and a forged ledger
+  // or an uncrowned claim testifies nothing.
+  {
+    const probe = E.createState(0);
+    probe.zenith = 1;
+    probe.unlocks.continuance = 1;
+    probe.turns = 800;
+    probe.recurrence = 2;
+    const prestige = E.recurrencePrestige(probe);
+    const exact = prestige.eq(D(1).add(D(C.RECURRENCE_POWER * 2 * 800)));
+    const wipedProbe = { ...probe, gens: probe.gens.map(() => 0), amp: 0 };
+    const survivesWipe = E.recurrencePrestige(wipedProbe).eq(prestige);
+    const tampered = E.createState(0);
+    tampered.recurrence = 5;
+    tampered.turns = 800;
+    tampered.unlocks.continuance = 1;
+    const tamperProof = !E.reliquaryEarned(tampered) && E.recurrencePrestige(tampered).eq(1);
+    const forgedLedger = E.createState(0);
+    forgedLedger.zenith = 1;
+    forgedLedger.recurrence = 2;
+    forgedLedger.turns = 800;
+    const ledgerProof = E.recurrencePrestige(forgedLedger).eq(1);
+    let geometric = true;
+    let valueFalls = true;
+    let previous = Infinity;
+    for (let level = 0; level < 4; level++) {
+      const charged = E.createState(0);
+      charged.recurrence = level;
+      const cost = E.recurrenceCost(charged);
+      const next = E.createState(0);
+      next.recurrence = level + 1;
+      const nextCost = E.recurrenceCost(next);
+      if (!cost.aether.mul(D(C.RECURRENCE_AETHER_MULT)).eq(nextCost.aether) ||
+          !cost.zeniths.mul(D(C.RECURRENCE_ZENITH_MULT)).eq(nextCost.zeniths)) geometric = false;
+      const value = D(C.RECURRENCE_POWER * 800).div(cost.aether).log10().toNumber();
+      if (value > previous + 1e-12) valueFalls = false;
+      previous = value;
+    }
+    const gainProbe = E.createState(0);
+    gainProbe.zenith = 5;
+    gainProbe.unlocks.continuance = 1;
+    gainProbe.turns = 800;
+    gainProbe.luminaryTotal = E.zenithReq(gainProbe);
+    const gainPlain = E.zenithGain(gainProbe);
+    gainProbe.recurrence = 2;
+    const gainTurned = E.zenithGain(gainProbe);
+    const gainMatches = gainTurned.gte(gainPlain) &&
+      gainPlain.mul(E.recurrencePrestige(gainProbe)).sub(gainTurned).lt(gainPlain);
+    console.log("  recurrence prestige exact and counted:", exact);
+    console.log("  recurrence survives the ladder wipe:", survivesWipe);
+    console.log("  recurrence tamper-proof without crown:", tamperProof);
+    console.log("  recurrence forged ledger testifies nothing:", ledgerProof);
+    console.log("  recurrence stitch price geometric:", geometric);
+    console.log("  recurrence value per level falls:", valueFalls);
+    console.log("  recurrence zenith gain matches testimony:", gainMatches);
+    console.log("  recurrence newest layer exercised:",
+      RECURRENCE && recurrenceTimes.length > 0 && recurrenceEvents > 0);
   }
 }
 
