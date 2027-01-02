@@ -985,6 +985,25 @@ function migrateV46(o) {
   };
 }
 
+/**
+ * v47 -> v48: add the Aetheric Liturgy (offered production). Existing fields
+ * — Reliquary, Chronicle, Recurrence, the turn ledger, anchors, relays,
+ * edicts, every deep counter — are preserved exactly. The new offering begins
+ * empty: no levels, silent rate, zero tithe. A hand-edited save cannot claim
+ * levels or a tithe without a real Zenith; the earned-crown guard in
+ * `deserialize` drops any forged levels the same way as Reliquary/Chronicle/
+ * Recurrence.
+ */
+function migrateV47(o) {
+  return {
+    ...o,
+    v: 48,
+    liturgy: 0,
+    liturgyRate: 0,
+    liturgyTithe: { m: 0, e: 0 },
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -1026,7 +1045,7 @@ const MIGRATIONS = Object.freeze({
   41: migrateV41,
   42: migrateV42,
   43: migrateV43,
-  44: migrateV44, 45: migrateV45, 46: migrateV46,
+  44: migrateV44, 45: migrateV45, 46: migrateV46, 47: migrateV47,
 });
 
 /**
@@ -1187,6 +1206,9 @@ export function serialize(state) {
     chronicle: state.chronicle,
     recurrence: state.recurrence,
     turns: state.turns,
+    liturgy: state.liturgy,
+    liturgyRate: state.liturgyRate,
+    liturgyTithe: state.liturgyTithe.toJSON(),
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -1538,6 +1560,25 @@ export function deserialize(raw) {
   s.turns = reliquaryEarnedNow || continuanceEarned
     ? safeInt(o.turns, C.RECURRENCE_TURNS_MAX)
     : 0;
+  // The Liturgy hangs from the same earned deep crown as the testimony triad:
+  // a hand-edited payload cannot claim levels, an offering rate or a tithe
+  // without a real Zenith. The rate is clamped to the bounded table and a
+  // forged tithe is dropped to zero; prestige reads the tithe through the
+  // engine, so a negative or non-finite ledger cannot bootstrap the payout.
+  if (reliquaryEarnedNow) {
+    s.liturgy = Math.min(C.LITURGY_MAX_LEVELS, safeInt(o.liturgy, Number.MAX_SAFE_INTEGER));
+    const requested = safeInt(o.liturgyRate, Number.MAX_SAFE_INTEGER);
+    s.liturgyRate = (Number.isInteger(requested) && requested >= 0 && requested < C.LITURGY_RATES.length)
+      ? requested : C.LITURGY_DEFAULT_RATE;
+    const rawTithe = safeDec(o.liturgyTithe, D(0));
+    s.liturgyTithe = (!rawTithe.isNegative() && Number.isFinite(rawTithe.m)) ? rawTithe : D(0);
+    if (rawTithe.gt(0)) s.unlocks.liturgy = 1;
+  } else {
+    s.liturgy = 0;
+    s.liturgyRate = C.LITURGY_DEFAULT_RATE;
+    s.liturgyTithe = D(0);
+    s.unlocks.liturgy = 0;
+  }
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

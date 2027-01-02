@@ -57,6 +57,7 @@ const EXPANSIONS = [
   { name: "Aetheric Reliquary", tag: "Live testimony", desc: "Elect one running tier as the Relic; its live milestone weight multiplies every deep crown's prestige until the next reset silences it.", unlock: "reliquary" },
   { name: "Aetheric Chronicle", tag: "Banked testimony", desc: "The permanent epoch ledger of unbroken runs multiplies every deep crown's prestige, and no reset can silence a banked record.", unlock: "chronicle" },
   { name: "Aetheric Recurrence", tag: "Turn testimony", desc: "Every completed Convergence is a counted turn; stitch the Recurrence and that frequency multiplies every deep crown's prestige.", unlock: "recurrence" },
+  { name: "Aetheric Liturgy", tag: "Offered production", desc: "Divert a share of live Aether production onto the Censer; Eternity and every deeper crown burn that offering into the prestige reward.", unlock: "liturgy" },
   { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth is the Crown voice of Synthesis. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
   { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth is the Depth voice of Synthesis. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
@@ -218,6 +219,10 @@ const HEADER_FIELDS = [
     `×${fmt(E.recurrencePrestige(s))}` },
   { key: "recurrenceSub", node: "recurrenceSub", group: "res-recurrence", unlock: "recurrence", value: (s) =>
     `L${fmtInt(E.recurrenceLevel(s))} · ${fmtInt(E.recurrenceTurns(s))} turns counted` },
+  { key: "liturgy", node: "liturgy", group: "res-liturgy", unlock: "liturgy", value: (s) =>
+    `×${fmt(E.liturgyPrestige(s))}` },
+  { key: "liturgySub", node: "liturgySub", group: "res-liturgy", unlock: "liturgy", value: (s) =>
+    `L${fmtInt(E.liturgyLevel(s))} · ${C.LITURGY_RATE_NAMES[E.liturgyRateIndex(s)]} · ${fmt(E.liturgyTitheOf(s))} offered` },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -707,6 +712,7 @@ export class UI {
       reliquaryTile: byId("res-reliquary"),
       chronicleTile: byId("res-chronicle"),
       recurrenceTile: byId("res-recurrence"),
+      liturgyTile: byId("res-liturgy"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -881,6 +887,9 @@ export class UI {
     if (this.el.recurrenceTile) {
       this.el.recurrenceTile.classList.toggle("is-turned", E.recurrenceLevel(s) > 0 && E.recurrenceTurns(s) > 0);
     }
+    if (this.el.liturgyTile) {
+      this.el.liturgyTile.classList.toggle("is-offering", E.liturgyLevel(s) > 0 && E.liturgyTitheOf(s).gt(0));
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -947,6 +956,7 @@ export class UI {
       reliquary: () => this._reliquary(),
       chronicle: () => this._chronicle(),
       recurrence: () => this._recurrence(),
+      liturgy: () => this._liturgy(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1155,6 +1165,7 @@ export class UI {
       { id: "reliquary", label: "Reliquary", unlock: "reliquary" },
       { id: "chronicle", label: "Chronicle", unlock: "chronicle" },
       { id: "recurrence", label: "Recurrence", unlock: "recurrence" },
+      { id: "liturgy", label: "Liturgy", unlock: "liturgy" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1236,6 +1247,7 @@ export class UI {
     if (id === "reliquary") return E.canReliquary(s) ? "1" : "";
     if (id === "chronicle") return E.canChronicle(s) ? "1" : "";
     if (id === "recurrence") return E.canRecurrence(s) ? "1" : "";
+    if (id === "liturgy") return E.canLiturgy(s) ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1291,6 +1303,7 @@ export class UI {
     if (section === "reliquary") return nav + this._reliquary();
     if (section === "chronicle") return nav + this._chronicle();
     if (section === "recurrence") return nav + this._recurrence();
+    if (section === "liturgy") return nav + this._liturgy();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2853,6 +2866,70 @@ export class UI {
       })}`;
   }
 
+  _liturgy() {
+    const s = this.state;
+    const rateNames = C.LITURGY_RATE_NAMES;
+    const rates = C.LITURGY_RATES;
+    if (!this._unlocked("liturgy")) {
+      return `<h2>Aetheric Liturgy</h2>${row({
+        title: "Aetheric Liturgy",
+        count: "Locked",
+        desc: "Let the Aether stream itself burn at the deep crown's altar.",
+        subs: [
+          "Progress · the first Zenith has not yet been reached",
+          E.unlockNeed("liturgy") + ". After it, choose how much of every tick's gross production the Censer keeps.",
+        ],
+        locked: true,
+        parts: { layer: "liturgy" },
+      })}`;
+    }
+    const level = E.liturgyLevel(s);
+    const rateIdx = E.liturgyRateIndex(s);
+    const rate = E.liturgyRate(s);
+    const tithe = E.liturgyTitheOf(s);
+    const depth = E.liturgyDepth(s);
+    const prestige = E.liturgyPrestige(s);
+    const nextPrestige = D(1).add(D(C.LITURGY_POWER * (level + 1) * (depth.toNumber() || 0)));
+    const cost = E.liturgyCost(s);
+    const can = E.canLiturgy(s);
+    const rateChips = rateNames.map((name, idx) =>
+      `<button data-action="set-liturgy-rate" data-rate="${idx}" ${idx === rateIdx ? 'class="is-active" aria-pressed="true"' : 'aria-pressed="false"'}>${name} · ${Math.round(rates[idx] * 100)}%</button>`
+    ).join("");
+    return `<h2>Aetheric Liturgy <span class="count">×${fmt(prestige)} prestige</span></h2>
+      <p class="hint">The testimony triad reads steps, epochs and turns — three things the Aether ladder does not produce. The Liturgy routes the <strong>stream itself</strong> onto the Censer: pick an offering rate, and every tick burns that share of gross Aether/s onto the altar. Eternity and every deeper crown burn the run's offering into the prestige reward; Zenith deliberately does not, so a rich bank cannot spend the tithe the next crown was meant to read. Burning Aether slows the shop, the generators and the run bank; the voice grows with log-depth, so each doubling adds a fixed step, never a runaway.</p>
+      ${row({
+        title: "The Censer reads the offering",
+        count: `${fmt(tithe)} Aether offered this run`,
+        desc: `Log-depth ${fmt(depth)} · ×${fmt(prestige)} on Eternity and every deeper prestige reward`,
+        subs: [
+          `Next level would testify at ×${fmt(nextPrestige)} with the current offering`,
+          "The rate is a run-scoped choice; only Eternity and deeper resets burn the ledger and return it to zero.",
+        ],
+        afford: level > 0 && tithe.gt(0),
+        parts: { layer: "liturgy", offering: level > 0 && tithe.gt(0) ? 1 : 0 },
+      })}
+      ${row({
+        title: "Choose the offering rate",
+        count: rateNames[rateIdx] + " · " + Math.round(rate * 100) + "% of gross Aether/s",
+        desc: "Silent keeps the whole stream. Higher rates deepen the offering faster but leave less for generators, shops and the run bank. The rate is persisted; a new save starts Silent.",
+        subs: [
+          `Voice · ×1 + ${fmt(C.LITURGY_POWER)} × level × log-depth of the current offering`,
+          "Any rate can be picked at any time; the offering ledger is not reset by the change, only by a deep crown.",
+        ],
+        actions: `<div class="liturgy-rate-rail">${rateChips}</div>`,
+        parts: { layer: "liturgy", offering: level > 0 && tithe.gt(0) ? 1 : 0 },
+      })}
+      ${row({
+        title: "Consecrate another level",
+        count: `Level ${fmtInt(level)} → ${fmtInt(level + 1)}`,
+        desc: "Each level raises the linear coefficient of the voice. Geometric prices outrun a log-depth voice, so size the consecration to the offering.",
+        subs: [`Next level · ${fmt(cost.aether)} Aether and ${fmt(cost.zeniths)} banked Zeniths (both charged together)`],
+        afford: can,
+        actions: `<button data-action="buy-liturgy" ${can ? "" : "disabled"}>Consecrate ${fmtInt(level + 1)}</button>`,
+        parts: { layer: "liturgy", offering: level > 0 && tithe.gt(0) ? 1 : 0 },
+      })}`;
+  }
+
   _ephemeris() {
     const s = this.state;
     if (!this._unlocked("ephemeris")) {
@@ -3258,6 +3335,16 @@ export class UI {
         parts: { layer: "recurrence" },
       });
     }
+    if (this._unlocked("liturgy")) {
+      h += row({
+        title: "Aetheric Liturgy",
+        subs: [
+          `${fmtInt(E.liturgyLevel(s))} levels · ${C.LITURGY_RATE_NAMES[E.liturgyRateIndex(s)]} · ${fmt(E.liturgyTitheOf(s))} offered this run`,
+          `×${fmt(E.liturgyPrestige(s))} on Eternity and deeper prestige rewards`,
+        ],
+        parts: { layer: "liturgy" },
+      });
+    }
     if (this._unlocked("tethers")) {
       h += row({
         title: "Aetheric Tethers",
@@ -3292,7 +3379,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "reliquary", "chronicle", "recurrence", "tides", "tethers", "capacitance",
+  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "reliquary", "chronicle", "recurrence", "liturgy", "tides", "tethers", "capacitance",
   "vigil", "constellation", "meridian", "reservoir", "synthesis",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
