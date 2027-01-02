@@ -28,6 +28,7 @@
  *      SIM_PALIMPSEPT=0 npm run simulate     (matched control without Palimpsest inscriptions)
  *      SIM_RESIDUE=0 npm run simulate        (matched control without Residue charge)
  *      SIM_RELIQUARY=0 npm run simulate      (matched control without Reliquary testimony)
+ *      SIM_CHRONICLE=0 npm run simulate      (matched control without Chronicle testimony)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
@@ -93,6 +94,11 @@ const RESIDUE_RESERVE = 2; // keep two prices banked for generators and shops
 // the engine testimony stays available to a player who consecrates.
 const RELIQUARY = process.env.SIM_RELIQUARY !== "0";
 const RELIQUARY_RESERVE = 2; // keep two prices banked for generators and shops
+// The Chronicle is inscribed the same way, out of surplus, hanging from the
+// first earned Zenith. The control ablates only the bot's inscriptions; the
+// engine testimony stays available to a player who inscribes.
+const CHRONICLE = process.env.SIM_CHRONICLE !== "0";
+const CHRONICLE_RESERVE = 2; // keep two prices banked for generators and shops
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -164,6 +170,12 @@ let reliquaryLastTotals = null;
 let reliquaryLastPrestige = null;
 let peakRelicSteps = 0;
 let peakReliquaryPrestige = null;
+const chronicleTimes = [];
+let firstChronicleTime = null;
+let chronicleEvents = 0;
+let chronicleLastTotals = null;
+let chronicleLastPrestige = null;
+let peakChroniclePrestige = null;
 let firstMeridianTime = null;
 let peakMeridianDepth = 0;
 let peakMeridianMult = null;
@@ -314,6 +326,36 @@ function trackReliquary(s, t) {
   }
   reliquaryLastTotals = DEEP_TOTALS.map((f) => s[f]);
   reliquaryLastPrestige = prestige;
+}
+
+/**
+ * Observe banked Chronicle testimony without writing progression state. A
+ * deep reset paid the testimony when any lifetime deep total grew since the
+ * last pass while the prestige stood above x1 on the previous pass (the same
+ * lifetime-growth detection the Reliquary tracker uses, kept separate here
+ * because the two voices are measured independently).
+ */
+function trackChronicle(s, t) {
+  const level = E.chronicleLevel(s);
+  let prestige = null;
+  if (level > 0) {
+    prestige = E.chroniclePrestige(s);
+    if (!peakChroniclePrestige || prestige.gt(peakChroniclePrestige)) peakChroniclePrestige = prestige;
+  }
+  let paid = false;
+  if (chronicleLastTotals) {
+    for (let i = 0; i < DEEP_TOTALS.length; i++) {
+      const before = chronicleLastTotals[i];
+      const now = s[DEEP_TOTALS[i]];
+      if (before && now && now.gt(before)) { paid = true; break; }
+    }
+  }
+  if (paid && level > 0 && chronicleLastPrestige && chronicleLastPrestige.gt(1)) {
+    chronicleEvents++;
+    if (chronicleEvents === 1) note("first banked deep reset", t, s);
+  }
+  chronicleLastTotals = DEEP_TOTALS.map((f) => s[f]);
+  chronicleLastPrestige = prestige;
 }
 
 function trackGenerators(s, t) {
@@ -800,10 +842,30 @@ function manualPurchases(s, t) {
         }
       }
     }
+    // Chronicle testimony, played the way a person would: after the Reliquary
+    // pledge, inscribe out of the same Aether + banked-Zenith surplus through
+    // the real engine. The banked epoch ledger needs no rebuilding, so the
+    // inscription stands ready for the very next crown turn.
+    if (CHRONICLE && E.reliquaryEarned(s)) {
+      if (E.chronicleLevel(s) < C.CHRONICLE_MAX_LEVELS) {
+        const cost = E.chronicleCost(s);
+        if (s.aether.gte(cost.aether.mul(CHRONICLE_RESERVE)) &&
+            s.zeniths.gte(cost.zeniths.mul(CHRONICLE_RESERVE))) {
+          if (E.buyChronicle(s).ok) {
+            chronicleTimes.push(t);
+            if (firstChronicleTime === null) {
+              firstChronicleTime = t;
+              note("first chronicle inscription", t, s);
+            }
+          }
+        }
+      }
+    }
     trackContinuance(s, t);
     trackPalimpsest(s, t);
     trackResidue(s, t);
     trackReliquary(s, t);
+    trackChronicle(s, t);
     // Aetheric Synthesis: one shared price, four voices. The bot compares the
     // marginal log-gain of every live voice and charges the one that lifts the
     // quietest factor most, out of surplus Aether. Because the price rises with
@@ -1508,6 +1570,7 @@ while (t < MAX_SECONDS) {
   trackPalimpsest(s, t);
   trackEphemeris(s, t);
   trackReliquary(s, t);
+  trackChronicle(s, t);
   trackGenerators(s, t);
   if (E.vigilUnlocked(s)) {
     const umbral = Math.floor(Number(s.umbral) || 0);
@@ -1859,6 +1922,22 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
   if (E.reliquaryUnlocked(s) && level < C.RELIQUARY_MAX_LEVELS) {
     const cost = E.reliquaryCost(s);
     console.log("  reliquary gate next consecration " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Zeniths ${fmtNum(cost.zeniths)}/${fmtNum(s.zeniths)}, reserve x${RELIQUARY_RESERVE}`);
+  }
+}
+{
+  const level = E.chronicleLevel(s);
+  console.log("  chronicle     " + (E.chronicleUnlocked(s)
+      ? `banked testimony L${level} · ${fmtInt(E.continuanceEpochs(s))} epochs banked · ×${fmtNum(E.chroniclePrestige(s))} deep prestige`
+      : "locked until the first Zenith") +
+    (CHRONICLE ? "" : " (SIM_CHRONICLE=0 control: no inscriptions)"));
+  console.log("  chronicle     " + (firstChronicleTime !== null
+      ? `first inscription @${fmt(firstChronicleTime)} · ${chronicleTimes.length} purchases`
+      : (E.chronicleUnlocked(s) ? "never inscribed in this run" : "locked")) +
+    ` · banked deep resets ${chronicleEvents}` +
+    ` · peak prestige ×${peakChroniclePrestige ? fmtNum(peakChroniclePrestige) : "1"}`);
+  if (E.chronicleUnlocked(s) && level < C.CHRONICLE_MAX_LEVELS) {
+    const cost = E.chronicleCost(s);
+    console.log("  chronicle gate next inscription " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Zeniths ${fmtNum(cost.zeniths)}/${fmtNum(s.zeniths)}, reserve x${CHRONICLE_RESERVE}`);
   }
 }
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
@@ -2843,6 +2922,65 @@ for (const check of STAGNATION_SHOPS) {
     console.log("  reliquary zenith gain matches testimony:", gainMatches);
     console.log("  reliquary newest layer exercised:",
       RELIQUARY && reliquaryTimes.length > 0 && reliquaryEvents > 0);
+  }
+  // Chronicle: the banked epoch ledger drives a linear prestige voice; deep
+  // resets never silence it, prices grow geometrically, and a forged ledger
+  // or an uncrowned claim testifies nothing.
+  {
+    const probe = E.createState(0);
+    probe.zenith = 1;
+    probe.unlocks.continuance = 1;
+    probe.epochs = 4000;
+    probe.chronicle = 2;
+    const prestige = E.chroniclePrestige(probe);
+    const exact = prestige.eq(D(1).add(D(C.CHRONICLE_POWER * 2 * 4000)));
+    const wipedProbe = { ...probe, gens: probe.gens.map(() => 0), amp: 0 };
+    const survivesWipe = E.chroniclePrestige(wipedProbe).eq(prestige);
+    const tampered = E.createState(0);
+    tampered.chronicle = 5;
+    tampered.epochs = 4000;
+    tampered.unlocks.continuance = 1;
+    const tamperProof = !E.reliquaryEarned(tampered) && E.chroniclePrestige(tampered).eq(1);
+    const forgedLedger = E.createState(0);
+    forgedLedger.zenith = 1;
+    forgedLedger.chronicle = 2;
+    forgedLedger.epochs = 4000;
+    const ledgerProof = E.chroniclePrestige(forgedLedger).eq(1);
+    let geometric = true;
+    let valueFalls = true;
+    let previous = Infinity;
+    for (let level = 0; level < 4; level++) {
+      const charged = E.createState(0);
+      charged.chronicle = level;
+      const cost = E.chronicleCost(charged);
+      const next = E.createState(0);
+      next.chronicle = level + 1;
+      const nextCost = E.chronicleCost(next);
+      if (!cost.aether.mul(D(C.CHRONICLE_AETHER_MULT)).eq(nextCost.aether) ||
+          !cost.zeniths.mul(D(C.CHRONICLE_ZENITH_MULT)).eq(nextCost.zeniths)) geometric = false;
+      const value = D(C.CHRONICLE_POWER * 4000).div(cost.aether).log10().toNumber();
+      if (value > previous + 1e-12) valueFalls = false;
+      previous = value;
+    }
+    const gainProbe = E.createState(0);
+    gainProbe.zenith = 5;
+    gainProbe.unlocks.continuance = 1;
+    gainProbe.epochs = 4000;
+    gainProbe.luminaryTotal = E.zenithReq(gainProbe);
+    const gainPlain = E.zenithGain(gainProbe);
+    gainProbe.chronicle = 2;
+    const gainBanked = E.zenithGain(gainProbe);
+    const gainMatches = gainBanked.gte(gainPlain) &&
+      gainPlain.mul(E.chroniclePrestige(gainProbe)).sub(gainBanked).lt(gainPlain);
+    console.log("  chronicle prestige exact and banked:", exact);
+    console.log("  chronicle survives the ladder wipe:", survivesWipe);
+    console.log("  chronicle tamper-proof without crown:", tamperProof);
+    console.log("  chronicle forged ledger testifies nothing:", ledgerProof);
+    console.log("  chronicle inscription price geometric:", geometric);
+    console.log("  chronicle value per level falls:", valueFalls);
+    console.log("  chronicle zenith gain matches testimony:", gainMatches);
+    console.log("  chronicle newest layer exercised:",
+      CHRONICLE && chronicleTimes.length > 0 && chronicleEvents > 0);
   }
 }
 

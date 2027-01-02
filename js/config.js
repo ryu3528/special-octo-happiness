@@ -1811,8 +1811,43 @@ export const RELIQUARY_ZENITH_MULT = 1e10;
 /** Tamper guard: unbounded in play, far beyond any reachable price. */
 export const RELIQUARY_MAX_LEVELS = 1e6;
 
+// ---- Aetheric Chronicle (banked-epoch testimony for the deep crowns) ------
+// The Reliquary testifies from what is *live*: one tier's milestone steps,
+// silenced the moment a deep reset empties the ladder. The Chronicle is the
+// second testimony, from what is *banked*: Continuance's permanent epoch
+// ledger counts every unbroken Convergence run, survives every reset, and
+// was previously only a voice in Aether production. After the first Zenith
+// the player inscribes the Chronicle, and the banked ledger multiplies the
+// prestige gained from Zenith and every rung above it.
+//
+//   epochs      = continuanceEpochs(state)  (already clamped to the ledger max)
+//   prestigeMult = 1 + CHRONICLE_POWER x level x epochs
+//
+// Why this is a routing/timing mechanic rather than another flat row:
+//  - The driver is the *permanent* ledger, so unlike Reliquary steps it is
+//    not silenced by the Zenith wipe that precedes Eternity #1: farming
+//    Continuance wards and unbroken runs before a crown turn enlarges that
+//    crown directly, a choice that did not exist while epochs only fed the
+//    Aether multiplier.
+//  - Banked Zeniths are wiped by Eternity, and Chronicle levels are priced
+//    in Aether plus banked Zeniths. Pledging before the Eternity turn
+//    competes directly with Zenith Decrees and Reliquary consecration.
+//  - The ledger grows only linearly with completed unbroken runs (wards x
+//    run-depth term per Convergence), while both prices grow geometrically,
+//    so value per level falls at every level with no cap and no softcap.
+//  - It feeds primary Aether growth through the threshold-derived deep
+//    reset currencies only; no reward exponent, requirement or reset
+//    rhythm changes, and Apotheosis is untouched exactly as with Reliquary.
+export const CHRONICLE_POWER = 0.001;
+export const CHRONICLE_AETHER_BASE = "1e500";
+export const CHRONICLE_AETHER_MULT = 1e150;
+export const CHRONICLE_ZENITH_BASE = "1e3";
+export const CHRONICLE_ZENITH_MULT = 1e10;
+/** Tamper guard: unbounded in play, far beyond any reachable price. */
+export const CHRONICLE_MAX_LEVELS = 1e6;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 45;
+export const SAVE_VERSION = 46;
 export const AUTOSAVE_SECONDS = 10;
