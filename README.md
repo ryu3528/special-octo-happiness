@@ -15,7 +15,7 @@ The game saves to `localStorage` every ten seconds and on `beforeunload`. Return
 The main navigation is deliberately limited to five workspaces:
 
 - **Produce** — Generators (with Aetheric Overdrive heat once earned), Upgrades, Amplifier, and Flux sections.
-- **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice with Keystones, Cadence, Anchor, Imprint Vault, Aetheric Vigil, Aetheric Constellation, Aetheric Meridian, Aetheric Reservoir, Aetheric Tethers, Aetheric Capacitance, Aetheric Harmonics, Aetheric Convection, Aetheric Prisms and the Growing Breach, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, Firmament Edicts, and Loom Edicts.
+- **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice with Keystones, Cadence, Anchor, Imprint Vault, Aetheric Continuance, Aetheric Synthesis, Aetheric Vigil, Aetheric Constellation, Aetheric Meridian, Aetheric Reservoir, Aetheric Tethers, Aetheric Capacitance, Aetheric Harmonics, Aetheric Convection, Aetheric Prisms and the Growing Breach, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, Firmament Edicts, and Loom Edicts.
 - **Automation** — every Relay in one place.
 - **Resets** — the complete reset ladder, shallowest to deepest.
 - **Records** — statistics, save, and hard reset.
@@ -42,6 +42,7 @@ Produce and Permanent use a second scrollable section bar instead of adding more
 - **Aetheric Meridian** (after your first Apotheosis): the firmament has a **peak**, not just a pattern. The single brightest running tier is crowned, and its stack depth feeds the Synthesis Crown voice (`1 + 1.5 × level × log10(1 + crown depth)`). Like the stars, the crown is derived from live counts and never stored, so a reset uncrowns the peak and Aetheric Seeds restore it immediately. The Meridian deliberately pulls against the Constellation: concentrating into the head deepens the crown but raises the band bar and dims tail stars, while spreading keeps the sky lit but leaves the crown shallow. All four shape voices share one live-anchored price.
 - **Aetheric Reservoir** (after your first Transcendence): banked Flux is a reservoir, not a river. Its log-depth (`log10(1 + banked Flux)`) feeds the Synthesis Depth voice. Holding Flux deepens the reservoir; spending it on Amplifiers, Capacitors, Tide dams or Condense shallows it. The reservoir never multiplies Flux itself, so it rewards the shape of the stockpile once and cannot bootstrap its own input.
 - **Imprint Vault** (after the first Convergence): every reset arms one conversion. Spend the current Resonance threshold to gain Imprints; lifetime Imprints multiply all Aether, while the slot prevents a large bank from being swept without resets.
+- **Aetheric Continuance** (after the first Convergence): install a permanent ward. Each level carries 3% of every tier's actual stack into the next Convergence (18% at the six-level cap), and a completed non-zero-length Convergence banks permanent epochs from its unbroken duration. Epochs multiply all Aether by `1 + 0.01 × epochs`; other resets keep their old wipe rules so cheap Ascension spam cannot farm the ledger.
 - **Conduits** are permanent, per-generator multipliers bought with Aether.
 - **Aether Laws** spend both Aether and Axioms, explicitly keeping the primary currency in an infinite upgrade system.
 - **Aeon Edicts** and **Luminary Accords** spend both Aether and their banked reset currencies, so the primary currency remains part of the deep shops.
@@ -138,6 +139,15 @@ Aetheric Synthesis is the one purchasable shape ladder that ties the Constellati
 - **One shared price, four routing choices.** All voices share one live-anchored Aether price: `max(1e20, deepest tier unit price / 1e6) × 1e12^charges`. Every charge raises the price for every voice, and the price tracks the stack you actually built instead of going stale. The multiplier gained per price falls at every charge count and every economy scale, with no softcap.
 - **Balanced chords beat specialization.** Each voice is capped at five levels (20 charges total), so an early voice cannot consume the whole ladder before the others open. The chord is the product of the four voice factors, so lifting whichever voice is quietest wins the most all-Aether gain. Because each shape is derived live, a deep reset that empties Flux or the star ladder silences that voice until you rebuild it; the levels themselves are permanent.
 - **Migration.** Save v40 folds the retired Deep-field Lens, Meridian level and Reservoir level counters into the first three voice slots and keeps every discovery flag. The first Eternity gate is `1e20` lifetime Zeniths, reachable in a full 24-hour run; deeper gates and the reward exponent are unchanged.
+
+## Aetheric Continuance
+
+Continuance turns the frequent Convergence reset from a total loss of stack into a routing decision. The first Convergence reveals the ward; six permanent levels each cost geometric Aether and Axioms (`1e610 × 1e250^level` and `1e3 × 1e40^level`) and are charged atomically.
+
+- **Cross-cycle inheritance.** At ward level `L`, the next Convergence carries `floor(count × 0.03 × L)` units of each generator tier, merged with the existing Aetheric Seeds floor by keeping the greater of the inherited count and Seed level. The carry is read from the run being ended, not from a fabricated reserve.
+- **Permanent epochs.** A completed Convergence with positive run time banks `L × (1 + floor(log10(1 + runSeconds / 60)))` epochs. The permanent ledger multiplies all Aether by `1 + 0.01 × epochs`; zero-length resets pay nothing.
+- **No reset farming.** Only Convergence invokes this inheritance path. Ascension and deeper resets retain their established wipes, while all reset requirements, relays and reward exponents remain unchanged.
+- **Migration and disclosure.** Save v41 adds `continuance = 0` and `epochs = 0` through `migrateV40`; loading clamps both and requires Convergence, Axiom or persisted disclosure evidence. The mint header tile, Permanent section and affordability badge appear only after discovery.
 
 ## Imprint Vault
 
@@ -535,7 +545,7 @@ Finite-budget stagnation probes remain bounded: 1e14 Aether buys 56 Upgrade leve
 ## Development
 
 ```bash
-npm test                         # 696 unit, migration, UI, and wiring tests
+npm test                         # 795 unit, migration, UI, and wiring tests
 SIM_SECONDS=60 npm run simulate  # bounded early-game Loom smoke run
 npm run simulate                 # one simulated day (intentionally intensive)
 SIM_SECONDS=21600 npm run simulate   # six simulated hours
@@ -554,6 +564,7 @@ SIM_OVERDRIVE=0 npm run simulate                     # matched no-Overdrive cont
 SIM_VIGIL=0 npm run simulate                         # matched no-Vigil control
 SIM_CONSTELLATION=0 npm run simulate                 # Constellation policy ablated
 SIM_SYNTHESIS=0 npm run simulate                     # Synthesis policy ablated
+SIM_CONTINUANCE=0 npm run simulate                   # matched no-Continuance-ward control
 SIM_IMPRINT=0 npm run simulate                       # matched no-Vault-conversion control
 ```
 
@@ -568,6 +579,6 @@ as an inconclusive balance/accounting diagnostic, not a passing A/B; see
 
 `SIM_PRISM=0` is the matched no-Prism control. With Prisms enabled, the simulator reserves the first Nova from Nova-funded relays until the first route is installed. Its route policy runs after automation and may buy missing adjacent generator units only when the complete route, including the Prism price, is affordable; this is simulator policy, not a new live-game relay or an engine bypass. Pre-tick flow telemetry records actual production before a later reset can empty the route.
 
-`SIM_IMPRINT=0` disables only the simulator's manual Vault conversions; it does not bypass the engine or fabricate a ledger. `SIM_CONSTELLATION=0` ablates the Constellation *policy* (no star chasing); the passive star multiplier is derived from live counts and is reported as still active rather than pretending the layer is gone. `SIM_SYNTHESIS=0` ablates the Synthesis *policy* (no shared charges); the passive chord is still derived from the live shapes and reported as active. `SIM_OVERDRIVE=0` zeroes heat every sub-tick while leaving the rest of the economy unchanged. `SIM_VIGIL=0` never lights the vigil and drains the watch, leaving every other policy identical. Use these paired runs for Vault, Overdrive and Vigil balance measurements; `SIM_VIGIL_LOOKAHEAD` (seconds, default 420) sets how early the bot dims before the next deep gate.
+`SIM_IMPRINT=0` disables only the simulator's manual Vault conversions; it does not bypass the engine or fabricate a ledger. `SIM_CONSTELLATION=0` ablates the Constellation *policy* (no star chasing); the passive star multiplier is derived from live counts and is reported as still active rather than pretending the layer is gone. `SIM_SYNTHESIS=0` ablates the Synthesis *policy* (no shared charges); the passive chord is still derived from the live shapes and reported as active. `SIM_CONTINUANCE=0` ablates only the bot's ward purchases; the engine's real Convergence inheritance and epoch ledger remain available to a player who buys them. Both arms use the same one-tick post-disclosure manual-reset routing floor, preventing zero-length reset chains without changing the relay floor or early-game policy. `SIM_OVERDRIVE=0` zeroes heat every sub-tick while leaving the rest of the economy unchanged. `SIM_VIGIL=0` never lights the vigil and drains the watch, leaving every other policy identical. Use these paired runs for Vault, Overdrive and Vigil balance measurements; `SIM_VIGIL_LOOKAHEAD` (seconds, default 420) sets how early the bot dims before the next deep gate.
 
 The engine (`js/engine.js`) is DOM-free; `js/ui.js` renders; `js/main.js` wires actions and timers. All balance constants are in `js/config.js`. See [AUDIT.md](AUDIT.md) for the complete pre/post implementation audit history.

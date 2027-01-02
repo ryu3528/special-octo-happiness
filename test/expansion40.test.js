@@ -20,7 +20,7 @@ const chorded = (aether = "1e400") => {
 // ---- schema and migration --------------------------------------------------
 
 test("v40 replaces the three fixed shape ladders with one four-voice array", () => {
-  assert.equal(C.SAVE_VERSION, 40);
+  assert.ok(C.SAVE_VERSION >= 40);
   const s = fresh();
   assert.deepEqual(s.synthesis, new Array(C.SYNTHESIS_VOICE_COUNT).fill(0));
   assert.equal(E.UNLOCK_IDS.includes("synthesis"), true);

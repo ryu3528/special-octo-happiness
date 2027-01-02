@@ -50,6 +50,7 @@ const EXPANSIONS = [
   { name: "Aetheric Vigil", tag: "Dark watch", desc: "Keep a dark watch: Aether dims while the kept seconds raise the Thunder that Apotheosis and every rung above it pays.", unlock: "vigil" },
   { name: "Aetheric Constellation", tag: "Breadth pattern", desc: "Every tier that stays inside one band of the brightest running tier is a star; lit stars are weighted by tier and stack depth and multiply all Aether.", unlock: "constellation" },
   { name: "Aetheric Synthesis", tag: "Four-voice chord", desc: "Breadth, Crown, Depth and Watch are four voices of one chord. Charge whichever voice the run needs; every charge raises the shared price.", unlock: "synthesis" },
+  { name: "Aetheric Continuance", tag: "Unbroken-run inheritance", desc: "Carry a fraction of every tier's actual stack across Convergences and bank each completed run's unbroken depth as permanent Aether epochs.", unlock: "continuance" },
   { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth is the Crown voice of Synthesis. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
   { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth is the Depth voice of Synthesis. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
@@ -179,6 +180,10 @@ const HEADER_FIELDS = [
     `×${fmt(E.synthesisMult(s))}` },
   { key: "synthesisSub", node: "synthesisSub", group: "res-synthesis", unlock: "synthesis", value: (s) =>
     `${fmtInt(E.synthesisCharges(s))}/${fmtInt(C.SYNTHESIS_MAX_CHARGES)} charges · ${fmtInt(E.constellationStars(s))} stars` },
+  { key: "continuance", node: "continuance", group: "res-continuance", unlock: "continuance", value: (s) =>
+    `×${fmt(E.continuanceEpochMult(s))}` },
+  { key: "continuanceSub", node: "continuanceSub", group: "res-continuance", unlock: "continuance", value: (s) =>
+    `L${fmtInt(E.continuanceLevel(s))} · ${(E.continuanceCarry(s) * 100).toFixed(0)}% carry · ${fmtInt(E.continuanceEpochs(s))} epochs` },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -661,6 +666,7 @@ export class UI {
       meridianTile: byId("res-meridian"),
       reservoirTile: byId("res-reservoir"),
       synthesisTile: byId("res-synthesis"),
+      continuanceTile: byId("res-continuance"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -812,6 +818,11 @@ export class UI {
       }
       this.el.synthesisTile.classList.toggle("is-chord", singing === C.SYNTHESIS_VOICE_COUNT);
     }
+    // Continuance lights once a ward is installed: one class toggle per frame,
+    // never a rebuild, so the header shows cross-cycle inheritance everywhere.
+    if (this.el.continuanceTile) {
+      this.el.continuanceTile.classList.toggle("is-warded", E.continuanceLevel(s) > 0);
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -871,6 +882,7 @@ export class UI {
       meridian: () => this._meridian(),
       reservoir: () => this._reservoir(),
       synthesis: () => this._synthesis(),
+      continuance: () => this._continuance(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1072,6 +1084,7 @@ export class UI {
       { id: "meridian", label: "Meridian", unlock: "meridian" },
       { id: "reservoir", label: "Reservoir", unlock: "reservoir" },
       { id: "synthesis", label: "Synthesis", unlock: "synthesis" },
+      { id: "continuance", label: "Continuance", unlock: "continuance" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1143,6 +1156,7 @@ export class UI {
       }
       return "";
     }
+    if (id === "continuance") return E.canContinuance(s) ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1191,6 +1205,7 @@ export class UI {
     if (section === "meridian") return nav + this._meridian();
     if (section === "reservoir") return nav + this._reservoir();
     if (section === "synthesis") return nav + this._synthesis();
+    if (section === "continuance") return nav + this._continuance();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2512,6 +2527,58 @@ export class UI {
       ${voices}`;
   }
 
+  _continuance() {
+    const s = this.state;
+    if (!this._unlocked("continuance")) {
+      return `<h2>Aetheric Continuance</h2>${row({
+        title: "Aetheric Continuance",
+        count: "Locked",
+        desc: "Your first Convergence reveals the ward that carries an unbroken run into the next cycle.",
+        subs: [
+          `Progress · ${fmtInt(Math.min(s.conv || 0, C.CONTINUANCE_UNLOCK_CONVERGENCE))}/${C.CONTINUANCE_UNLOCK_CONVERGENCE} Convergence`,
+          "Convergence turns the run quickly; Continuance turns what you built into inheritance instead of loss.",
+        ],
+        locked: true,
+        parts: { layer: "continuance" },
+      })}`;
+    }
+    const level = E.continuanceLevel(s);
+    const carry = E.continuanceCarry(s);
+    const nextCarry = Math.min(1, C.CONTINUANCE_CARRY_PER_LEVEL * (level + 1));
+    const epochs = E.continuanceEpochs(s);
+    const mult = E.continuanceEpochMult(s);
+    const pending = E.continuanceEpochGain(s);
+    const cost = E.continuanceCost(s);
+    const can = E.canContinuance(s);
+    const pct = level / C.CONTINUANCE_MAX_LEVELS * 100;
+    return `<h2>Aetheric Continuance <span class="count">×${fmt(mult)}</span></h2>
+      <p class="hint">An unbroken run need not vanish when Convergence turns. Each ward level carries <strong>${(carry * 100).toFixed(0)}%</strong> of every tier's actual units across Convergences, merged with Aetheric Seeds by keeping the greater count, and banks <strong>${fmtInt(pending)} epochs</strong> from this run's duration when Convergence ends it. Banked epochs multiply all Aether permanently (<strong>1 + ${C.CONTINUANCE_EPOCH_POWER} × epochs</strong>); buying a ward earlier means more cycles inherit it. Other resets keep their established wipe rules.</p>
+      ${row({
+        title: "Cross-cycle inheritance",
+        count: `${fmtInt(epochs)} epochs · ×${fmt(mult)}`,
+        desc: `${(carry * 100).toFixed(0)}% of live generator counts survive Convergence · ${fmtInt(level)}/${C.CONTINUANCE_MAX_LEVELS} ward levels installed`,
+        extra: gauge(pct),
+        afford: level > 0,
+        parts: { layer: "continuance", warded: level > 0 ? 1 : 0 },
+      })}
+      ${row({
+        title: level >= C.CONTINUANCE_MAX_LEVELS ? "Continuance complete" : "Ward the run",
+        count: level >= C.CONTINUANCE_MAX_LEVELS ? `Level ${fmtInt(level)}` : `Level ${fmtInt(level)} → ${fmtInt(level + 1)}`,
+        desc: level >= C.CONTINUANCE_MAX_LEVELS
+          ? `The ward is at its full ${(carry * 100).toFixed(0)}% carry and all epochs remain permanent.`
+          : `Raise the carry from ${(carry * 100).toFixed(0)}% to ${(nextCarry * 100).toFixed(0)}% of every tier's stack and add one level to every future epoch ledger.`,
+        subs: level >= C.CONTINUANCE_MAX_LEVELS
+          ? ["Every completed Convergence still banks its epochs.", "Seeds and Continuance together set each fresh run's starting ladder."]
+          : [`Next ward · ${fmt(cost.aether)} Aether and ${fmt(cost.axioms)} Axioms (both charged together)`,
+            "Geometric prices outrun the linear carry and epoch ledger, so each level costs more than the last."],
+        afford: can,
+        actions: level >= C.CONTINUANCE_MAX_LEVELS
+          ? ""
+          : `<button data-action="buy-continuance" ${can ? "" : "disabled"}>Ward ${fmtInt(level + 1)}</button>`,
+        parts: { layer: "continuance", warded: level > 0 ? 1 : 0 },
+      })}`;
+  }
+
   _shop(section) {
     const s = this.state;
     const def = SHOP_BY_SECTION[section];
@@ -2795,7 +2862,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "tides", "tethers", "capacitance",
+  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "tides", "tethers", "capacitance",
   "vigil", "constellation", "meridian", "reservoir", "synthesis",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
