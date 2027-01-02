@@ -362,6 +362,13 @@ const ui = new UI(state, {
     else if (r.reason === "max") ui.toast("The Meridian ladder is complete");
     else ui.toast("Need more aether");
   },
+  "buy-reservoir": () => {
+    const r = E.buyReservoir(state);
+    if (r.ok) ui.toast(`Reservoir level charged: impounded depth ×${fmt(E.reservoirMult(state))} on all Aether`);
+    else if (r.reason === "locked") ui.toast("The Reservoir opens at your first Transcendence");
+    else if (r.reason === "max") ui.toast("The Reservoir ladder is complete");
+    else ui.toast("Need more aether");
+  },
   "route-prism": (d) => {
     const i = Number(d.i);
     const r = E.routePrism(state, i);

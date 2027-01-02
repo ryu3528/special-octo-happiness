@@ -50,6 +50,7 @@ const EXPANSIONS = [
   { name: "Aetheric Vigil", tag: "Dark watch", desc: "Keep a dark watch: Aether dims while the kept seconds raise the Thunder that Apotheosis and every rung above it pays.", unlock: "vigil" },
   { name: "Aetheric Constellation", tag: "Breadth pattern", desc: "Every tier that stays inside one band of the brightest running tier is a star; lit stars are weighted by tier and stack depth and multiply all Aether.", unlock: "constellation" },
   { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth spills into all Aether. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
+  { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth spills into all Aether. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
   { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth.", unlock: "aeons" },
   { name: "Apotheosis", tag: "Luminary cycle", desc: "This reset grants Luminaries; Accords spend Aether and Luminaries for permanent growth.", unlock: "luminaries" },
@@ -169,6 +170,10 @@ const HEADER_FIELDS = [
       ? `${C.GENERATORS[tier].name || `Tier ${tier + 1}`} · depth ${fmt(E.meridianDepth(s))}`
       : "uncrowned";
   } },
+  { key: "reservoir", node: "reservoir", group: "res-reservoir", unlock: "reservoir", value: (s) =>
+    `×${fmt(E.reservoirMult(s))}` },
+  { key: "reservoirSub", node: "reservoirSub", group: "res-reservoir", unlock: "reservoir", value: (s) =>
+    E.reservoirDepth(s) > 0 ? `depth ${fmt(E.reservoirDepth(s))} · ≈ impounded` : "empty" },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -649,6 +654,7 @@ export class UI {
       vigilTile: byId("res-vigil"),
       constellationTile: byId("res-constellation"),
       meridianTile: byId("res-meridian"),
+      reservoirTile: byId("res-reservoir"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -786,6 +792,11 @@ export class UI {
     if (this.el.meridianTile) {
       this.el.meridianTile.classList.toggle("is-crowned", E.meridianTier(s) >= 0);
     }
+    // Same rule for the reservoir tile: an impounded stockpile gets the tint,
+    // an empty reservoir stays plain, and neither costs a rebuild.
+    if (this.el.reservoirTile) {
+      this.el.reservoirTile.classList.toggle("is-deep", E.reservoirDepth(s) > 0);
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -843,6 +854,7 @@ export class UI {
       vigil: () => this._vigil(),
       constellation: () => this._constellation(),
       meridian: () => this._meridian(),
+      reservoir: () => this._reservoir(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1042,6 +1054,7 @@ export class UI {
       { id: "vigil", label: "Vigil", unlock: "vigil" },
       { id: "constellation", label: "Constellation", unlock: "constellation" },
       { id: "meridian", label: "Meridian", unlock: "meridian" },
+      { id: "reservoir", label: "Reservoir", unlock: "reservoir" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1109,6 +1122,9 @@ export class UI {
     // The Meridian badge lights when a level is chargeable: that is the one
     // moment the layer needs a decision from the player.
     if (id === "meridian") return E.canMeridian(s) ? "1" : "";
+    // The Reservoir badge lights when a level is chargeable: that is the one
+    // moment the layer needs a decision from the player.
+    if (id === "reservoir") return E.canReservoir(s) ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1155,6 +1171,7 @@ export class UI {
     if (section === "vigil") return nav + this._vigil();
     if (section === "constellation") return nav + this._constellation();
     if (section === "meridian") return nav + this._meridian();
+    if (section === "reservoir") return nav + this._reservoir();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2404,6 +2421,61 @@ export class UI {
       ${levelRow}`;
   }
 
+  _reservoir() {
+    const s = this.state;
+    if (!this._unlocked("reservoir")) {
+      return `<h2>Aetheric Reservoir</h2>${row({
+        title: "Aetheric Reservoir",
+        count: "Locked",
+        desc: "Your first Transcendence reveals the reservoir. Banked Flux is impounded depth, and its log-depth spills into all Aether.",
+        subs: [
+          `Progress · ${fmtInt(Math.min(s.trans || 0, C.RESERVOIR_UNLOCK_TRANSCEND))}/${C.RESERVOIR_UNLOCK_TRANSCEND} Transcendence`,
+          "Nothing about the impoundment is stored: depth is derived from the Flux you hold right now, so a reset that spends Flux shallows the reservoir and the next run refills it.",
+        ],
+        locked: true,
+        parts: { layer: "reservoir" },
+      })}`;
+    }
+    const depth = E.reservoirDepth(s);
+    const mult = E.reservoirMult(s);
+    const levels = E.reservoirLevels(s);
+    const maxed = levels >= C.RESERVOIR_MAX_LEVELS;
+    const levelCost = E.reservoirCost(s);
+    const levelRow = row({
+      title: "Reservoir level",
+      count: `Level ${fmtInt(levels)}/${fmtInt(C.RESERVOIR_MAX_LEVELS)}`,
+      desc: maxed
+        ? `The reservoir's depth is fully spilled into all Aether. The Reservoir ladder is complete.`
+        : `Deepens the reservoir's spill from ×${fmt(mult)} to ×${fmt(1 + C.RESERVOIR_POWER * (levels + 1) * depth)} at the current depth.`,
+      subs: [
+        maxed ? "Maxed" : `Next level ${fmt(levelCost)} Aether · paid from the primary currency only`,
+        "The level never writes Flux, a bank or a multiplier: the stockpile it deepens still has to be earned on the generator ladder it sits on.",
+      ],
+      afford: !maxed && E.canReservoir(s),
+      actions: maxed
+        ? ""
+        : `<button data-action="buy-reservoir"${E.canReservoir(s) ? "" : " disabled"}>Charge level</button>`,
+      parts: { layer: "reservoir", level: levels },
+    });
+    return `<h2>Aetheric Reservoir <span class="count">×${fmt(mult)}</span></h2>
+      <p class="hint">The reservoir is a <strong>stockpile</strong>, not a river. Banked Flux is impounded depth — <strong>log10(1 + banked Flux)</strong> — and that depth spills into all Aether, scaled by your Reservoir level: <strong>1 + ${C.RESERVOIR_POWER} × level × depth</strong>.</p>
+      <p class="hint">Holding deepens the reservoir; spending Flux (Amplifiers, Capacitors, Tide dams, Condense) shallows it. The reservoir never multiplies Flux itself, so it rewards the shape of the stockpile once — it cannot bootstrap its own input.</p>
+      ${row({
+        title: depth > 0 ? `≈ ${fmt(s.flux)} Flux impounded` : "Empty reservoir",
+        count: `Aether ×${fmt(mult)}`,
+        desc: depth > 0
+          ? `Depth ${fmt(depth)} · Reservoir level ${fmtInt(levels)}/${fmtInt(C.RESERVOIR_MAX_LEVELS)} · Flux bank ${fmt(s.flux)}`
+          : "No Flux is banked, so no depth is impounded. Let Flux accumulate to fill the reservoir.",
+        subs: [
+          "Depth is a logarithm: every ×10 of banked Flux adds one depth, so value per price falls as the stockpile deepens.",
+          "Spending Flux is not punished twice: the purchase pays for itself, and the reservoir only gives back the spill the shallower bank no longer holds.",
+        ],
+        afford: depth > 0,
+        parts: { layer: "reservoir", depth: depth > 0 ? 1 : 0, level: levels },
+      })}
+      ${levelRow}`;
+  }
+
   _shop(section) {
     const s = this.state;
     const def = SHOP_BY_SECTION[section];
@@ -2688,7 +2760,7 @@ export class UI {
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
   "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "tides", "tethers", "capacitance",
-  "vigil", "constellation", "meridian",
+  "vigil", "constellation", "meridian", "reservoir",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
   "seals", "mandates", "crests", "crowns", "mirrors", "verdicts",

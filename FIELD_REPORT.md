@@ -1,6 +1,75 @@
 # Aetherbound expansion field report
 
-## Expansion 38 — Aetheric Meridian (crowned peak) (current)
+## Expansion 39 — Aetheric Reservoir (impounded Flux) (current)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion39.test.js`).**
+
+### (a) Files read and documentation delta
+
+Read: repo tree and file sizes, `package.json`, `ARCHITECTURE.md`, `FIELD_REPORT.md`, `AUDIT.md` (headings/history), `README.md`, `index.html`, `css/style.css`, `js/config.js`, `js/decimal.js`, `js/format.js`, `js/engine.js` (`globalMult`, production helpers, Meridian block, `UNLOCK_RULES`, `createState`/`resetRun`, reset gains/actions, automation/tick), `js/state.js` (migrations, serialize/deserialize), `js/ui.js` (registries, `_permanentSections`, `_sectionBadge`, header fields, `_meridian`), `js/main.js`, `tools/serve.mjs`, `tools/simulate.mjs` (controls, `manualPurchases`, report/probes), `test/expansion38.test.js`, `test/ui.test.js`, and `test/relay-fixtures.js`. `FIELD_REPORT.md` remains the single canonical ledger; no `AUDIT.md` split was made.
+
+`ARCHITECTURE.md` updated: `SAVE_VERSION` 39, the Reservoir paragraph (log-depth derivation, `globalMult` carriage, disclosure persistence, level rules), the v38→v39 migration note, the UI registry entry, and the `SIM_RESERVOIR=0` control plus the four new simulation invariants. `README.md` gained the Permanent-nav entry, the number-growth bullet, a dedicated **Aetheric Reservoir** section and the new control. `FIELD_REPORT.md` gained this section; Expansion 38 is now historical.
+
+### (b) Design thesis
+
+1. **Fantasy:** Flux is a reservoir, not a river. Banked Flux is impounded depth, and its log-depth spills into all Aether.
+2. **Loop delta:** Flux routing gains the game's only hold-vs-spend choice. Spending Flux (Amplifiers, Capacitors, Tide dams, Condense) shallows the Reservoir; holding deepens it.
+3. **Neutral bottleneck addressed:** the Flux stockpile was dead weight. Holding Flux was wasteful and spending it mandatory, a starvation dead-zone with no routing choice.
+4. **Risk/reward:** hold for the Reservoir multiplier vs spend for immediate Amplifier/Capacitor Aether; five Aether-priced levels deepen the conversion.
+5. **Visual/narrative motif:** teal reservoir tile with an `is-deep` tint, a depth readout (`≈ impounded`), and a subtle shimmering row surface; unlock at first Transcendence, depth derived and never serialized.
+
+### (c) Bottleneck audit (taxonomy, root fix vs policy, control delta)
+
+| Class | Item | Before | Fix | Control delta |
+| --- | --- | --- | --- | --- |
+| Starvation dead-zone | Banked Flux had no routing value | Holding Flux was wasteful; spending was mandatory | The bank's shape pays: `reservoirDepth = log10(1 + banked Flux)` spills into all Aether (`1 + 0.0003 × levels × depth`) through `globalMult`, while Flux itself is never multiplied | `SIM_RESERVOIR=0` (policy ablated) ends at lifetime `3.319e8019`; the enabled arm ends at `5.329e8020` (~×16.1) with identical deep milestones, peak depth `627`, peak `×1.94` |
+| Observability drag | Nothing showed impounded depth or its trade-off | No tile, panel, gate line or probe named the stockpile | Header tile (`depth … · ≈ impounded`), Permanent panel with bank/depth/price, simulator gate line and four invariants | Probes print `false` if any invariant breaks; all four are `true` in both 24-hour arms |
+| Disclosure lost to a deeper reset | Transcendence→Convergence ordering | A deeper reset wiping `trans`/Echo records could re-lock a just-revealed layer before purchase | `transcend()` persists `unlocks.reservoir` at the instant it is earned, before `resetRun`; deserialization accepts that flag as evidence | Pinned by `test/expansion39.test.js` through a real `transcend` action plus a save round-trip |
+| Numerical hygiene | Googology-scale Flux banks | `log10` of a huge Decimal could become `Infinity` as a JS number | Depth is read from the Decimal exponent in log space and clamped to `RESERVOIR_DEPTH_MAX`; a nested-exponent tampered bank clamps instead of overflowing | Pinned by the `1e9000` and nested-exponent fixtures; no `NaN`/`Infinity` in any log |
+
+No softcap was added anywhere: no requirement curve, price or exponent was softened, and the newest layer adds no reset rung, currency or relay.
+
+### (d) Bugs squashed and curves tuned
+
+- **Transcendence→Reservoir re-lock window:** `transcend()` now calls `syncUnlocks(state)` after incrementing `trans` and before `resetRun(state)`, mirroring `converge()`'s Vault disclosure. The first test draft caught the missing flag; the engine fix makes the disclosure survive an immediate deeper reset.
+- **Nested-exponent depth overflow:** `Decimal.pow10(D("1e400"))` has a `log10().toNumber()` of `Infinity`; `reservoirDepth` now treats a non-finite log as the documented cap instead of returning `0`, so a tampered tower clamps rather than silently emptying.
+- **Volatile Reservoir ladder:** `serialize`/`deserialize` clamp `reservoir` to `RESERVOIR_MAX_LEVELS` in both directions, so a hand-edited `1e6` cannot exceed the shipped ladder. A forged level claim with no Transcendence, Echo record or disclosure flag is cleared.
+- The level's own value curve is the tuning: `+0.0003 × depth` per level against `×1e20` Aether, so the multiplier gained per decade of price falls at every level and every depth (`reservoir value per level falls: true`). The probe checks marginal gain per decade, not cumulative multiplier.
+
+### (e) New mechanic and gating
+
+**Aetheric Reservoir**, revealed by the first Transcendence (`trans ≥ 1`, an Echo record, or the persisted `reservoir` flag; never re-locked by a deeper reset).
+
+- `reservoirDepth(state)` is `log10(1 + banked Flux)` in log space (clamped to `RESERVOIR_DEPTH_MAX`); `globalMult` carries `1 + 0.0003 × reservoirLevels × reservoirDepth`. Aether only — Flux production is untouched, so the reservoir cannot bootstrap its own input.
+- Nothing about the impoundment is stored. Depth is recomputed from the live Flux bank, so every reset that wipes Flux empties the reservoir, spending shallows it, and holding deepens it.
+- **Reservoir levels:** five levels of depth spill, `1e30 × 1e20^level` Aether, charged atomically from the primary currency only. A level never writes Flux, a bank or a multiplier.
+- `SAVE_VERSION` **39**: `reservoir` is the only persisted field; `migrateV38` adds it at zero and relay ownership is untouched.
+
+### (f) Visual craft, disclosure and navigation
+
+- New token `--reservoir` (#5fd0c5); `.row[data-layer="reservoir"]` gets a teal left border and surface gradient, `data-depth="1"` a bottom-weighted inset glow with a slow `reservoir-shimmer` (transform-free box-shadow), and the header tile an `is-deep` tint toggled once per frame (never a rebuild).
+- `@media (prefers-reduced-motion: reduce)` disables the shimmer and replaces both gradients with static tints; no layout, width or height animation anywhere.
+- Flavor is short and diegetic: "Banked Flux is a reservoir, not a river", "`≈ 1e100` Flux impounded", "empty reservoir", "Depth 100 · ≈ impounded".
+- Progressive disclosure: before the first Transcendence the panel is a locked teaser printing `0/1 Transcendence`; the section chip, header tile and expansion strip appear only after discovery, and the section badge lights only when a level is chargeable.
+- Zero-hunt navigation: the header tile always shows the live multiplier and depth once earned, so the hold-vs-spend state is visible from every workspace without opening the panel.
+
+### (g) Verification
+
+- `npm test`: **792 passed, 0 failed, 0 skipped**. New suite `test/expansion39.test.js` (23 tests) covers v38→v39 migration, inert defaults, forged-flag repair, flag-only persistence after a deeper reset, first-Transcendence disclosure through a real `transcend` action, level clamping and atomicity, exact depth/multiplier relation, spend-shallows derivation, empty/level-less/negative quarantine, `1e9000` and nested-exponent banks, falling value per level, Aether-only carriage (Flux identity control), UI lock/earned/capped states, googology rendering and codename hygiene.
+- `npm run simulate -- --fast` (900 s): exit 0, all four new invariants `true`, no `NaN`/`Infinity`.
+- **Default 24-hour run** (final build, `npm run simulate`): exit 0. First impoundment @**27m 50s**, first Reservoir level @**30m 20s**, **5/5 levels**, peak depth **`627`**, peak all-Aether **×1.94**, 879 Convergences, 30/30 generator tiers, 87/87 Tethers, 18 Imprint conversions, 5/5 Lenses, 30/30 stars (×2.77K), 5/5 Meridian levels (×15.90), final `aether/s` **`1.476e6905`**, lifetime `5.329e8020`, 33/57 unlock flags. The horizon snapshot reads `empty` because a reset had just wiped the bank; the peak depth/multiplier above is the layer's exercised range.
+- **Matched Reservoir-policy control** `SIM_RESERVOIR=0`: exit 0, identical deep milestones and final `aether/s` `1.476e6905`, lifetime `3.319e8019` (the Expansion 38 build's lifetime), `level 0/5`, peak `×1.00`. The enabled arm's ~×16.1 lifetime gain therefore comes from the charged levels and their impounded depth, not from a hidden change to the older layers; the final rates match because both arms end on an empty bank.
+- The newest layer is genuinely exercised through the real `buyReservoir` action (5 charges, first @30m 20s), with all four invariants printing `true` in every 24-hour arm; no `NaN`, `Infinity` or `undefined` appears in any log.
+
+### (h) Open items
+
+- **The Reservoir control is a policy ablation, not an engine switch.** The impounded multiplier is derived from the live Flux bank, so `SIM_RESERVOIR=0` cannot zero it without falsifying the engine; the report line says so (`policy ablated, passive impoundment remains`) rather than implying a clean A/B. The two arms still separate cleanly on charged levels and lifetime.
+- **Reservoir level pacing at the unlock depth.** All five levels are affordable within minutes of the first Transcendence at the depths the 24-hour bot reaches, so the ladder is an early five-step purchase rather than a paced decision. The prices are honest (geometric, falling value per level, no softcap) and the *earned* depth is independent of it. Re-tune deep-ladder pacing together with Lens/Meridian pacing at the **Expansion 40** structural boundary.
+- **Expansion 38's open items stand unchanged:** Eternity #1 still needs `1e24` lifetime Zeniths against the `1.78e20` paid in 24 h (×5.62e3 short), Zenith #2 needs `1e69` lifetime Luminaries, and the simulator's DOM-rebuild and deep-route preparation items remain open; sunset **Expansion 40**.
+
+---
+
+## Expansion 38 — Aetheric Meridian (crowned peak)
 
 **Internal codename only; never rendered in the game UI (guarded by `test/expansion38.test.js`).**
 
