@@ -1,6 +1,74 @@
 # Aetherbound expansion field report
 
-## Expansion 39 — Aetheric Reservoir (impounded Flux) (current)
+## Expansion 40 — Aetheric Synthesis (four voices, one chord) (current)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion40.test.js`).**
+
+### (a) Files read and documentation delta
+
+Read in this pass: `package.json`, `ARCHITECTURE.md`, `FIELD_REPORT.md` (Expansion 39 open items and sunset clauses), `AUDIT.md`/`README.md` heading maps, `index.html`, `css/style.css`, `js/format.js`, `tools/serve.mjs`, `js/config.js`, `js/engine.js`, `js/state.js`, `js/ui.js`, `js/main.js`, `tools/simulate.mjs`, `test/expansion37.test.js`, `test/expansion38.test.js`, `test/expansion39.test.js`, plus baseline `/tmp/baseline24.log`, post-edit `/tmp/sim40a.log`, `/tmp/sim40b.log` and matched control `/tmp/sim40ctrl.log`. `FIELD_REPORT.md` remains the single canonical ledger; no `AUDIT.md` split was made.
+
+Updated `ARCHITECTURE.md`: `SAVE_VERSION` 40, the Constellation/Meridian/Reservoir paragraphs (derived shape layers only, retired level ladders removed), a new **Aetheric Synthesis** paragraph, the v39→v40 migration note, the UI registry entry, and the `SIM_SYNTHESIS=0` control plus seven Synthesis invariants. `README.md` gained a dedicated **Aetheric Synthesis** section, rewritten shape-layer bullets, and the revised control list. `tools/serve.mjs` is untouched: `fileURLToPath` path handling, `0.0.0.0` binding and `localhost` logging are preserved.
+
+### (b) Design thesis (stated before editing)
+
+1. **Fantasy:** Breadth, Crown, Depth and Watch are four voices of one Synthesis chord, not three independent five-rung ladders with stale fixed prices.
+2. **Core loop delta:** collapse Deep-field Lens, Meridian levels and Reservoir levels into one shared live-anchored price with four choosable voices; every purchase raises the cost of every voice, so the routing decision is which shape to lift next.
+3. **Neutral bottleneck addressed:** retire the carried-over fixed ladders (all five levels bought in one pass ~6900 orders below the bank) and Eternity #1's `1e24` gate (×5.62e3 beyond the `1.7803e20` lifetime Zeniths actually earned in 24 h) without Thunder inflation, a price wall or a softcap.
+4. **Risk/reward:** resets empty Flux and uncrown the peak, so a voice can go silent; balancing the four factors beats specializing, and the live anchor paces charges to the stack the player actually built.
+5. **Visual/narrative motif:** four voice chips + chord gauge, violet-gold resonance styling, a header tile that lights `is-chord` only when all four voices sound with charge, and reduced-motion-safe glow.
+
+### (c) Bottleneck audit (taxonomy, root fix vs policy, matched-control deltas)
+
+| Class | Item | Before (baseline 24 h) | Root fix | After / matched-control delta |
+| --- | --- | --- | --- | --- |
+| Stale fixed-price ladder | Three separate five-level ladders (`1e24×1e15^n`, `1e30×1e20^n`, `1e30×1e20^n`) swept in one moment at ~`1e6952` bank | All 15 levels bought within minutes of unlock; level pacing was an illusion | One shared live-anchored price `max(1e20, genUnitCost(29)/1e6) × 1e12^charges`, 5 levels/voice, 20 total; `synthesisMult = Π_v (1 + 1.5 × L_v × log10(1 + shape_v))` replaces `constellationMult × meridianMult × reservoirMult` in `globalMult` | Charges spread `5,5,5,5` from **40m 40s** to **16h 7m**; peak chord **×479K**, live 24 h chord **×21.78K** (Breadth ×44.81, Crown ×24.81, Depth ×1.00 silent after Eternity wiped Flux, Watch ×19.60); `SIM_SYNTHESIS=0` ends at chord ×1.00 and lifetime `3.319e8019` vs enabled `1.439e8021` (**×43.3**) |
+| Neutral deep gate | Eternity #1 needed `1e24` lifetime Zeniths against `1.7803e20` paid in 24 h (×5.62e3 short) | 0 Eternities; stalled at Zenith #1 @16h 9m | `ETERNITY_REQ_ZENITH_BASE` `1e24 → 1e20`; Eternity #2 jump `1e60`, gain exponent `1/11`, lifetime `^11` untouched | **Eternity #1 @16h 7m** (Confluence/Apotheosis/Zenith #1 also @16h 7m), final banked/lifetime Eternities `1.7803e20`; 880 Convergences; final `aether/s` `4.361e6964` vs baseline `1.476e6905` (**×2.95e58**) |
+| Early-voice monopoly (found by 24 h sim) | First draft had 64 total charges with no per-voice cap | Only Depth voice was unlocked for the first 6 h, so all 64 charges went to it and Eternity wiped Flux → chord ×1.00 at 24 h | Added `SYNTHESIS_VOICE_MAX_LEVELS = 5` and `SYNTHESIS_MAX_CHARGES = 20`; voice-cap guard in engine, serializer, UI and simulator routing | Re-run (`sim40b`): voices `5,5,5,5`, live chord `×21.78K` at 24 h, all seven Synthesis probes `true` (one unsound final-state routing probe was replaced by three explicit cap, live-chord and balance probes) |
+| Orphan/forensic debt | Retired `lenses`/`meridian`/`reservoir` counters, fixed-price constants, `buy-*` actions, `SIM_MERIDIAN`/`SIM_RESERVOIR` flags and stale doc text | Duplicated ladders and dead controls | `migrateV39` prunes the three fields, folds them into `synthesis`, and keeps disclosure flags; removed dead constants/actions/flags and stale doc references; `s.meridian` orphan removal in `deserialize` | Repo-wide grep finds no `buy-lens`, `buy-meridian`, `buy-reservoir`, `SIM_MERIDIAN`, `SIM_RESERVOIR`, or retired constants in shipped code; no `Expansion 40` string in game UI/CSS/HTML |
+
+No softcap, Thunder ceiling, requirement softening or exponent change was introduced. The three legacy multiplier wrappers (`constellationMult`, `meridianMult`, `reservoirMult`) now delegate to voice terms rather than double-counting.
+
+### (d) Bugs squashed and curves tuned
+
+- `synthesisVoiceTerm` returned a nonzero multiplier on a locked voice; now returns `Decimal.ONE` unless `synthesisUnlocked(state)`, so hand-set voice levels cannot leak out of a locked layer.
+- `constellationEarned` in `js/state.js` rejected the persisted disclosure flag after deeper resets wiped Confluence/Aeon records; now accepts `unlocks.constellation` like the other shape layers.
+- `deserialize` still wrote an orphan `s.meridian` field referencing the deleted `C.MERIDIAN_MAX_LEVELS` constant; removed. Also removed duplicate `s.lenses`/`s.reservoir` reconstruction.
+- First 24 h draft (`sim40a`) exposed the early-voice monopoly above; fixed with the per-voice cap, verified on `sim40b`.
+- Atomic purchase returns `reason: "max"` when either the voice cap or the total cap is reached, `"voiceLocked"` for an undiscovered voice, and `"aether"` when short; voice levels are clamped in `engine`, `serialize` and `deserialize`, and forged synthesis arrays without Transcendence/Echo/flag evidence are cleared.
+- Value per charge falls monotonically: `+1.5 × intensity` per level against `×1e12` per charge, with `intensity` bounded by `SYNTHESIS_INTENSITY_MAX = 1e6` so a googology-scale shape stays finite.
+
+### (e) New mechanic and gating
+
+**Aetheric Synthesis**, revealed by the first Transcendence (`trans ≥ 1`, Echo record, or persisted `unlocks.synthesis` flag; never re-locked).
+
+- Four voices on one live shape each: **Breadth** `log10(1 + starWeight)` (also widens the Constellation band to `10 + 5 × L_0`), **Crown** `log10(1 + crownDepth)`, **Depth** `log10(1 + reservoirDepth)`, **Watch** `log10(1 + umbral)`. Voices stay inert until their own layer is discovered.
+- `synthesisMult = Π_v (1 + 1.5 × L_v × intensity_v)` is the sole shape multiplier in `globalMult`; Aether only, so Flux cannot bootstrap its own Depth voice.
+- One shared price `max("1e20", genUnitCost(GEN_COUNT − 1) / 1e6) × 1e12^charges`; `SYNTHESIS_VOICE_MAX_LEVELS = 5`, `SYNTHESIS_MAX_CHARGES = 20`, Aether-only atomic purchase, no new currency, shop, relay or reset rung (20 rungs, 17 shops, 33 relays unchanged).
+- `SAVE_VERSION` **40**: `migrateV39` folds legacy `lenses`, `meridian`, `reservoir` into `synthesis = [breadth, crown, depth, 0]`; disclosure flags for Constellation/Meridian/Reservoir survive for progressive disclosure while their shapes stay derived live.
+
+### (f) Visual craft, disclosure and navigation
+
+- New tokens `--synthesis` (`#d9b3ff`) and `--synthesis-deep` (`#3b2d56`); `.res.synthesis.is-chord` glows when all four voices sound with charge; `.row[data-layer="synthesis"]` takes the violet border/surface, with each live voice row tinting toward its source layer's color (Constellation, Meridian, Reservoir, Vigil).
+- A four-chip `.voice-rail` shows each voice's live/charged state and level; `.row[data-layer="synthesis"].afford` uses a transform-free `synthesis-resonance` box-shadow animation. `@media (prefers-reduced-motion: reduce)` disables it and replaces gradients with static tints.
+- Diegetic copy: "Four voices of one chord", "Charging a voice raises the price of every voice", "voices sounding", "shared price". Progressive disclosure: locked teaser shows `0/1 Transcendence`; the Permanent section, header tile and navigation chip appear only after discovery; the badge lights only when a charge is affordable. The header tile displays the live chord and charge count from every workspace.
+
+### (g) Verification
+
+- `npm test`: **783 passed, 0 failed, 0 skipped**. Migrated `test/expansion37.test.js`, `test/expansion38.test.js`, `test/expansion39.test.js` to Synthesis and added `test/expansion40.test.js` (17 tests) covering schema/registry counts, v39→v40 migration and field pruning, forged-array quarantine, flag-only persistence, per-voice/total clamping, gating, live chord carriage and Flux identity control, googology intensity bounds, geometric live-anchored pricing and falling value, early-voice monopoly prevention, atomic purchase, compressed Eternity #1 gate, UI states, and codename/retired-control hygiene.
+- `npm run simulate -- --fast` (900 s): exit 0, all Synthesis invariants true at that horizon.
+- **Full 24-hour default run** (`npm run simulate`, final build): exit 0. First synthesis charge @**40m 40s**, **20/20 charges balanced `5,5,5,5`**, peak chord **×479K**, final chord **×21.78K**, anchor `1.618e1507`; **Confluence/Apotheosis/Zenith/Eternity #1 @16h 7m**, 880 Convergences, 30/30 generator tiers, 87/87 Tethers, 18 Imprint conversions, `unlock flags 34/58`, final `aether/s` **`4.361e6964`**, lifetime **`1.439e8021`**. All stagnation, legacy and seven new Synthesis probes print `true`; no `NaN`, `Infinity` or `undefined` in any log.
+- **Matched controls** (identical flags, real engine, 24 h): `SIM_SYNTHESIS=0` ends with `0/20` charges, chord ×1.00, 879 Convergences, Eternity #1 @16h 9m, final `aether/s` `4.919e6917`, lifetime `3.319e8019` → enabled arm is **×43.3** lifetime. Baseline pre-edit run ends with 879 Convergences, 0 Eternities, final `aether/s` `1.476e6905`, lifetime `5.329e8020` → final build is **×2.70** lifetime and reaches the newest tier.
+- Frame budget and numerical hygiene: the Synthesis price is one `genUnitCost(29)` read plus a singleton `Decimal.pow` per charge decision, voice intensities are four bounded `log10` reads shared with the existing shape layers, and the row panel is cached/rebuilt on the normal 400 ms render cadence. The full 24-hour simulation completes in ~4 minutes of wall time with no late-game stall; all values stay finite at `1e9000` and nested-exponent fixtures.
+
+### (h) Open items and retired debt
+
+- **Retired this expansion:** Lens/Meridian/Reservoir five-level one-pass pacing (their fixed ladders are gone, replaced by shared live-anchored voice routing); Eternity #1's `1e24` shortfall (now reached @16h 7m); the Zenith #2 `1e69` lifetime-Luminaries caveat (a fresh Zenith ladder after Eternity #1 now starts at `1e21` — `1.00Sx` — with Thunder applied); and the simulator's retired `SIM_MERIDIAN`/`SIM_RESERVOIR` controls.
+- **Honest remaining scope:** Eternity #2 (`1e60` jump after Eternity #1) and Aetheric Loom remain beyond 24 h by design — the gate and gain invariants are exercised by the exact engine test suites, and no multi-day exemption is claimed. The simulator's DOM-rebuild and deep-route preparation items remain open as tooling debt, not balance caveats; `SIM_SYNTHESIS=0` is a policy ablation (passive chord remains derived from live shapes), stated as such in its report line.
+
+---
+
+## Expansion 39 — Aetheric Reservoir (impounded Flux) (historical; sunset at Expansion 40)
 
 **Internal codename only; never rendered in the game UI (guarded by `test/expansion39.test.js`).**
 

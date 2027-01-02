@@ -49,8 +49,9 @@ const EXPANSIONS = [
   { name: "Aetheric Prisms", tag: "Cross-tier routing", desc: "Route one source tier's Flux into the next tier as Aether; switching routes changes the whole economy.", unlock: "prisms" },
   { name: "Aetheric Vigil", tag: "Dark watch", desc: "Keep a dark watch: Aether dims while the kept seconds raise the Thunder that Apotheosis and every rung above it pays.", unlock: "vigil" },
   { name: "Aetheric Constellation", tag: "Breadth pattern", desc: "Every tier that stays inside one band of the brightest running tier is a star; lit stars are weighted by tier and stack depth and multiply all Aether.", unlock: "constellation" },
-  { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth spills into all Aether. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
-  { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth spills into all Aether. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
+  { name: "Aetheric Synthesis", tag: "Four-voice chord", desc: "Breadth, Crown, Depth and Watch are four voices of one chord. Charge whichever voice the run needs; every charge raises the shared price.", unlock: "synthesis" },
+  { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth is the Crown voice of Synthesis. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
+  { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth is the Depth voice of Synthesis. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
   { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth.", unlock: "aeons" },
   { name: "Apotheosis", tag: "Luminary cycle", desc: "This reset grants Luminaries; Accords spend Aether and Luminaries for permanent growth.", unlock: "luminaries" },
@@ -174,6 +175,10 @@ const HEADER_FIELDS = [
     `×${fmt(E.reservoirMult(s))}` },
   { key: "reservoirSub", node: "reservoirSub", group: "res-reservoir", unlock: "reservoir", value: (s) =>
     E.reservoirDepth(s) > 0 ? `depth ${fmt(E.reservoirDepth(s))} · ≈ impounded` : "empty" },
+  { key: "synthesis", node: "synthesis", group: "res-synthesis", unlock: "synthesis", value: (s) =>
+    `×${fmt(E.synthesisMult(s))}` },
+  { key: "synthesisSub", node: "synthesisSub", group: "res-synthesis", unlock: "synthesis", value: (s) =>
+    `${fmtInt(E.synthesisCharges(s))}/${fmtInt(C.SYNTHESIS_MAX_CHARGES)} charges · ${fmtInt(E.constellationStars(s))} stars` },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -655,6 +660,7 @@ export class UI {
       constellationTile: byId("res-constellation"),
       meridianTile: byId("res-meridian"),
       reservoirTile: byId("res-reservoir"),
+      synthesisTile: byId("res-synthesis"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -797,6 +803,15 @@ export class UI {
     if (this.el.reservoirTile) {
       this.el.reservoirTile.classList.toggle("is-deep", E.reservoirDepth(s) > 0);
     }
+    // The Synthesis tile lights when all four voices are sounding with charge:
+    // one cheap class toggle per frame, never a rebuild.
+    if (this.el.synthesisTile) {
+      let singing = 0;
+      for (let v = 0; v < C.SYNTHESIS_VOICE_COUNT; v++) {
+        if (E.synthesisLevel(s, v) > 0 && E.synthesisIntensity(s, v) > 0) singing++;
+      }
+      this.el.synthesisTile.classList.toggle("is-chord", singing === C.SYNTHESIS_VOICE_COUNT);
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -855,6 +870,7 @@ export class UI {
       constellation: () => this._constellation(),
       meridian: () => this._meridian(),
       reservoir: () => this._reservoir(),
+      synthesis: () => this._synthesis(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1055,6 +1071,7 @@ export class UI {
       { id: "constellation", label: "Constellation", unlock: "constellation" },
       { id: "meridian", label: "Meridian", unlock: "meridian" },
       { id: "reservoir", label: "Reservoir", unlock: "reservoir" },
+      { id: "synthesis", label: "Synthesis", unlock: "synthesis" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1109,22 +1126,23 @@ export class UI {
     // The Vigil badge lights when a full dark watch is waiting to be spent: that
     // is the one moment the layer needs a decision from the player.
     if (id === "vigil") return E.vigilUnlocked(s) && E.vigilWatchFrac(s) >= 1 ? "1" : "";
-    // The Constellation badge lights on the two actionable states: a star one
-    // affordable purchase away, or a chargeable Lens.
+    // The Constellation badge lights when a star is one affordable purchase away.
     if (id === "constellation") {
-      if (E.canLens(s)) return "1";
       for (let i = 0; i < C.GEN_COUNT; i++) {
         const need = E.constellationUnitsNeeded(s, i);
         if (need > 0 && need <= 2 && s.aether.gte(E.genUnitCost(s, i))) return "1";
       }
       return "";
     }
-    // The Meridian badge lights when a level is chargeable: that is the one
-    // moment the layer needs a decision from the player.
-    if (id === "meridian") return E.canMeridian(s) ? "1" : "";
-    // The Reservoir badge lights when a level is chargeable: that is the one
-    // moment the layer needs a decision from the player.
-    if (id === "reservoir") return E.canReservoir(s) ? "1" : "";
+    // Meridian and Reservoir are readouts of their voices; the charge
+    // affordance lives on the shared Synthesis panel.
+    if (id === "meridian" || id === "reservoir") return "";
+    if (id === "synthesis") {
+      for (let v = 0; v < C.SYNTHESIS_VOICE_COUNT; v++) {
+        if (E.canSynthesis(s, v)) return "1";
+      }
+      return "";
+    }
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1172,6 +1190,7 @@ export class UI {
     if (section === "constellation") return nav + this._constellation();
     if (section === "meridian") return nav + this._meridian();
     if (section === "reservoir") return nav + this._reservoir();
+    if (section === "synthesis") return nav + this._synthesis();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2245,8 +2264,6 @@ export class UI {
     const stars = E.constellationStars(s);
     const weight = E.starWeight(s);
     const mult = E.constellationMult(s);
-    const lenses = E.lensLevels(s);
-    const maxed = lenses >= C.CONSTELLATION_MAX_LENSES;
     const names = ["Empty firmament", "First light", "Wanderers", "Trine", "Corona", "Crown of stars", "Whole firmament"];
     const epithet = names[Math.min(names.length - 1, Math.floor(stars / 5))];
     let brightest = 0;
@@ -2273,7 +2290,7 @@ export class UI {
       const cost = E.genUnitCost(s, nextTier);
       const afford = s.aether.gte(cost);
       const after = E.starWeight(s, nextTier, count + nextNeed);
-      const multAfter = 1 + C.CONSTELLATION_POWER * after;
+      const multAfter = E.synthesisVoiceTerm(s, 0, after).toNumber();
       nextRow = row({
         title: `Dim star · ${C.GENERATORS[nextTier].name || `Tier ${nextTier + 1}`}`,
         count: `${fmtInt(nextNeed)} units`,
@@ -2287,25 +2304,8 @@ export class UI {
         parts: { layer: "constellation", star: nextTier, dim: 1 },
       });
     }
-    const lensCost = E.lensCost(s);
-    const lensRow = row({
-      title: "Deep-field lens",
-      count: `Level ${fmtInt(lenses)}/${fmtInt(C.CONSTELLATION_MAX_LENSES)}`,
-      desc: maxed
-        ? `The band is fully opened to ×${fmtInt(band)} units of the brightest tier. The lens ladder is complete.`
-        : `Widens the band from ×${fmtInt(band)} to ×${fmtInt(band + C.CONSTELLATION_BAND_STEP)} units of the brightest tier, lighting every star that was only just outside it.`,
-      subs: [
-        maxed ? "Maxed" : `Next lens ${fmt(lensCost)} Aether · paid from the primary currency only`,
-        "The lens never writes a count, a star or a multiplier: every star it reveals still has to be paid for on the generator ladder it sits on.",
-      ],
-      afford: !maxed && E.canLens(s),
-      actions: maxed
-        ? ""
-        : `<button data-action="buy-lens"${E.canLens(s) ? "" : " disabled"}>Charge lens</button>`,
-      parts: { layer: "constellation", lens: lenses },
-    });
     return `<h2>Aetheric Constellation <span class="count">×${fmt(mult)}</span></h2>
-      <p class="hint">The firmament is a <strong>pattern</strong>, not a ladder. A tier is a star while its unit count stays inside <strong>×${fmtInt(band)}</strong> of the brightest running tier. Every lit star adds its tier index plus one, times one plus its own Upgrade/Conduit stack depth, to the star weight — and all Aether is multiplied by <strong>1 + ${C.CONSTELLATION_POWER} × weight</strong>.</p>
+      <p class="hint">The firmament is a <strong>pattern</strong>, not a ladder. A tier is a star while its unit count stays inside <strong>×${fmtInt(band)}</strong> of the brightest running tier. Every lit star adds its tier index plus one, times one plus its own Upgrade/Conduit stack depth, to the star weight — and and the Breadth voice of Synthesis turns log10(1 + weight) into a chord factor on all Aether (×${fmt(mult)}).</p>
       <p class="hint">Two moves pull against each other: lifting the dim tail spends the bank the head wanted, and pouring units into the brightest tier raises the band bar and dims everything behind it. Stars are derived from live counts, so any reset darkens the sky — Aetheric Seeds come back already inside the band, and Convection deepens a star without touching its count.</p>
       ${row({
         title: `${epithet} · star weight`,
@@ -2319,8 +2319,7 @@ export class UI {
         extra: `<div class="star-rail" role="list" aria-label="Firmament stars">${rail}</div>`,
         parts: { layer: "constellation", stars, full: stars === C.GEN_COUNT ? 1 : 0 },
       })}
-      ${nextRow}
-      ${lensRow}`;
+      ${nextRow}`;
   }
 
   _meridian() {
@@ -2342,7 +2341,6 @@ export class UI {
     const depth = E.meridianDepth(s);
     const mult = E.meridianMult(s);
     const levels = E.meridianLevels(s);
-    const maxed = levels >= C.MERIDIAN_MAX_LEVELS;
     const tierName = tier >= 0 ? (C.GENERATORS[tier].name || `Tier ${tier + 1}`) : null;
     // The next crown move: the deepest-stacked tier that is not yet crowned,
     // and what it would take to crown it. This is the Meridian's one routing
@@ -2370,7 +2368,7 @@ export class UI {
       const count = Number(s.gens[nextTier]) || 0;
       const cost = E.genBulkCost(s, nextTier, nextNeed);
       const afford = s.aether.gte(cost);
-      const multAfter = 1 + C.MERIDIAN_POWER * levels * nextDepth;
+      const multAfter = E.synthesisVoiceTerm(s, 1, null, nextDepth).toNumber();
       nextRow = row({
         title: `Deeper peak · ${C.GENERATORS[nextTier].name || `Tier ${nextTier + 1}`}`,
         count: `${fmtInt(nextNeed)} units`,
@@ -2384,31 +2382,14 @@ export class UI {
         parts: { layer: "meridian", crown: nextTier, dim: 1 },
       });
     }
-    const levelCost = E.meridianCost(s);
-    const levelRow = row({
-      title: "Meridian level",
-      count: `Level ${fmtInt(levels)}/${fmtInt(C.MERIDIAN_MAX_LEVELS)}`,
-      desc: maxed
-        ? `The crown's depth is fully spilled into all Aether. The Meridian ladder is complete.`
-        : `Deepens the crown's spill from ×${fmt(mult)} to ×${fmt(1 + C.MERIDIAN_POWER * (levels + 1) * depth)} at the current depth.`,
-      subs: [
-        maxed ? "Maxed" : `Next level ${fmt(levelCost)} Aether · paid from the primary currency only`,
-        "The level never writes a count, a tier or a multiplier: the peak it crowns still has to be paid for on the generator ladder it sits on.",
-      ],
-      afford: !maxed && E.canMeridian(s),
-      actions: maxed
-        ? ""
-        : `<button data-action="buy-meridian"${E.canMeridian(s) ? "" : " disabled"}>Charge level</button>`,
-      parts: { layer: "meridian", level: levels },
-    });
     return `<h2>Aetheric Meridian <span class="count">×${fmt(mult)}</span></h2>
-      <p class="hint">The meridian is a <strong>peak</strong>, not a pattern. The brightest running tier is crowned, and its stack depth — one plus its own Upgrade/Conduit depth — spills into all Aether, scaled by your Meridian level: <strong>1 + ${C.MERIDIAN_POWER} × level × depth</strong>.</p>
+      <p class="hint">The meridian is a <strong>peak</strong>, not a pattern. The brightest running tier is crowned, and its stack depth — one plus its own Upgrade/Conduit depth — spills into all Aether, and the Crown voice of Synthesis turns log10(1 + depth) into a chord factor on all Aether (×${fmt(mult)}).</p>
       <p class="hint">Two moves pull against each other: crowning a deeper tier pours units into the head and raises the band bar for the whole sky, while spreading units to keep the stars lit leaves the crown on a shallow peak. The crown is derived from live counts, so any reset uncrowns the peak — and Convection deepens the crown without touching its count.</p>
       ${row({
         title: tierName ? `♛ ${tierName} · crowned peak` : "Uncrowned peak",
         count: `Aether ×${fmt(mult)}`,
         desc: tierName
-          ? `Crown depth ${fmt(depth)} · Meridian level ${fmtInt(levels)}/${fmtInt(C.MERIDIAN_MAX_LEVELS)} · brightest tier holds ${fmtInt(brightest)} units`
+          ? `Crown depth ${fmt(depth)} · Crown voice level ${fmtInt(levels)} · brightest tier holds ${fmtInt(brightest)} units`
           : "No tier is running, so no peak is crowned. Buy a unit to crown the first peak.",
         subs: [
           "The crown pays for stack depth once; its unit price keeps climbing, so value per price falls as the ladder deepens.",
@@ -2417,8 +2398,7 @@ export class UI {
         afford: tier >= 0,
         parts: { layer: "meridian", crown: tier >= 0 ? tier : -1, crowned: tier >= 0 ? 1 : 0 },
       })}
-      ${nextRow}
-      ${levelRow}`;
+      ${nextRow}`;
   }
 
   _reservoir() {
@@ -2439,32 +2419,14 @@ export class UI {
     const depth = E.reservoirDepth(s);
     const mult = E.reservoirMult(s);
     const levels = E.reservoirLevels(s);
-    const maxed = levels >= C.RESERVOIR_MAX_LEVELS;
-    const levelCost = E.reservoirCost(s);
-    const levelRow = row({
-      title: "Reservoir level",
-      count: `Level ${fmtInt(levels)}/${fmtInt(C.RESERVOIR_MAX_LEVELS)}`,
-      desc: maxed
-        ? `The reservoir's depth is fully spilled into all Aether. The Reservoir ladder is complete.`
-        : `Deepens the reservoir's spill from ×${fmt(mult)} to ×${fmt(1 + C.RESERVOIR_POWER * (levels + 1) * depth)} at the current depth.`,
-      subs: [
-        maxed ? "Maxed" : `Next level ${fmt(levelCost)} Aether · paid from the primary currency only`,
-        "The level never writes Flux, a bank or a multiplier: the stockpile it deepens still has to be earned on the generator ladder it sits on.",
-      ],
-      afford: !maxed && E.canReservoir(s),
-      actions: maxed
-        ? ""
-        : `<button data-action="buy-reservoir"${E.canReservoir(s) ? "" : " disabled"}>Charge level</button>`,
-      parts: { layer: "reservoir", level: levels },
-    });
     return `<h2>Aetheric Reservoir <span class="count">×${fmt(mult)}</span></h2>
-      <p class="hint">The reservoir is a <strong>stockpile</strong>, not a river. Banked Flux is impounded depth — <strong>log10(1 + banked Flux)</strong> — and that depth spills into all Aether, scaled by your Reservoir level: <strong>1 + ${C.RESERVOIR_POWER} × level × depth</strong>.</p>
+      <p class="hint">The reservoir is a <strong>stockpile</strong>, not a river. Banked Flux is impounded depth — <strong>log10(1 + banked Flux)</strong> — and the Depth voice of Synthesis turns log10(1 + depth) into a chord factor on all Aether (×${fmt(mult)}).</p>
       <p class="hint">Holding deepens the reservoir; spending Flux (Amplifiers, Capacitors, Tide dams, Condense) shallows it. The reservoir never multiplies Flux itself, so it rewards the shape of the stockpile once — it cannot bootstrap its own input.</p>
       ${row({
         title: depth > 0 ? `≈ ${fmt(s.flux)} Flux impounded` : "Empty reservoir",
         count: `Aether ×${fmt(mult)}`,
         desc: depth > 0
-          ? `Depth ${fmt(depth)} · Reservoir level ${fmtInt(levels)}/${fmtInt(C.RESERVOIR_MAX_LEVELS)} · Flux bank ${fmt(s.flux)}`
+          ? `Depth ${fmt(depth)} · Depth voice level ${fmtInt(levels)} · Flux bank ${fmt(s.flux)}`
           : "No Flux is banked, so no depth is impounded. Let Flux accumulate to fill the reservoir.",
         subs: [
           "Depth is a logarithm: every ×10 of banked Flux adds one depth, so value per price falls as the stockpile deepens.",
@@ -2472,8 +2434,82 @@ export class UI {
         ],
         afford: depth > 0,
         parts: { layer: "reservoir", depth: depth > 0 ? 1 : 0, level: levels },
+      })}`;
+  }
+
+  _synthesis() {
+    const s = this.state;
+    if (!this._unlocked("synthesis")) {
+      return `<h2>Aetheric Synthesis</h2>${row({
+        title: "Aetheric Synthesis",
+        count: "Locked",
+        desc: "Your first Transcendence reveals the four-voice chord. Breadth, Crown, Depth and Watch each add a factor to one shared multiplier.",
+        subs: [
+          `Progress · ${fmtInt(Math.min(s.trans || 0, C.SYNTHESIS_UNLOCK_TRANSCEND))}/${C.SYNTHESIS_UNLOCK_TRANSCEND} Transcendence`,
+          "Charging any voice raises the price of every voice, so each charge is a routing choice between breadth, peak, stockpile and watch.",
+        ],
+        locked: true,
+        parts: { layer: "synthesis" },
+      })}`;
+    }
+    const mult = E.synthesisMult(s);
+    const charges = E.synthesisCharges(s);
+    const cost = E.synthesisCost(s);
+    const anchor = E.synthesisAnchor(s);
+    const names = ["Breadth", "Crown", "Depth", "Watch"];
+    const sources = [
+      "stars lit × stack depth",
+      "crowned peak × stack depth",
+      "impounded Flux depth",
+      "kept dark-watch record",
+    ];
+    const pct = charges / C.SYNTHESIS_MAX_CHARGES * 100;
+    let voices = "";
+    let live = 0;
+    for (let v = 0; v < C.SYNTHESIS_VOICE_COUNT; v++) {
+      const unlocked = E.synthesisVoiceUnlocked(s, v);
+      const level = E.synthesisLevel(s, v);
+      const intensity = E.synthesisIntensity(s, v);
+      const term = E.synthesisVoiceTerm(s, v);
+      if (unlocked && intensity > 0) live++;
+      const can = E.canSynthesis(s, v);
+      const nextTerm = intensity > 0
+        ? term.mul(1 + C.SYNTHESIS_POWER * intensity / (1 + C.SYNTHESIS_POWER * level * intensity))
+        : term;
+      voices += row({
+        title: `${names[v]} <span class="voice-note">${sources[v]}</span>`,
+        count: unlocked ? `Level ${fmtInt(level)} · ×${fmt(term)}` : "Dormant",
+        desc: unlocked
+          ? intensity > 0
+            ? `Intensity ${fmt(intensity)} (log10 of the live shape). Charging this voice lifts its factor from ×${fmt(term)} to ×${fmt(nextTerm)}.`
+            : "This voice has no shape yet — build its pattern, peak, bank or watch first."
+          : `Opens with ${["Aetheric Constellation", "Aetheric Meridian", "Aetheric Reservoir", "Aetheric Vigil"][v]}.`,
+        subs: [
+          can ? `Next shared charge ${fmt(cost)} Aether` : `Shared price ${fmt(cost)} Aether`,
+          "The chord rewards lifting the quietest voice: every factor multiplies and every charge shares one price.",
+        ],
+        afford: can,
+        actions: can
+          ? `<button data-action="buy-synthesis" data-voice="${v}">${level >= C.SYNTHESIS_VOICE_MAX_LEVELS ? `${names[v]} full` : `Charge ${names[v]}`}</button>`
+          : "",
+        parts: { layer: "synthesis", voice: v, live: unlocked && intensity > 0 ? 1 : 0 },
+      });
+    }
+    return `<h2>Aetheric Synthesis <span class="count">×${fmt(mult)}</span></h2>
+      <p class="hint">Four voices of one chord: <strong>Breadth</strong> (stars), <strong>Crown</strong> (peak), <strong>Depth</strong> (impounded Flux) and <strong>Watch</strong> (kept darkness). Each voice contributes <strong>1 + ${C.SYNTHESIS_POWER} × level × log10(1 + shape)</strong>, and all four factors multiply into one all-Aether multiplier.</p>
+      <p class="hint">All voices share one live-anchored price: <strong>${fmt(cost)} Aether</strong> (anchor ${fmt(anchor)} × ${fmt(C.SYNTHESIS_CHARGE_MULT)}^${fmtInt(charges)}). Charging a voice raises the cost for the others, so the quietest voice is usually the best next purchase. Levels and the chord survive every reset; the shapes themselves are derived live.</p>
+      ${row({
+        title: `${live}/${C.SYNTHESIS_VOICE_COUNT} voices sounding`,
+        count: `${fmtInt(charges)}/${fmtInt(C.SYNTHESIS_MAX_CHARGES)} charges`,
+        desc: `${fmtInt(live)} of ${C.SYNTHESIS_VOICE_COUNT} voices currently carry shape · all Aether ×${fmt(mult)}`,
+        extra: gauge(pct),
+        afford: charges > 0,
+        parts: { layer: "synthesis", voices: live, charge: charges },
       })}
-      ${levelRow}`;
+      <div class="voice-rail" role="list" aria-label="Synthesis voices">${names.map((n, v) =>
+        `<span class="voice ${E.synthesisVoiceUnlocked(s, v) && E.synthesisIntensity(s, v) > 0 ? "is-live" : ""} ${E.synthesisLevel(s, v) > 0 ? "is-charged" : ""}" data-v="${v}"><i></i><b>${n.slice(0, 3)}</b><em>${fmtInt(E.synthesisLevel(s, v))}</em></span>`
+      ).join("")}</div>
+      ${voices}`;
   }
 
   _shop(section) {
@@ -2760,7 +2796,7 @@ export class UI {
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
   "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "tides", "tethers", "capacitance",
-  "vigil", "constellation", "meridian", "reservoir",
+  "vigil", "constellation", "meridian", "reservoir", "synthesis",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
   "seals", "mandates", "crests", "crowns", "mirrors", "verdicts",

@@ -1729,14 +1729,9 @@ export function constellationUnlocked(state) {
     !!(state.aeonTotal && state.aeonTotal.gt(0)) || !!(state.aeons && state.aeons.gt(0));
 }
 
-/** Installed Lens levels, clamped to the bounded ladder. */
-export function lensLevels(state) {
-  return Math.min(C.CONSTELLATION_MAX_LENSES, safeCounter(state.lenses));
-}
-
-/** Width of the band, in "brightest tier count" units, widened by the Lens. */
+/** Width of the band, in "brightest tier count" units, widened by the Breadth voice. */
 export function constellationBand(state) {
-  return C.CONSTELLATION_BAND + C.CONSTELLATION_BAND_STEP * lensLevels(state);
+  return C.CONSTELLATION_BAND + C.CONSTELLATION_BAND_STEP * synthesisLevel(state, 0);
 }
 
 /** A tier's unit count, tolerant of a short, fractional or tampered save. */
@@ -1790,11 +1785,9 @@ export function constellationStars(state) {
   return stars;
 }
 
-/** All-Aether multiplier of the pattern (x1 while locked or empty). */
+/** Breadth voice term of the Synthesis chord (x1 while locked, empty or uncharged). */
 export function constellationMult(state) {
-  const weight = starWeight(state);
-  if (!(weight > 0)) return Decimal.ONE;
-  return Decimal.ONE.add(D(C.CONSTELLATION_POWER).mul(weight));
+  return synthesisVoiceTerm(state, 0);
 }
 
 /**
@@ -1805,7 +1798,7 @@ export function constellationMult(state) {
  * the simulator route for the pattern instead of blindly stacking one tier.
  */
 export function constellationMarginal(state, i) {
-  if (!constellationUnlocked(state)) return Decimal.ONE;
+  if (!constellationUnlocked(state) || !(synthesisLevel(state, 0) > 0)) return Decimal.ONE;
   // Frame-budget guard: a unit that lands inside an already-lit band on a tier
   // that is not the brightest cannot move the weight at all, so the common case
   // in the relay loop is one bounded scan instead of two log-space sums.
@@ -1814,11 +1807,10 @@ export function constellationMarginal(state, i) {
   const brightest = brightestCount(state);
   const lit = count > 0 && count * band >= brightest;
   if (lit && count < brightest) return Decimal.ONE;
-  const k = 1 / C.CONSTELLATION_POWER;
-  const before = starWeight(state);
-  const after = starWeight(state, i, count + 1);
-  if (after === before) return Decimal.ONE;
-  return D(k + after).div(D(k + before));
+  const before = synthesisVoiceTerm(state, 0);
+  const after = synthesisVoiceTerm(state, 0, starWeight(state, i, count + 1));
+  if (before.eq(after)) return Decimal.ONE;
+  return after.div(before);
 }
 
 /** Units tier `i` still needs to light inside the current band (0 = lit). */
@@ -1831,37 +1823,6 @@ export function constellationUnitsNeeded(state, i) {
   const need = Math.max(1, Math.ceil(brightest / band));
   const count = constellationCount(state, i);
   return count >= need ? 0 : need - count;
-}
-
-/** Aether price of the next Lens level (0 when the ladder is complete). */
-export function lensCost(state) {
-  const level = lensLevels(state);
-  if (level >= C.CONSTELLATION_MAX_LENSES) return D(0);
-  return D(C.LENS_AETHER_BASE).mul(D(C.LENS_AETHER_MULT).pow(level));
-}
-
-export function canLens(state) {
-  if (!constellationUnlocked(state)) return false;
-  if (lensLevels(state) >= C.CONSTELLATION_MAX_LENSES) return false;
-  return state.aether.gte(lensCost(state));
-}
-
-/**
- * Charge one Lens level from the primary currency. The Lens only widens the
- * band; it never writes a count, a star or a multiplier, so every lit star it
- * buys still has to be paid for on the generator ladder it sits on.
- */
-export function buyLens(state) {
-  if (!constellationUnlocked(state)) return { ok: false, reason: "locked" };
-  const level = lensLevels(state);
-  if (level >= C.CONSTELLATION_MAX_LENSES) return { ok: false, reason: "max" };
-  const cost = lensCost(state);
-  if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
-  state.aether = state.aether.sub(cost);
-  state.lenses = level + 1;
-  if (!state.unlocks) state.unlocks = {};
-  state.unlocks.constellation = 1;
-  return { ok: true };
 }
 
 // ---- Aetheric Meridian (permanent crowned-peak layer) ----------------------
@@ -1884,9 +1845,9 @@ export function meridianUnlocked(state) {
     !!(state.luminaryTotal && state.luminaryTotal.gt(0)) || !!(state.luminaries && state.luminaries.gt(0));
 }
 
-/** Installed Meridian levels, clamped to the bounded ladder. */
+/** Installed Crown voice levels (the former Meridian ladder). */
 export function meridianLevels(state) {
-  return Math.min(C.MERIDIAN_MAX_LEVELS, safeCounter(state.meridian));
+  return synthesisLevel(state, 1);
 }
 
 /**
@@ -1920,12 +1881,9 @@ export function meridianDepth(state, overrideIndex = -1, overrideCount = 0) {
   return 1 + convectionDepth(state, tier);
 }
 
-/** All-Aether multiplier of the crown (x1 while locked, level-less or empty). */
+/** Crown voice term of the Synthesis chord (x1 while locked, level-less or empty). */
 export function meridianMult(state) {
-  const levels = meridianLevels(state);
-  const depth = meridianDepth(state);
-  if (!(levels > 0) || !(depth > 0)) return Decimal.ONE;
-  return Decimal.ONE.add(D(C.MERIDIAN_POWER).mul(levels).mul(depth));
+  return synthesisVoiceTerm(state, 1);
 }
 
 /**
@@ -1937,9 +1895,7 @@ export function meridianMult(state) {
  * stacking the head.
  */
 export function meridianMarginal(state, i) {
-  if (!meridianUnlocked(state)) return Decimal.ONE;
-  const levels = meridianLevels(state);
-  if (!(levels > 0)) return Decimal.ONE;
+  if (!meridianUnlocked(state) || !(synthesisLevel(state, 1) > 0)) return Decimal.ONE;
   const count = constellationCount(state, i);
   const tier = meridianTier(state);
   // Frame-budget guard: a unit that neither is the crowned tier nor overtakes
@@ -1947,43 +1903,10 @@ export function meridianMarginal(state, i) {
   // scan. A count tie is NOT skipped: a deeper stack can take the crown on a
   // tie, because the first maximum wins ties.
   if (tier >= 0 && i !== tier && count + 1 < constellationCount(state, tier)) return Decimal.ONE;
-  const k = 1 / C.MERIDIAN_POWER;
-  const before = levels * meridianDepth(state);
-  const after = levels * meridianDepth(state, i, count + 1);
-  if (after === before) return Decimal.ONE;
-  return D(k + after).div(D(k + before));
-}
-
-/** Aether price of the next Meridian level (0 when the ladder is complete). */
-export function meridianCost(state) {
-  const level = meridianLevels(state);
-  if (level >= C.MERIDIAN_MAX_LEVELS) return D(0);
-  return D(C.MERIDIAN_AETHER_BASE).mul(D(C.MERIDIAN_AETHER_MULT).pow(level));
-}
-
-export function canMeridian(state) {
-  if (!meridianUnlocked(state)) return false;
-  if (meridianLevels(state) >= C.MERIDIAN_MAX_LEVELS) return false;
-  return state.aether.gte(meridianCost(state));
-}
-
-/**
- * Charge one Meridian level from the primary currency. The level only scales
- * the crown's depth into the multiplier; it never writes a count, a tier or a
- * multiplier, so the peak it crowns still has to be paid for on the generator
- * ladder it sits on.
- */
-export function buyMeridian(state) {
-  if (!meridianUnlocked(state)) return { ok: false, reason: "locked" };
-  const level = meridianLevels(state);
-  if (level >= C.MERIDIAN_MAX_LEVELS) return { ok: false, reason: "max" };
-  const cost = meridianCost(state);
-  if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
-  state.aether = state.aether.sub(cost);
-  state.meridian = level + 1;
-  if (!state.unlocks) state.unlocks = {};
-  state.unlocks.meridian = 1;
-  return { ok: true };
+  const before = synthesisVoiceTerm(state, 1);
+  const after = synthesisVoiceTerm(state, 1, null, meridianDepth(state, i, count + 1));
+  if (before.eq(after)) return Decimal.ONE;
+  return after.div(before);
 }
 
 // ---- Aetheric Reservoir (impounded Flux) ----------------------------------
@@ -2004,9 +1927,9 @@ export function reservoirUnlocked(state) {
     !!(state.echoes && state.echoes.gt(0));
 }
 
-/** Installed Reservoir levels, clamped to the bounded ladder. */
+/** Installed Depth voice levels (the former Reservoir ladder). */
 export function reservoirLevels(state) {
-  return Math.min(C.RESERVOIR_MAX_LEVELS, safeCounter(state.reservoir));
+  return synthesisLevel(state, 2);
 }
 
 /**
@@ -2025,44 +1948,148 @@ export function reservoirDepth(state) {
   return Math.min(C.RESERVOIR_DEPTH_MAX, depth);
 }
 
-/** All-Aether multiplier of the reservoir (x1 while locked, level-less or empty). */
+/** Depth voice term of the Synthesis chord (x1 while locked, level-less or empty). */
 export function reservoirMult(state) {
-  const levels = reservoirLevels(state);
-  const depth = reservoirDepth(state);
-  if (!(levels > 0) || !(depth > 0)) return Decimal.ONE;
-  return Decimal.ONE.add(D(C.RESERVOIR_POWER).mul(levels).mul(depth));
+  return synthesisVoiceTerm(state, 2);
 }
 
-/** Aether price of the next Reservoir level (0 when the ladder is complete). */
-export function reservoirCost(state) {
-  const level = reservoirLevels(state);
-  if (level >= C.RESERVOIR_MAX_LEVELS) return D(0);
-  return D(C.RESERVOIR_AETHER_BASE).mul(D(C.RESERVOIR_AETHER_MULT).pow(level));
+// ---- Aetheric Synthesis (shared four-voice shape ladder) -------------------
+// Late-game shape used to be priced by three fixed five-rung Aether ladders
+// (Lens, Meridian levels, Reservoir levels) that fit the same mathematical
+// role and were all bought in a single pass at the unlock depth. They are now
+// four voices of one chord with a shared, live-anchored price:
+//   0 Breadth — log10(1 + starWeight), widens the Constellation band
+//   1 Crown   — log10(1 + crownDepth)
+//   2 Depth   — log10(1 + reservoirDepth)
+//   3 Watch   — log10(1 + umbral), the permanent kept-watch record
+// Charging any voice raises the price of every voice, so each charge is a real
+// routing choice; the multiplicative chord rewards balancing the voices.
+
+/** Synthesis opens at the first Transcendence and never re-locks. */
+export function synthesisUnlocked(state) {
+  return state.trans >= C.SYNTHESIS_UNLOCK_TRANSCEND ||
+    !!(state.unlocks && state.unlocks.synthesis) ||
+    !!(state.echoTotal && state.echoTotal.gt(0)) ||
+    !!(state.echoes && state.echoes.gt(0));
 }
 
-export function canReservoir(state) {
-  if (!reservoirUnlocked(state)) return false;
-  if (reservoirLevels(state) >= C.RESERVOIR_MAX_LEVELS) return false;
-  return state.aether.gte(reservoirCost(state));
+/** Voice levels, tolerant of short, fractional or tampered arrays. */
+export function synthesisLevel(state, voice) {
+  if (!Number.isInteger(voice) || voice < 0 || voice >= C.SYNTHESIS_VOICE_COUNT) {
+    throw new RangeError(`synthesis voice ${voice}`);
+  }
+  const arr = state.synthesis;
+  if (!Array.isArray(arr)) return 0;
+  const level = safeCounter(arr[voice]);
+  return Math.min(C.SYNTHESIS_VOICE_MAX_LEVELS, level);
+}
+
+/** Total charges across all voices, capped for tamper safety. */
+export function synthesisCharges(state) {
+  const arr = state.synthesis;
+  if (!Array.isArray(arr)) return 0;
+  let total = 0;
+  for (let v = 0; v < C.SYNTHESIS_VOICE_COUNT; v++) total += synthesisLevel(state, v);
+  return Math.min(C.SYNTHESIS_MAX_CHARGES, total);
+}
+
+/** A voice stays inert until its own discovery flag is earned. */
+export function synthesisVoiceUnlocked(state, voice) {
+  if (voice === 0) return constellationUnlocked(state);
+  if (voice === 1) return meridianUnlocked(state);
+  if (voice === 2) return reservoirUnlocked(state);
+  if (voice === 3) return vigilUnlocked(state);
+  return false;
+}
+
+/** Bounded log10(1 + q) of a derived shape quantity; never NaN or Infinity. */
+function shapeIntensity(q) {
+  const n = Number(q);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(C.SYNTHESIS_INTENSITY_MAX, Math.log10(1 + n));
 }
 
 /**
- * Charge one Reservoir level from the primary currency. The level only scales
- * the reservoir's depth into the multiplier; it never writes Flux, a bank or
- * a multiplier, so the stockpile it deepens still has to be paid for on the
- * generator ladder it sits on.
+ * Log-intensity of one voice, derived from live shape and never serialized.
+ * Overrides let the marginal helpers price how a generator purchase moves the
+ * Breadth or Crown voice without mutating state.
  */
-export function buyReservoir(state) {
-  if (!reservoirUnlocked(state)) return { ok: false, reason: "locked" };
-  const level = reservoirLevels(state);
-  if (level >= C.RESERVOIR_MAX_LEVELS) return { ok: false, reason: "max" };
-  const cost = reservoirCost(state);
+export function synthesisIntensity(state, voice, starOverride = null, depthOverride = null) {
+  if (!synthesisVoiceUnlocked(state, voice)) return 0;
+  if (voice === 0) return shapeIntensity(starOverride === null ? starWeight(state) : starOverride);
+  if (voice === 1) return shapeIntensity(depthOverride === null ? meridianDepth(state) : depthOverride);
+  if (voice === 2) return shapeIntensity(reservoirDepth(state));
+  return shapeIntensity(safeCounter(state.umbral));
+}
+
+/** Multiplier contributed by one voice of the chord. */
+export function synthesisVoiceTerm(state, voice, starOverride = null, depthOverride = null) {
+  if (!synthesisUnlocked(state)) return Decimal.ONE;
+  const level = synthesisLevel(state, voice);
+  const intensity = synthesisIntensity(state, voice, starOverride, depthOverride);
+  if (!(level > 0) || !(intensity > 0)) return Decimal.ONE;
+  return Decimal.ONE.add(D(C.SYNTHESIS_POWER * level * intensity));
+}
+
+/** The full chord: one factor per voice, the sole shape multiplier in globalMult. */
+export function synthesisMult(state) {
+  if (!synthesisUnlocked(state)) return Decimal.ONE;
+  let total = Decimal.ONE;
+  for (let v = 0; v < C.SYNTHESIS_VOICE_COUNT; v++) {
+    total = total.mul(synthesisVoiceTerm(state, v));
+  }
+  return total;
+}
+
+/**
+ * Live price anchor: one millionth of the deepest tier's live unit price with
+ * a fixed floor. Unlike the retired fixed-price ladders, this paces each charge
+ * against the stack the player actually built, and never collapses to zero.
+ */
+export function synthesisAnchor(state) {
+  const deep = genUnitCost(state, C.GEN_COUNT - 1);
+  return Decimal.max(D(C.SYNTHESIS_AETHER_BASE), deep.div(C.SYNTHESIS_ANCHOR_DIVISOR));
+}
+
+/** Aether price of the next Synthesis charge (0 once the charge cap is reached). */
+export function synthesisCost(state) {
+  const charges = synthesisCharges(state);
+  if (charges >= C.SYNTHESIS_MAX_CHARGES) return D(0);
+  return synthesisAnchor(state).mul(D(C.SYNTHESIS_CHARGE_MULT).pow(charges));
+}
+
+export function canSynthesis(state, voice) {
+  if (!synthesisUnlocked(state)) return false;
+  if (!Number.isInteger(voice) || voice < 0 || voice >= C.SYNTHESIS_VOICE_COUNT) return false;
+  if (!synthesisVoiceUnlocked(state, voice)) return false;
+  if (synthesisLevel(state, voice) >= C.SYNTHESIS_VOICE_MAX_LEVELS) return false;
+  if (synthesisCharges(state) >= C.SYNTHESIS_MAX_CHARGES) return false;
+  return state.aether.gte(synthesisCost(state));
+}
+
+/**
+ * Charge one Synthesis voice from the primary currency. The level only scales
+ * its derived shape into the chord; it never writes a count, a star, a crown,
+ * a bank or a multiplier, so every shape it amplifies still has to be earned.
+ */
+export function buySynthesis(state, voice) {
+  if (!synthesisUnlocked(state)) return { ok: false, reason: "locked" };
+  if (!Number.isInteger(voice) || voice < 0 || voice >= C.SYNTHESIS_VOICE_COUNT) {
+    return { ok: false, reason: "voice" };
+  }
+  if (!synthesisVoiceUnlocked(state, voice)) return { ok: false, reason: "voiceLocked" };
+  if (synthesisLevel(state, voice) >= C.SYNTHESIS_VOICE_MAX_LEVELS) return { ok: false, reason: "max" };
+  if (synthesisCharges(state) >= C.SYNTHESIS_MAX_CHARGES) return { ok: false, reason: "max" };
+  const cost = synthesisCost(state);
   if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
   state.aether = state.aether.sub(cost);
-  state.reservoir = level + 1;
+  if (!Array.isArray(state.synthesis)) {
+    state.synthesis = new Array(C.SYNTHESIS_VOICE_COUNT).fill(0);
+  }
+  state.synthesis[voice] = synthesisLevel(state, voice) + 1;
   if (!state.unlocks) state.unlocks = {};
-  state.unlocks.reservoir = 1;
-  return { ok: true };
+  state.unlocks.synthesis = 1;
+  return { ok: true, cost };
 }
 
 // ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
@@ -2505,6 +2532,8 @@ const UNLOCK_RULES = [
     when: (s) => vigilUnlocked(s) },
   { id: "reservoir", label: "Aetheric Reservoir", need: "Transcend once",
     when: (s) => reservoirUnlocked(s) },
+  { id: "synthesis", label: "Aetheric Synthesis", need: "Transcend once",
+    when: (s) => synthesisUnlocked(s) },
 ];
 
 const UNLOCK_BY_ID = Object.fromEntries(UNLOCK_RULES.map((r) => [r.id, r]));
@@ -2923,9 +2952,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(imprintMult(state))
     .mul(harmonicMult(state))
     .mul(breachMult(state))
-    .mul(constellationMult(state))
-    .mul(meridianMult(state))
-    .mul(reservoirMult(state))
+    .mul(synthesisMult(state))
     .mul(res.aether)
     .mul(attu.aether)
     .mul(laws.aether)
@@ -3626,9 +3653,7 @@ export function createState(now = Date.now()) {
     watch: 0,
     vigilLit: 0,
     umbral: 0,
-    lenses: 0,
-    meridian: 0,
-    reservoir: 0,
+    synthesis: new Array(C.SYNTHESIS_VOICE_COUNT).fill(0),
     unbind: 0,
     realize: 0,
     confluence: 0,
