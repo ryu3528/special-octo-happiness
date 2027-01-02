@@ -1032,6 +1032,18 @@ export const LOOM_EDICTS = [
 export const LOOM_AETHER_COST_MULT = 1e102;
 export const LOOM_SHARD_COST_MULT = 1e84;
 
+// ---- Aetheric Spindle (post-Loom per-tier thread layer, save v49) ----------
+// Loom Edict level 2 costs roughly 1e84x the Loomshard bank one Loom pays out,
+// so banked shards had no sink past level 1. The Spindle is the second shard
+// sink: each tier carries a permanent thread level, and a thread multiplies
+// that tier's Aether by 1 + POWER x level x (1 + milestone steps). Shard cost
+// grows SHARD_MULT x per thread, so value per shard falls at every level and
+// every milestone depth. Threads survive every reset, like Capacitors.
+export const SPINDLE_POWER = 1;
+export const SPINDLE_SHARD_BASE = "1e18";
+export const SPINDLE_SHARD_MULT = 100;
+export const SPINDLE_MAX_LEVELS = 500;
+
 // ---- Aetheric Lattice (permanent milestone-power layer) ---------------------
 // The Lattice is the one permanent layer that changes a *rule* instead of
 // adding another multiplier. Every generator count milestone (25, 50, 100, ...
@@ -1935,5 +1947,5 @@ export const LITURGY_DEPTH_MAX = 1e6;
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 48;
+export const SAVE_VERSION = 49;
 export const AUTOSAVE_SECONDS = 10;

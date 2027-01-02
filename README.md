@@ -429,6 +429,10 @@ deep relay and obeys the same 60-second run-age floor and deepest-first blocking
 rule. Save version 26 migrates the historical relay flags by identity and adds
 the new fields without moving older relay ownership.
 
+## Aetheric Spindle
+
+Once the first Aetheric Loom is reached, banked Loomshards can be spun into permanent threads, one tier at a time. A thread multiplies that tier's Aether by `1 + level × (1 + milestone steps)`. Each thread costs 100× more Loomshards than the last, starting at `1e18`. Each tier's row shows the exact Aether/s its next thread adds, so choosing the tier is the real decision. Threads survive every reset, including Loom. Loom Edicts alone cannot use the bank past level 1, so the Spindle is the second sink for it. Matched control: `SIM_SPINDLE=0`.
+
 ## Reset ladder
 
 | Layer | Requires | Grants | Main wipe |

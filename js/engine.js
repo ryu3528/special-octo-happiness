@@ -268,6 +268,7 @@ export function genAetherOutput(state, i) {
     .mul(tetherMult(state, i))
     .mul(capacitorMult(state, i))
     .mul(convectionMult(state, i))
+    .mul(spindleMult(state, i))
     .mul(overdriveMult(state, i))
     .mul(tideMult(state, i));
 }
@@ -312,6 +313,7 @@ export function genMarginalAether(state, i) {
   // relays and the simulator's purchases.
   return own.mul(capacitorMult(state, i))
     .mul(convectionMult(state, i))
+    .mul(spindleMult(state, i))
     .mul(overdriveMult(state, i))
     .mul(tideMult(state, i))
     .add(tetherCrossMarginalAether(state, i))
@@ -753,6 +755,97 @@ export function buyCapacitor(state, i) {
   charge(state, "flux", cost.flux);
   state.capacitors[i] = safeCounter(state.capacitors[i]) + 1;
   return { ok: true };
+}
+
+// ---- Aetheric Spindle (post-Loom per-tier thread layer) --------------------
+// The second Loomshard sink. Banked shards are spun into a permanent thread
+// level on one tier at a time: tier i's Aether is multiplied by
+// 1 + SPINDLE_POWER x level x (1 + that tier's milestone steps). The route is
+// the player's choice of tier, so the same bank widens or deepens the ladder.
+// Each thread costs SPINDLE_SHARD_MULT x more shards than the last, so the
+// linear payoff is always outrun. Opens at the first Aetheric Loom and stays
+// open; threads survive every reset, including Loom.
+
+const SPINDLE_SHARD_PRICE = new Map();
+
+/** Spindle opens at the first Aetheric Loom and stays open. */
+export function spindleUnlocked(state) {
+  return isUnlocked(state, "spindle");
+}
+
+/** Thread level on tier `i`, tolerant of a short or tampered save. */
+export function spindleLevel(state, i) {
+  assertGenerator(i);
+  return Math.min(C.SPINDLE_MAX_LEVELS, safeCounter(state.spindles && state.spindles[i]));
+}
+
+/** Aether multiplier the thread on tier `i` contributes right now. */
+export function spindleMult(state, i) {
+  assertGenerator(i);
+  const level = spindleLevel(state, i);
+  if (level === 0 || !spindleUnlocked(state)) return D(1);
+  return D(1).add(D(C.SPINDLE_POWER * level * (1 + capacitorSteps(state, i))));
+}
+
+/** Shard price of the next thread on tier `i`. */
+export function spindleCost(state, i) {
+  assertGenerator(i);
+  const level = spindleLevel(state, i);
+  return {
+    shards: D(C.SPINDLE_SHARD_BASE)
+      .mul(cachedPow(SPINDLE_SHARD_PRICE, 1024, level, C.SPINDLE_SHARD_MULT, level)),
+  };
+}
+
+export function canSpindle(state, i) {
+  assertGenerator(i);
+  if (!spindleUnlocked(state)) return false;
+  if (spindleLevel(state, i) >= C.SPINDLE_MAX_LEVELS) return false;
+  return state.loomshards.gte(spindleCost(state, i).shards);
+}
+
+/** Spin one thread onto tier `i`, charging Loomshards from the banked pool. */
+export function buySpindle(state, i) {
+  assertGenerator(i);
+  if (!spindleUnlocked(state)) return { ok: false, reason: "locked" };
+  if (spindleLevel(state, i) >= C.SPINDLE_MAX_LEVELS) return { ok: false, reason: "max" };
+  const cost = spindleCost(state, i);
+  if (state.loomshards.lt(cost.shards)) return { ok: false, reason: "cost" };
+  charge(state, "loomshards", cost.shards);
+  state.spindles[i] = spindleLevel(state, i) + 1;
+  return { ok: true, cost };
+}
+
+/** Total installed thread levels across all tiers. */
+export function spindleLevels(state) {
+  let total = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) total += spindleLevel(state, i);
+  return total;
+}
+
+/** The strongest single-tier thread multiplier on the board. */
+export function spindleBestMult(state) {
+  let best = D(1);
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    const mult = spindleMult(state, i);
+    if (mult.gt(best)) best = mult;
+  }
+  return best;
+}
+
+/**
+ * Aether/s the next thread on tier `i` would add, before the global multiplier.
+ * Exact: the tier's live output scales by (next multiplier / current multiplier),
+ * so the marginal gain is output x (next - now) / now. This is the routing
+ * observable: the player and the bot both read it before spinning.
+ */
+export function spindleNextGain(state, i) {
+  assertGenerator(i);
+  const level = spindleLevel(state, i);
+  const steps = 1 + capacitorSteps(state, i);
+  const next = D(1).add(D(C.SPINDLE_POWER * (level + 1) * steps));
+  const now = spindleMult(state, i);
+  return genAetherOutput(state, i).mul(next.sub(now)).div(now);
 }
 
 /** Total installed Capacitor levels across all tiers. */
@@ -3282,6 +3375,8 @@ const UNLOCK_RULES = [
   { id: "loomshards", label: "Loomshards", need: "reach Aetheric Loom",
     when: (s) => s.loom > 0 || s.loomshardTotal.gt(0) || s.loomshards.gt(0) },
   { id: "loomEdicts", label: "Loom Edicts", need: "earn Loomshards", sameAs: "loomshards" },
+  { id: "spindle", label: "Aetheric Spindle", need: "reach Aetheric Loom",
+    when: (s) => s.loom > 0 || s.loomshardTotal.gt(0) || s.loomshards.gt(0) },
   { id: "capacitance", label: "Aetheric Capacitance", need: "weave 25 rules",
     when: (s) => s.weaves >= C.CAPACITANCE_UNLOCK_WEAVES },
   { id: "harmonics", label: "Aetheric Harmonics", need: "charge your first Capacitor",
@@ -4480,6 +4575,7 @@ export function createState(now = Date.now()) {
     verdicts: new Array(C.ESCHATON_VERDICTS.length).fill(0),
     firmamentEdicts: new Array(C.FIRMAMENT_EDICTS.length).fill(0),
     loomEdicts: new Array(C.LOOM_EDICTS.length).fill(0),
+    spindles: new Array(C.GEN_COUNT).fill(0),
     capacitors: new Array(C.GEN_COUNT).fill(0),
     harmonics: new Array(C.HARMONICS.length).fill(0),
     convection: new Array(C.GEN_COUNT).fill(0),

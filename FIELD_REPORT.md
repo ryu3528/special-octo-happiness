@@ -1,6 +1,95 @@
 # Aetherbound expansion field report
 
-## Expansion 47 — Aetheric Recurrence (counted-turn testimony for the deep crowns) (current)
+## Expansion 49 — Aetheric Spindle (Loomshard threads after the Loom) (current)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion49.test.js`).**
+
+### (a) Files read and documentation delta
+
+Read in this pass: repository tree and `package.json`; `ARCHITECTURE.md` (full), `FIELD_REPORT.md` (Expansion 47 and 48 sections, the Expansion 45 and 40 debt clauses, sunset greps); `README.md` headings and the Loom-edict block; `index.html` (header tile rail); `css/style.css` (tokens, tile/row rules, reduced-motion blocks); `js/config.js` (Loom and Prism blocks, `SAVE_VERSION`); `js/engine.js` (`genAetherOutput` and the marginal-output site, the Capacitance block, Loom Edicts and `loom()`, `UNLOCK_RULES`, `createState`, `buyLiturgy`); `js/state.js` (`migrateV47`, `MIGRATIONS`, serialize, the Loom and Liturgy deserialize guards); `js/ui.js` (header fields, nav/badge/dispatch, Capacitance/Convection/Liturgy panels, `PERMANENT_ORDER`, tile toggles); `js/main.js` (the Capacitor and Liturgy actions); `tools/simulate.mjs` (flags, `manualPurchases`, report and probe blocks); `test/expansion48.test.js` (helpers and migration pattern); baseline `/tmp/sim/base24.log` (v48 24 h), enabled `/tmp/sim/s49a.log`, matched control `/tmp/sim/s49ctrl.log`. `ARCHITECTURE.md` and `README.md` were updated (save v49, Spindle paragraph, `SIM_SPINDLE=0`, Spindle README section). This section is the single canonical ledger; no `AUDIT.md` split was made.
+
+### (b) Design thesis
+
+1. **Fantasy:** the Loom leaves a bank of Loomshards that nothing can spend. The Spindle spins that bank into threads woven into one tier at a time.
+2. **Core loop delta:** a permanent, per-tier routing choice after the first Loom. A thread multiplies its tier's Aether by `1 + level × (1 + milestone steps)`, so deepening a rich tier and widening across quiet ones are genuinely different plans.
+3. **Neutral bottleneck addressed:** post-Loom starvation. The v48 baseline banks **6.373e25** Loomshards by 24 h while every Loom Edict stays at level 1 (edict level 2 costs about `1e84×` the bank). No shard sink existed past that.
+4. **Risk/reward:** every shard spent on threads is gone from the Edict track; shard prices rise `100×` per thread, so value per shard falls at every level and every milestone depth.
+5. **Presentation:** teal `--spindle` tokens, a `res-spindle` header tile with an `is-threaded` state, one Permanent row per tier showing the exact next-thread gain, and a row rail. The codename never reaches the UI.
+
+### (c) Neutral-bottleneck audit (class, before/after coupling, matched-control delta)
+
+| Class | Item | Before formula or coupling | After / root fix | Matched-control delta |
+| --- | --- | --- | --- | --- |
+| Starvation dead-zone (post-Loom) | Loomshard bank after the first Loom: no sink past Edict level 1 | Edict level `n` costs `base × 1e84^(n-1)` shards; one Loom pays `~6.4e25`, so level 2 is unaffordable forever | **New sink:** Spindle threads, `1e18 × 100^level` shards per tier, linear payoff `1 + POWER × L × (1 + steps)`; Loom Edicts unchanged (their wall is the intended earned stagnation) | Enabled: **120 threads**, **3.03e25** shards converted, **3.34e25** left banked, best tier **×29.00**, final Aether/s **1.075e3962** vs control **4.623e3959** (**×232.5**). Control matches the v48 baseline final rate exactly (4.623e3959) |
+| Routing deadlock | Which tier to invest a shard bank in | No observable marginal gain per shard | `spindleNextGain` is the exact Aether/s gain of the next thread (`output × (next − now)/now`), shown in each row and used by the bot as gain per shard | Bot spins onto the highest-gain-per-shard tier; the first thread lands at **17h 41m**, the same minute the Loom resolves |
+| Cross-tier exponent throttle (inherited from E40 → E45) | Loom Edict shard wall `1e84×` per level (`LOOM_SHARD_COST_MULT`) | Geometric shards vs. a per-Loom bank that does not grow per level | **Retained on purpose**: Edict geometry is earned stagnation and unchanged. The alternative sink is the fix for the dead bank, not a change to the wall | Edict levels stay `1,1,1,1,1,1` in both arms (same as v48 baseline) |
+| Inherited horizon (E35 → E40 → E45 → E47/E48 ledger) | Infinitude and Loom reachability in 24 h | Prior ledger (Expansion 48) says Infinitude was ×1.15 short of `1e24` lifetime Eternities | **Re-baselined, not changed.** The v48 build re-run in this pass shows Eternity #1, **Infinitude #1 at 17h 40m**, Firmament ×2 and **Aetheric Loom #1 at 17h 41m** (same in both Spindle arms). The Expansion 48 "not pulled into 24 h" sentence is superseded by this re-run; the horizon item is retired for reachability and moved to the Expansion 50 boundary for the beyond-Loom geometry | Identical deep-ladder timing enabled vs control (the Spindle changes no reset requirement, threshold or exponent) |
+| Tower-height leak | Tier output towers (Conduit/Upgrade/milestone stacking) | Inherited, not re-measured in this pass | **Open, explicit.** Not fixed here; scheduled for the Expansion 50 structural review with the Edict wall above | No regression: `NaN`/`Infinity` absent from both 24 h logs; final rates finite |
+| Observability | Marginal efficiency of the shard bank | Opaque | Row subtitle shows `Next thread +X aether/s` and shard cost; report prints threads, best ×, and shards banked | — |
+| Orphan sweep | New surface | — | All 9 new engine exports consumed outside `engine.js` (UI, main, sim or tests); every new config constant consumed; `res-spindle`/`spindleSub` resolve; one delegated action (`buy-spindle`) with a handler; `spindleMult` reused by the header, panel and sim; no duplicate price or gain formula | Full suite green; expansion 49 tests pin the wiring |
+
+No arbitrary softcap, new currency, new reset rung, duplicate primitive or engine bypass was introduced. The bot's spin policy is player policy only (best gain per shard, eight spins per pass, through the real engine); the engine is the authority for unlock, charging and effect. Structural cadence: Expansion 49 is between the 45 and 50 boundaries, so edits stayed surgical (one engine block, one ladder hook in two output sites, one save field).
+
+### (d) Bugs squashed and curves tuned
+
+- **No engine bug found** in the output path: the two tier-output sites (`genAetherOutput` and the marginal-output site) each received exactly one `spindleMult` factor; the sum of thread levels and the unlock gate were verified by tests.
+- **Precision note (test-only):** Decimal mantissa resolution cannot subtract a `1e18` shard price from a `1e30` bank; the purchase test uses a `1e20` bank. Not an engine defect.
+- **Curve choice:** `SPINDLE_POWER = 1`, `SPINDLE_SHARD_BASE = 1e18`, `SPINDLE_SHARD_MULT = 100`, `SPINDLE_MAX_LEVELS = 500`. First-pass values, set from the banked shard magnitude (`~6.4e25` after one Loom). The 24 h run converts roughly half the bank; a future tune would touch the mult/base only.
+
+### (e) New mechanic and gating
+
+- **Unlock:** `UNLOCK_RULES` entry `spindle` (`loom > 0 || loomshardTotal > 0 || loomshards > 0`). Shown as "reach Aetheric Loom" before then; the Permanent teaser and header tile stay hidden.
+- **Purchase:** `canSpindle` / `buySpindle(state, i)` charge `loomshards` only, atomically, with reasons `locked`, `max`, `cost`.
+- **Effect:** `spindleMult(state, i) = 1 + SPINDLE_POWER × level × (1 + capacitorSteps(i))`; `spindleBestMult` feeds the header; `spindleNextGain` feeds the rows and the bot.
+- **Persistence:** threads survive every reset, including Loom, like Capacitors; `loom()` verified by test not to touch `spindles`.
+- **Save:** v48 → v49 (`migrateV48` adds a zeroed `spindles` array); serialize writes it; deserialize clamps levels to `[0, SPINDLE_MAX_LEVELS]`, and clears levels and the unlock flag without positive Loomshard evidence (the Loom guard).
+
+### (f) Visual craft, disclosure and navigation
+
+- **Tokens:** `--spindle: #7fe0d0`, `--spindle-deep: #13302c` in `:root`. Header tile `.res.spindle` with `.is-threaded` gradient and glow; Permanent rows `.row[data-layer="spindle"]` with a teal rail, count colour, and `[data-threaded="1"]` wash.
+- **Motion:** `spindle-thread` keyframe animates **opacity only** on affordable rows (no layout properties); `prefers-reduced-motion: reduce` sets `animation: none` for that rule.
+- **Navigation:** `spindle` in `SECTION_TABS`, `PERMANENT_ORDER` (after Liturgy), `views`, the badge (`_spindleAffordable`), the section dispatch, and the Permanent summary. Progressive disclosure via the `spindle` unlock flag.
+- **Copy:** diegetic and short; the row and the panel both name the real payoff and price; the codename is absent from `index.html`, `js/ui.js`, `js/main.js` and `css/style.css` (test-guarded).
+- **Verification scope:** wiring and string-level DOM checks only (`test/expansion49.test.js`). **No headless browser render was run in this pass; visual layout and the shimmer are unverified** beyond CSS syntax and the reduced-motion rule.
+
+### (g) Exact test and simulation outcomes
+
+**Tests:** `npm test` → **919 / 919 pass** (908 before, +11 in `test/expansion49.test.js`). Suite wall-clock about 12 s.
+
+**Inner loop:** `node tools/simulate.mjs --fast` runs in under 1 s and exits 0; the Spindle probes are green there (linear, geometric, falling, locked-without-Loom). The newest layer reads `false` in a 15-minute run by design, because the Loom lands at 17 h 41 m.
+
+**Full 24 h run (enabled, default controls):**
+
+```
+first spindle thread  17h 41m
+spindle               threads 120 · best ×29.00 · 33.42Sp shards banked
+spindle               first thread @17h 41m · 120 spins
+loomshards            3.342e25 (lifetime 6.373e25) cycle 1
+aetheric looms (1)    #1@17h 41m
+unlock flags          67 / 67
+final aether/s        1.075e3962
+spindle newest layer exercised: true
+```
+
+**Matched control (`SIM_SPINDLE=0`, same build):** threads **0**, best ×1.00, shards banked **6.373e25**, unlock flags **67 / 67**, final aether/s **4.623e3959**, deep-ladder timing identical (Eternity, Infinitude, Loom at 17h 40–41 m), `spindle newest layer exercised: false`. Final rate equals the v48 baseline exactly, so nothing outside the Spindle moved.
+
+**Peak state reached at 24 h (enabled):** layers through **Aetheric Loom** (1), Firmaments 2 lifetime, lifetime Loomshards **6.373e25**, 120 threads, best tier ×29.00, generator tiers used 30/30.
+
+**Wall-clock:** full 24 h enabled run not separately timed (background job); the matched control took **7 m 06 s** and the v48 baseline **6 m 31 s**. The full 24 h run is still the dominant cost and is not "a few seconds"; the hot loop is Decimal-bound and was not optimised in this pass. Open tooling debt, not a balance caveat.
+
+**Extended-horizon / diagnostic proof:** none needed for the Spindle itself (reached and exercised in 24 h). The re-baselined horizon items are listed below.
+
+**Bot-policy honesty:** the spin policy maximises `spindleNextGain / shard price` with no reserve; it is a routing stand-in, not an engine bypass. Eight spins per pass bound the cost per tick.
+
+### Open items and re-baselined debt (sunset: Expansion 50)
+
+- **Loom Edict shard wall (`1e84×` per level):** kept as designed earned stagnation. Re-review at Expansion 50 with the Spindle's gain-per-shard curve as the comparator.
+- **Beyond-Loom horizon:** there is no reset rung after Loom; growth past 24 h is the Loomshard bank and the Spindle's geometric price. Re-baseline the horizon metric to Expansion 50.
+- **Tower-height leak:** inherited and not re-measured here; explicit Expansion 50 review item.
+- **Expansion 48 ledger correction:** its "Infinitude still ×1.15 short" horizon statement does not match the v48 build re-run in this pass (Infinitude #1 and Loom #1 at 17 h 40–41 m). This section supersedes it; the discrepancy is recorded rather than silently overwritten.
+- **Full 24 h wall-clock:** ~7 minutes; optimisation deferred.
+
+## Expansion 47 — Aetheric Recurrence (counted-turn testimony for the deep crowns) (historical)
 
 **Internal codename only; never rendered in the game UI (guarded by `test/expansion47.test.js`).**
 
@@ -2067,7 +2156,7 @@ Anchor levels were bought at 1h 36m and 4h 23m; the third remains honestly out o
 
 ---
 
-## Expansion 48 — Aetheric Liturgy
+## Expansion 48 — Aetheric Liturgy (previous)
 
 ### Design thesis
 

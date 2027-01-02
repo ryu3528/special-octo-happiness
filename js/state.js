@@ -1004,6 +1004,20 @@ function migrateV47(o) {
   };
 }
 
+/**
+ * v48 -> v49: add the Aetheric Spindle's per-tier thread levels. Existing
+ * fields are preserved exactly. The array starts at zero on every tier, so a
+ * pre-Spindle save begins with no threads; the Loom evidence guard in
+ * `deserialize` clears any threads a hand-edited payload claims without one.
+ */
+function migrateV48(o) {
+  return {
+    ...o,
+    v: 49,
+    spindles: new Array(C.GEN_COUNT).fill(0),
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -1046,6 +1060,7 @@ const MIGRATIONS = Object.freeze({
   42: migrateV42,
   43: migrateV43,
   44: migrateV44, 45: migrateV45, 46: migrateV46, 47: migrateV47,
+  48: migrateV48,
 });
 
 /**
@@ -1166,6 +1181,9 @@ export function serialize(state) {
     harmonics: state.harmonics.slice(),
     convection: Array.isArray(state.convection)
       ? state.convection.slice()
+      : new Array(C.GEN_COUNT).fill(0),
+    spindles: Array.isArray(state.spindles)
+      ? state.spindles.slice()
       : new Array(C.GEN_COUNT).fill(0),
     relays: state.relays.slice(),
     weaves: state.weaves,
@@ -1621,6 +1639,14 @@ export function deserialize(raw) {
     s.unlocks.loomEdicts = 0;
     s.relays[C.RELAYS.findIndex((r) => r.id === "loom")] = 0;
   }
+  // The Spindle is the post-Loom shard sink and spends only Loomshards, so it
+  // hangs from the same positive lifetime Loomshard evidence as Loom itself: a
+  // hand-edited payload cannot claim threads or the unlock flag without a real
+  // first Loom. Threads are clamped to the ladder length and the level cap.
+  s.spindles = loomEarned
+    ? safeArr(o.spindles, C.GEN_COUNT, C.SPINDLE_MAX_LEVELS)
+    : new Array(C.GEN_COUNT).fill(0);
+  if (!loomEarned) s.unlocks.spindle = 0;
   // Harmonics are earned by a Capacitor level, independently of Loom: a payload
   // with no Capacitor levels cannot own the Harmonics Relay.
   if (!harmEarned) s.relays[C.RELAYS.findIndex((r) => r.id === "harmonic")] = 0;
