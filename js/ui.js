@@ -55,6 +55,7 @@ const EXPANSIONS = [
   { name: "Aetheric Palimpsest", tag: "Upgrade echo", desc: "Each Convergence echoes a bounded slice of the outgoing run's Upgrade depth into the next run, so late-run inscription is a timing choice, not a loss.", unlock: "palimpsest" },
   { name: "Aetheric Residue", tag: "Charge residue", desc: "Each Convergence leaves a bounded slice of the outgoing Amplifier charge in the vessel, so charging before the turn deepens the next run.", unlock: "residue" },
   { name: "Aetheric Reliquary", tag: "Live testimony", desc: "Elect one running tier as the Relic; its live milestone weight multiplies every deep crown's prestige until the next reset silences it.", unlock: "reliquary" },
+  { name: "Aetheric Chronicle", tag: "Banked testimony", desc: "The permanent epoch ledger of unbroken runs multiplies every deep crown's prestige, and no reset can silence a banked record.", unlock: "chronicle" },
   { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth is the Crown voice of Synthesis. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
   { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth is the Depth voice of Synthesis. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
@@ -208,6 +209,10 @@ const HEADER_FIELDS = [
     `×${fmt(E.reliquaryPrestige(s))}` },
   { key: "reliquarySub", node: "reliquarySub", group: "res-reliquary", unlock: "reliquary", value: (s) =>
     `L${fmtInt(E.reliquaryLevel(s))} · T${fmtInt(E.relicTierOf(s))} ${C.GENERATORS[E.relicTierOf(s) - 1].name} · ${fmtInt(E.relicSteps(s))} steps` },
+  { key: "chronicle", node: "chronicle", group: "res-chronicle", unlock: "chronicle", value: (s) =>
+    `×${fmt(E.chroniclePrestige(s))}` },
+  { key: "chronicleSub", node: "chronicleSub", group: "res-chronicle", unlock: "chronicle", value: (s) =>
+    `L${fmtInt(E.chronicleLevel(s))} · ${fmtInt(E.continuanceEpochs(s))} epochs banked` },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -695,6 +700,7 @@ export class UI {
       palimpsestTile: byId("res-palimpsest"),
       residueTile: byId("res-residue"),
       reliquaryTile: byId("res-reliquary"),
+      chronicleTile: byId("res-chronicle"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -863,6 +869,9 @@ export class UI {
     if (this.el.reliquaryTile) {
       this.el.reliquaryTile.classList.toggle("is-kept", E.reliquaryLevel(s) > 0 && E.relicSteps(s) > 0);
     }
+    if (this.el.chronicleTile) {
+      this.el.chronicleTile.classList.toggle("is-chronicled", E.chronicleLevel(s) > 0 && E.continuanceEpochs(s) > 0);
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -927,6 +936,7 @@ export class UI {
       palimpsest: () => this._palimpsest(),
       residue: () => this._residue(),
       reliquary: () => this._reliquary(),
+      chronicle: () => this._chronicle(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1133,6 +1143,7 @@ export class UI {
       { id: "palimpsest", label: "Palimpsest", unlock: "palimpsest" },
       { id: "residue", label: "Residue", unlock: "residue" },
       { id: "reliquary", label: "Reliquary", unlock: "reliquary" },
+      { id: "chronicle", label: "Chronicle", unlock: "chronicle" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1212,6 +1223,7 @@ export class UI {
     if (id === "palimpsest") return E.canPalimpsest(s) ? "1" : "";
     if (id === "residue") return E.canResidue(s) ? "1" : "";
     if (id === "reliquary") return E.canReliquary(s) ? "1" : "";
+    if (id === "chronicle") return E.canChronicle(s) ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1265,6 +1277,7 @@ export class UI {
     if (section === "palimpsest") return nav + this._palimpsest();
     if (section === "residue") return nav + this._residue();
     if (section === "reliquary") return nav + this._reliquary();
+    if (section === "chronicle") return nav + this._chronicle();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2737,6 +2750,51 @@ export class UI {
       })}`;
   }
 
+  _chronicle() {
+    const s = this.state;
+    if (!this._unlocked("chronicle")) {
+      return `<h2>Aetheric Chronicle</h2>${row({
+        title: "Aetheric Chronicle",
+        count: "Locked",
+        desc: "Let the banked record of unbroken runs speak for every deep crown.",
+        subs: [
+          "Progress · the first Zenith has not yet been reached",
+          E.unlockNeed("chronicle") + ". The ledger is permanent: no reset silences a banked epoch.",
+        ],
+        locked: true,
+        parts: { layer: "chronicle" },
+      })}`;
+    }
+    const level = E.chronicleLevel(s);
+    const epochs = E.continuanceEpochs(s);
+    const prestige = E.chroniclePrestige(s);
+    const nextPrestige = D(1).add(D(C.CHRONICLE_POWER * (level + 1) * epochs));
+    const cost = E.chronicleCost(s);
+    const can = E.canChronicle(s);
+    return `<h2>Aetheric Chronicle <span class="count">×${fmt(prestige)} prestige</span></h2>
+      <p class="hint">The Reliquary testifies from what is <strong>live</strong>; the Chronicle testifies from what is <strong>banked</strong>. Every unbroken Convergence writes epochs into Continuance's permanent ledger, and those banked epochs now multiply the prestige of Zenith and every crown above it by <strong>×${fmt(prestige)}</strong> right now. No deep reset can silence the ledger — it only grows — so banking epochs before a crown turn makes that turn speak louder. The price is Aether and banked Zeniths, so inscribing competes with Zenith Decrees and Reliquary consecration in the same window.</p>
+      ${row({
+        title: "The ledger testifies",
+        count: `${fmtInt(epochs)} epochs banked`,
+        desc: `×${fmt(prestige)} on Zenith and every deeper prestige reward · each level adds ×${fmt(C.CHRONICLE_POWER)} per banked epoch`,
+        subs: [
+          `Next level would testify at ×${fmt(nextPrestige)} while the ledger stands at ${fmtInt(epochs)} epochs`,
+          "Epochs are banked by completing unbroken Convergence runs with Continuance wards installed; the voice survives the reset it enlarges.",
+        ],
+        afford: level > 0 && epochs > 0,
+        parts: { layer: "chronicle", chronicled: level > 0 && epochs > 0 ? 1 : 0 },
+      })}
+      ${row({
+        title: "Deepen the chronicle",
+        count: `Level ${fmtInt(level)} → ${fmtInt(level + 1)}`,
+        desc: "Each level reads the whole banked ledger again. Geometric prices outrun a linear voice, so size the inscription to the turn.",
+        subs: [`Next level · ${fmt(cost.aether)} Aether and ${fmt(cost.zeniths)} banked Zeniths (both charged together)`],
+        afford: can,
+        actions: `<button data-action="buy-chronicle" ${can ? "" : "disabled"}>Inscribe ${fmtInt(level + 1)}</button>`,
+        parts: { layer: "chronicle", chronicled: level > 0 && epochs > 0 ? 1 : 0 },
+      })}`;
+  }
+
   _ephemeris() {
     const s = this.state;
     if (!this._unlocked("ephemeris")) {
@@ -3122,6 +3180,16 @@ export class UI {
         parts: { layer: "reliquary" },
       });
     }
+    if (this._unlocked("chronicle")) {
+      h += row({
+        title: "Aetheric Chronicle",
+        subs: [
+          `${fmtInt(E.chronicleLevel(s))} levels · ${fmtInt(E.continuanceEpochs(s))} epochs banked`,
+          `×${fmt(E.chroniclePrestige(s))} on Zenith and deeper prestige rewards`,
+        ],
+        parts: { layer: "chronicle" },
+      });
+    }
     if (this._unlocked("tethers")) {
       h += row({
         title: "Aetheric Tethers",
@@ -3156,7 +3224,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "reliquary", "tides", "tethers", "capacitance",
+  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "reliquary", "chronicle", "tides", "tethers", "capacitance",
   "vigil", "constellation", "meridian", "reservoir", "synthesis",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",

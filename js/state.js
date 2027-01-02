@@ -167,6 +167,8 @@
  *    inscriptions, wards, epochs, focus and every other field carry over.
  *  - v45 adds the Aetheric Reliquary's permanent `reliquary` counter and the
  *    elected `relicTier` at zero/one; every other field carries over.
+ *  - v46 adds the Aetheric Chronicle's permanent `chronicle` counter at zero;
+ *    every other field carries over.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -952,6 +954,19 @@ function migrateV44(o) {
   };
 }
 
+/**
+ * v45 -> v46: add the Chronicle counter. Existing reliquary levels, epochs,
+ * wards, relays and every other field are preserved; no level is granted by
+ * a migration.
+ */
+function migrateV45(o) {
+  return {
+    ...o,
+    v: 46,
+    chronicle: 0,
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -993,7 +1008,7 @@ const MIGRATIONS = Object.freeze({
   41: migrateV41,
   42: migrateV42,
   43: migrateV43,
-  44: migrateV44,
+  44: migrateV44, 45: migrateV45,
 });
 
 /**
@@ -1151,6 +1166,7 @@ export function serialize(state) {
     residue: state.residue,
     reliquary: state.reliquary,
     relicTier: state.relicTier,
+    chronicle: state.chronicle,
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -1482,6 +1498,13 @@ export function deserialize(raw) {
     ? relicChoice
     : 1;
   if (!reliquaryEarnedNow) s.unlocks.reliquary = 0;
+  // Chronicle levels hang from the same earned deep crown as the Reliquary:
+  // the relic evidence above is direct proof, while a lone disclosure flag
+  // cannot mint levels. Claims without a crown are dropped.
+  s.chronicle = reliquaryEarnedNow
+    ? Math.min(C.CHRONICLE_MAX_LEVELS, safeInt(o.chronicle, Number.MAX_SAFE_INTEGER))
+    : 0;
+  if (!reliquaryEarnedNow) s.unlocks.chronicle = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

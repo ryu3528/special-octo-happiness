@@ -2576,6 +2576,76 @@ export function buyReliquary(state) {
   return { ok: true, cost };
 }
 
+// ---- Aetheric Chronicle (banked-epoch testimony for the deep crowns) -------
+//
+// The Reliquary reads a live, run-scoped driver (the elected tier's milestone
+// steps) and is silenced by every deep reset until the tier is rebuilt. The
+// Chronicle reads the opposite kind of driver: Continuance's permanent epoch
+// ledger, which banks one entry per unbroken Convergence run and survives
+// every reset. Inscribing levels lets that banked ledger multiply the
+// prestige gained from Zenith and every rung above it, so banking epochs
+// before a crown turn enlarges the crown itself. Levels are dual-priced in
+// Aether and banked Zeniths (which Eternity wipes), so pledging before the
+// turn competes with Zenith Decrees and Reliquary consecration.
+
+/** Persisted disclosure plus the real earned prerequisite for spending. */
+export function chronicleUnlocked(state) {
+  return reliquaryEarned(state) || !!(state.unlocks && state.unlocks.chronicle);
+}
+
+/** Installed Chronicle levels, tolerant of short or tampered saves. */
+export function chronicleLevel(state) {
+  return Math.min(C.CHRONICLE_MAX_LEVELS, safeCounter(state.chronicle));
+}
+
+/**
+ * Prestige multiplier applied to Zenith and every deeper reset reward.
+ * Linear in installed levels and the already-clamped epoch ledger, so it
+ * can never bootstrap itself or break the threshold-derived reward
+ * invariant. Mirrors `continuanceEpochMult`: a forged ledger without the
+ * Continuance disclosure behind it testifies nothing.
+ */
+export function chroniclePrestige(state) {
+  if (!reliquaryEarned(state) || !continuanceUnlocked(state)) return Decimal.ONE;
+  const level = chronicleLevel(state);
+  if (level === 0) return Decimal.ONE;
+  const epochs = continuanceEpochs(state);
+  if (epochs <= 0) return Decimal.ONE;
+  return D(1).add(D(C.CHRONICLE_POWER * level * epochs));
+}
+
+/** Geometric dual price of the next Chronicle level. */
+export function chronicleCost(state) {
+  const level = chronicleLevel(state);
+  return {
+    aether: D(C.CHRONICLE_AETHER_BASE).mul(D(C.CHRONICLE_AETHER_MULT).pow(level)),
+    zeniths: D(C.CHRONICLE_ZENITH_BASE).mul(D(C.CHRONICLE_ZENITH_MULT).pow(level)),
+  };
+}
+
+export function canChronicle(state) {
+  if (!reliquaryEarned(state)) return false;
+  if (chronicleLevel(state) >= C.CHRONICLE_MAX_LEVELS) return false;
+  const cost = chronicleCost(state);
+  return state.aether.gte(cost.aether) && state.zeniths.gte(cost.zeniths);
+}
+
+/** Charge one level atomically in Aether and banked Zeniths. */
+export function buyChronicle(state) {
+  if (!reliquaryEarned(state)) return { ok: false, reason: "locked" };
+  if (chronicleLevel(state) >= C.CHRONICLE_MAX_LEVELS) return { ok: false, reason: "max" };
+  const cost = chronicleCost(state);
+  if (state.aether.lt(cost.aether) || state.zeniths.lt(cost.zeniths)) {
+    return { ok: false, reason: "cost" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "zeniths", cost.zeniths);
+  state.chronicle = chronicleLevel(state) + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.chronicle = 1;
+  return { ok: true, cost };
+}
+
 // ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
 // A reset arms exactly one slot. `buyImprint` spends the current threshold and
 // consumes that slot, so a rich bank cannot sweep several events without resets.
@@ -2945,6 +3015,8 @@ const UNLOCK_RULES = [
   { id: "residue", label: "Aetheric Residue", need: `inscribe ${C.RESIDUE_UNLOCK_PALIMPSEPT} Palimpsest levels`,
     when: (s) => residueUnlocked(s) },
   { id: "reliquary", label: "Aetheric Reliquary", need: "reach Zenith once",
+    when: (s) => reliquaryEarned(s) },
+  { id: "chronicle", label: "Aetheric Chronicle", need: "reach Zenith once",
     when: (s) => reliquaryEarned(s) },
   { id: "tides", label: "Aetheric Tides", need: "Unbind once",
     when: (s) => s.unbind >= C.TIDES_UNLOCK_UNBIND ||
@@ -3998,6 +4070,7 @@ export function zenithGain(state) {
     .mul(loomEdictMods(state).prestige)
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
+    .mul(chroniclePrestige(state))
     .floor();
 }
 
@@ -4040,6 +4113,7 @@ export function eternityGain(state) {
     .mul(tenetMods(state).eternity)
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
+    .mul(chroniclePrestige(state))
     .floor();
 }
 
@@ -4082,6 +4156,7 @@ export function infinitudeGain(state) {
     .mul(sigilMods(state).infinitude)
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
+    .mul(chroniclePrestige(state))
     .floor();
 }
 
@@ -4159,6 +4234,7 @@ export function createState(now = Date.now()) {
     residue: 0,
     reliquary: 0,
     relicTier: 1,
+    chronicle: 0,
     unbind: 0,
     realize: 0,
     confluence: 0,
@@ -4658,6 +4734,7 @@ export function paragonGain(state) {
     .mul(sealMods(state).paragon)
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
+    .mul(chroniclePrestige(state))
     .floor();
 }
 
@@ -4749,6 +4826,7 @@ export function apexGain(state) {
     .mul(mandateMods(state).apex)
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
+    .mul(chroniclePrestige(state))
     .floor();
 }
 
@@ -4842,6 +4920,7 @@ export function ultimaGain(state) {
     .mul(crestMods(state).ultima)
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
+    .mul(chroniclePrestige(state))
     .floor();
 }
 
@@ -4938,6 +5017,7 @@ export function pinnacleGain(state) {
     .mul(crownMods(state).pinnacle)
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
+    .mul(chroniclePrestige(state))
     .floor();
 }
 
@@ -5037,6 +5117,7 @@ export function summitGain(state) {
     .mul(mirrorMods(state).summit)
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
+    .mul(chroniclePrestige(state))
     .floor();
 }
 
@@ -5140,6 +5221,7 @@ export function horizonGain(state) {
     .mul(verdictMods(state).horizon)
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
+    .mul(chroniclePrestige(state))
     .floor();
 }
 
@@ -5246,6 +5328,7 @@ export function eschatonGain(state) {
     .mul(firmamentEdictMods(state).eschaton)
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
+    .mul(chroniclePrestige(state))
     .floor();
 }
 
@@ -5345,6 +5428,7 @@ export function firmamentGain(state) {
     .mul(loomEdictMods(state).firmament)
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
+    .mul(chroniclePrestige(state))
     .floor();
 }
 
@@ -5401,6 +5485,7 @@ export function loomGain(state) {
     .mul(mods.prestige)
     .mul(vigilThunder(state))
     .mul(reliquaryPrestige(state))
+    .mul(chroniclePrestige(state))
     .floor();
 }
 

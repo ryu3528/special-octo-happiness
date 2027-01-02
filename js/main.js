@@ -391,6 +391,14 @@ const ui = new UI(state, {
     else if (r.reason === "max") ui.toast("The Reliquary is complete");
     else ui.toast("Need more Aether and banked Zeniths");
   },
+  "buy-chronicle": () => {
+    const r = E.buyChronicle(state);
+    if (r.ok) {
+      ui.toast(`Chronicle inscribed ${E.chronicleLevel(state)}: ${E.continuanceEpochs(state)} banked epochs testify ×${fmt(E.chroniclePrestige(state))} on deep prestige`);
+    } else if (r.reason === "locked") ui.toast("The Chronicle opens at your first Zenith");
+    else if (r.reason === "max") ui.toast("The Chronicle is complete");
+    else ui.toast("Need more Aether and banked Zeniths");
+  },
   "elect-relic": (d) => {
     const tier = Number(d.tier);
     const r = E.setRelicTier(state, tier);
