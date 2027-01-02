@@ -145,6 +145,11 @@
  *    counts, so older saves simply build the pattern from whatever ladder they
  *    still hold. A payload without Confluence, an Aeon record or the disclosure
  *    flag has its Lens ladder cleared on load.
+ *  - v38 adds the Aetheric Meridian's permanent `meridian` counter. The crown
+ *    itself is never stored: the crowned tier is derived from live unit
+ *    counts, so older saves simply crown whatever peak they still hold. A
+ *    payload without Apotheosis, a Luminary record or the disclosure flag has
+ *    its Meridian ladder cleared on load.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -826,6 +831,15 @@ function migrateV36(o) {
   };
 }
 
+/** v37 -> v38: add the Aetheric Meridian's permanent level ladder. */
+function migrateV37(o) {
+  return {
+    ...o,
+    v: 38,
+    meridian: 0,
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -860,6 +874,7 @@ const MIGRATIONS = Object.freeze({
   34: migrateV34,
   35: migrateV35,
   36: migrateV36,
+  37: migrateV37,
 });
 
 /**
@@ -947,6 +962,7 @@ export function serialize(state) {
     vigilLit: state.vigilLit,
     umbral: state.umbral,
     lenses: state.lenses,
+    meridian: state.meridian,
     unbind: state.unbind,
     realize: state.realize,
     confluence: state.confluence,
@@ -1260,6 +1276,17 @@ export function deserialize(raw) {
     s.aeonTotal.gt(0) || s.aeons.gt(0);
   s.lenses = constellationEarned ? safeInt(o.lenses, C.CONSTELLATION_MAX_LENSES) : 0;
   if (!constellationEarned) s.unlocks.constellation = 0;
+  // The Meridian is earned by the first Apotheosis. A persisted disclosure flag
+  // is evidence (a deeper reset wipes both the Apotheosis counter and the
+  // Luminary records, but never the flag), and so is any Luminary record; the
+  // flag is set by the engine at the instant of the first Apotheosis. Its only
+  // persisted field is the level ladder (the crowned tier itself is derived
+  // from live unit counts), so a payload with none of those cannot claim
+  // charged levels, and an earned ladder is clamped to the bounded maximum.
+  const meridianEarned = s.apotheosis >= C.MERIDIAN_UNLOCK_APOTHEOSIS ||
+    s.luminaryTotal.gt(0) || s.luminaries.gt(0) || !!(s.unlocks && s.unlocks.meridian);
+  s.meridian = meridianEarned ? safeInt(o.meridian, C.MERIDIAN_MAX_LEVELS) : 0;
+  if (!meridianEarned) s.unlocks.meridian = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

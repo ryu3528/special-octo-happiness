@@ -355,6 +355,13 @@ const ui = new UI(state, {
     else if (r.reason === "max") ui.toast("The lens ladder is complete");
     else ui.toast("Need more aether");
   },
+  "buy-meridian": () => {
+    const r = E.buyMeridian(state);
+    if (r.ok) ui.toast(`Meridian level charged: crown depth ×${fmt(E.meridianMult(state))} on all Aether`);
+    else if (r.reason === "locked") ui.toast("The Meridian opens at your first Apotheosis");
+    else if (r.reason === "max") ui.toast("The Meridian ladder is complete");
+    else ui.toast("Need more aether");
+  },
   "route-prism": (d) => {
     const i = Number(d.i);
     const r = E.routePrism(state, i);

@@ -49,6 +49,7 @@ const EXPANSIONS = [
   { name: "Aetheric Prisms", tag: "Cross-tier routing", desc: "Route one source tier's Flux into the next tier as Aether; switching routes changes the whole economy.", unlock: "prisms" },
   { name: "Aetheric Vigil", tag: "Dark watch", desc: "Keep a dark watch: Aether dims while the kept seconds raise the Thunder that Apotheosis and every rung above it pays.", unlock: "vigil" },
   { name: "Aetheric Constellation", tag: "Breadth pattern", desc: "Every tier that stays inside one band of the brightest running tier is a star; lit stars are weighted by tier and stack depth and multiply all Aether.", unlock: "constellation" },
+  { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth spills into all Aether. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
   { name: "Confluence", tag: "Aeon cycle", desc: "This reset grants Aeons; Edicts spend Aether and Aeons for permanent growth.", unlock: "aeons" },
   { name: "Apotheosis", tag: "Luminary cycle", desc: "This reset grants Luminaries; Accords spend Aether and Luminaries for permanent growth.", unlock: "luminaries" },
@@ -160,6 +161,14 @@ const HEADER_FIELDS = [
     `×${fmt(E.constellationMult(s))}` },
   { key: "constellationSub", node: "constellationSub", group: "res-constellation", unlock: "constellation", value: (s) =>
     `${fmtInt(E.constellationStars(s))}/${C.GEN_COUNT} stars` },
+  { key: "meridian", node: "meridian", group: "res-meridian", unlock: "meridian", value: (s) =>
+    `×${fmt(E.meridianMult(s))}` },
+  { key: "meridianSub", node: "meridianSub", group: "res-meridian", unlock: "meridian", value: (s) => {
+    const tier = E.meridianTier(s);
+    return tier >= 0
+      ? `${C.GENERATORS[tier].name || `Tier ${tier + 1}`} · depth ${fmt(E.meridianDepth(s))}`
+      : "uncrowned";
+  } },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -639,6 +648,7 @@ export class UI {
       readiness: byId("readiness"),
       vigilTile: byId("res-vigil"),
       constellationTile: byId("res-constellation"),
+      meridianTile: byId("res-meridian"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -771,6 +781,11 @@ export class UI {
         "is-full", E.constellationStars(s) === C.GEN_COUNT
       );
     }
+    // Same rule for the meridian tile: a crowned peak gets the tint, an
+    // uncrowned ladder stays plain, and neither costs a rebuild.
+    if (this.el.meridianTile) {
+      this.el.meridianTile.classList.toggle("is-crowned", E.meridianTier(s) >= 0);
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -827,6 +842,7 @@ export class UI {
       breach: () => this._breach(),
       vigil: () => this._vigil(),
       constellation: () => this._constellation(),
+      meridian: () => this._meridian(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1025,6 +1041,7 @@ export class UI {
       { id: "breach", label: "Breach", unlock: "breach" },
       { id: "vigil", label: "Vigil", unlock: "vigil" },
       { id: "constellation", label: "Constellation", unlock: "constellation" },
+      { id: "meridian", label: "Meridian", unlock: "meridian" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1089,6 +1106,9 @@ export class UI {
       }
       return "";
     }
+    // The Meridian badge lights when a level is chargeable: that is the one
+    // moment the layer needs a decision from the player.
+    if (id === "meridian") return E.canMeridian(s) ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1134,6 +1154,7 @@ export class UI {
     if (section === "breach") return nav + this._breach();
     if (section === "vigil") return nav + this._vigil();
     if (section === "constellation") return nav + this._constellation();
+    if (section === "meridian") return nav + this._meridian();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -1162,6 +1183,10 @@ export class UI {
         starBrightest = Math.max(starBrightest, Number(s.gens[i]) || 0);
       }
     }
+    // Once the Meridian is earned, the crowned tier states its place on the
+    // peak: routing for the crown should never require opening a second panel.
+    const crownTier = this._unlocked("meridian") ? E.meridianTier(s) : -1;
+    const crownDepth = crownTier >= 0 ? E.meridianDepth(s) : 0;
     for (let i = 0; i < C.GEN_COUNT; i++) {
       const g = C.GENERATORS[i];
       const cost = E.genUnitCost(s, i);
@@ -1189,6 +1214,9 @@ export class UI {
             : `★ dim · ${fmtInt(need)} unit${need === 1 ? "" : "s"} short of the ${fmtInt(threshold)}-unit band`
           : `★ unlit · ${fmtInt(threshold)} units would join the band`;
       }
+      const crownLine = crownTier >= 0 && i === crownTier
+        ? `♛ crowned peak · depth ${fmt(crownDepth)} spills into all Aether`
+        : "";
       h += row({
         title: `${g.name}`,
         count: `x${fmtInt(s.gens[i])}`,
@@ -1198,6 +1226,7 @@ export class UI {
           nextLine,
           heatLine,
           starLine,
+          crownLine,
         ],
         parts: heat > 0 ? { layer: "overdrive" } : {},
         afford,
@@ -2277,6 +2306,104 @@ export class UI {
       ${lensRow}`;
   }
 
+  _meridian() {
+    const s = this.state;
+    if (!this._unlocked("meridian")) {
+      return `<h2>Aetheric Meridian</h2>${row({
+        title: "Aetheric Meridian",
+        count: "Locked",
+        desc: "Your first Apotheosis reveals the meridian. The brightest running tier is crowned, and its stack depth spills into all Aether.",
+        subs: [
+          `Progress · ${fmtInt(Math.min(s.apotheosis || 0, C.MERIDIAN_UNLOCK_APOTHEOSIS))}/${C.MERIDIAN_UNLOCK_APOTHEOSIS} Apotheosis`,
+          "Nothing about the crown is stored: the crowned tier is derived from the unit counts you hold right now, so a reset uncrowns the peak and every run crowns it again.",
+        ],
+        locked: true,
+        parts: { layer: "meridian" },
+      })}`;
+    }
+    const tier = E.meridianTier(s);
+    const depth = E.meridianDepth(s);
+    const mult = E.meridianMult(s);
+    const levels = E.meridianLevels(s);
+    const maxed = levels >= C.MERIDIAN_MAX_LEVELS;
+    const tierName = tier >= 0 ? (C.GENERATORS[tier].name || `Tier ${tier + 1}`) : null;
+    // The next crown move: the deepest-stacked tier that is not yet crowned,
+    // and what it would take to crown it. This is the Meridian's one routing
+    // decision, priced the same way the engine prices it.
+    let nextTier = -1;
+    let nextNeed = 0;
+    let nextDepth = 0;
+    let brightest = 0;
+    for (let i = 0; i < C.GEN_COUNT; i++) brightest = Math.max(brightest, Number(s.gens[i]) || 0);
+    if (tier >= 0) {
+      for (let i = 0; i < C.GEN_COUNT; i++) {
+        if (i === tier) continue;
+        const d = 1 + E.convectionDepth(s, i);
+        if (d <= depth) continue;
+        const need = Math.max(1, brightest - (Number(s.gens[i]) || 0) + 1);
+        if (nextTier < 0 || d > nextDepth) {
+          nextTier = i;
+          nextNeed = need;
+          nextDepth = d;
+        }
+      }
+    }
+    let nextRow = "";
+    if (nextTier >= 0) {
+      const count = Number(s.gens[nextTier]) || 0;
+      const cost = E.genBulkCost(s, nextTier, nextNeed);
+      const afford = s.aether.gte(cost);
+      const multAfter = 1 + C.MERIDIAN_POWER * levels * nextDepth;
+      nextRow = row({
+        title: `Deeper peak · ${C.GENERATORS[nextTier].name || `Tier ${nextTier + 1}`}`,
+        count: `${fmtInt(nextNeed)} units`,
+        desc: `${fmtInt(count)} bind${count === 1 ? "s" : ""} now; ${fmtInt(nextNeed)} more take the crown. All Aether ×${fmt(mult)} → ×${fmt(multAfter)}.`,
+        subs: [
+          `Next block ${fmt(cost)} Aether · crown depth ${fmt(depth)} → ${fmt(nextDepth)}`,
+          "Crowning a deeper tier raises the band bar for the whole sky, so a peak rush can dim stars the tail already earned.",
+        ],
+        afford,
+        actions: `<button data-action="buy-gen" data-i="${nextTier}"${afford ? "" : " disabled"}>Buy unit</button>`,
+        parts: { layer: "meridian", crown: nextTier, dim: 1 },
+      });
+    }
+    const levelCost = E.meridianCost(s);
+    const levelRow = row({
+      title: "Meridian level",
+      count: `Level ${fmtInt(levels)}/${fmtInt(C.MERIDIAN_MAX_LEVELS)}`,
+      desc: maxed
+        ? `The crown's depth is fully spilled into all Aether. The Meridian ladder is complete.`
+        : `Deepens the crown's spill from ×${fmt(mult)} to ×${fmt(1 + C.MERIDIAN_POWER * (levels + 1) * depth)} at the current depth.`,
+      subs: [
+        maxed ? "Maxed" : `Next level ${fmt(levelCost)} Aether · paid from the primary currency only`,
+        "The level never writes a count, a tier or a multiplier: the peak it crowns still has to be paid for on the generator ladder it sits on.",
+      ],
+      afford: !maxed && E.canMeridian(s),
+      actions: maxed
+        ? ""
+        : `<button data-action="buy-meridian"${E.canMeridian(s) ? "" : " disabled"}>Charge level</button>`,
+      parts: { layer: "meridian", level: levels },
+    });
+    return `<h2>Aetheric Meridian <span class="count">×${fmt(mult)}</span></h2>
+      <p class="hint">The meridian is a <strong>peak</strong>, not a pattern. The brightest running tier is crowned, and its stack depth — one plus its own Upgrade/Conduit depth — spills into all Aether, scaled by your Meridian level: <strong>1 + ${C.MERIDIAN_POWER} × level × depth</strong>.</p>
+      <p class="hint">Two moves pull against each other: crowning a deeper tier pours units into the head and raises the band bar for the whole sky, while spreading units to keep the stars lit leaves the crown on a shallow peak. The crown is derived from live counts, so any reset uncrowns the peak — and Convection deepens the crown without touching its count.</p>
+      ${row({
+        title: tierName ? `♛ ${tierName} · crowned peak` : "Uncrowned peak",
+        count: `Aether ×${fmt(mult)}`,
+        desc: tierName
+          ? `Crown depth ${fmt(depth)} · Meridian level ${fmtInt(levels)}/${fmtInt(C.MERIDIAN_MAX_LEVELS)} · brightest tier holds ${fmtInt(brightest)} units`
+          : "No tier is running, so no peak is crowned. Buy a unit to crown the first peak.",
+        subs: [
+          "The crown pays for stack depth once; its unit price keeps climbing, so value per price falls as the ladder deepens.",
+          "One more unit of the crowned tier is neutral: the crown only moves when a unit takes the peak from it.",
+        ],
+        afford: tier >= 0,
+        parts: { layer: "meridian", crown: tier >= 0 ? tier : -1, crowned: tier >= 0 ? 1 : 0 },
+      })}
+      ${nextRow}
+      ${levelRow}`;
+  }
+
   _shop(section) {
     const s = this.state;
     const def = SHOP_BY_SECTION[section];
@@ -2561,7 +2688,7 @@ export class UI {
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
   "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "tides", "tethers", "capacitance",
-  "vigil", "constellation",
+  "vigil", "constellation", "meridian",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",
   "seals", "mandates", "crests", "crowns", "mirrors", "verdicts",

@@ -1,6 +1,79 @@
 # Aetherbound expansion field report
 
-## Expansion 37 — Aetheric Constellation (breadth pattern) (current)
+## Expansion 38 — Aetheric Meridian (crowned peak) (current)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion38.test.js`).**
+
+### Design thesis
+
+1. **Fantasy:** the firmament has a *meridian*, not just a pattern. The single brightest running tier is crowned, and its stack depth spills into all Aether.
+2. **Loop delta:** purchase routing gains a *peak* target opposite the Constellation's even sky. Instead of lifting the dim tail into the band, the player concentrates on the deepest-stacked head to crown it — and the crown's depth, not its unit count, is what pays.
+3. **Neutral bottleneck addressed:** after Confluence, the Constellation's `constellationMarginal` correctly punishes head concentration (it lifts the band bar over lit tail stars), but offered **no payoff** for concentrating. Best-value concentration was only penalized. The Meridian names that peak and pays for its stack depth, so both shapes of the ladder — spread-for-stars and concentrate-for-crown — have a legible, priced reward.
+4. **Risk/reward:** concentrating dims stars (raising the band bar); spreading dilutes the crown (leaving the peak shallow). The Deep-field Lens helps stars; Meridian levels help the crown. Neither can buy the other's units.
+5. **Visual/narrative motif:** a gold crown (`♛`) on the crowned generator row, a gold meridian header tile, and a once-per-frame `is-crowned` tint — no layout animation.
+
+### (a) Files read and documentation delta
+
+Read: full mapping pass over `ARCHITECTURE.md`, `package.json`, `index.html`, `js/format.js`, `tools/serve.mjs`, `js/config.js`, `js/state.js`, `js/main.js`, `js/decimal.js`, `css/style.css`, `js/ui.js` (full), `js/engine.js` (production, `genMarginalAether`, `globalMult`, Vigil/Constellation, `UNLOCK_RULES`, `createState`/`resetRun`, reset ladder, automation/tick), `tools/simulate.mjs` (controls, `manualPurchases`, report, probes), `test/expansion37.test.js`, and `FIELD_REPORT.md` (Expansion 37 and open items). `AUDIT.md` is a historical second view; `FIELD_REPORT.md` remains the single canonical ledger, so there is no AUDIT split.
+
+`ARCHITECTURE.md` updated: `SAVE_VERSION` 38, the full Meridian paragraph (crown derivation, depth spill, `globalMult` carriage, two-sided marginal, disclosure-flag persistence, level rules), the v37→v38 migration note, the UI registry entry, and the `SIM_MERIDIAN=0` control plus the five new simulation invariants. `README.md` gained the Permanent-nav entry, the number-growth bullet, a dedicated **Aetheric Meridian** section and the new control. `FIELD_REPORT.md` gained this section; Expansion 37 is now historical.
+
+### (b) Bottleneck audit (taxonomy, root fix vs policy, control delta)
+
+| Class | Item | Before | Fix | Control delta |
+| --- | --- | --- | --- | --- |
+| Unpaid concentration | Post-Confluence head routing | `constellationMarginal` priced head concentration as a loss; no layer paid for the peak | `meridianMult` spills the crowned tier's `1 + depth` into all Aether (`1 + 0.002 × level × depth`), carried through `globalMult` and `genMarginalAether` | `SIM_MERIDIAN=0` reproduces Expansion 37's final `aether/s` **`1.849e6904`** and lifetime `3.319e8019` exactly; the enabled arm reaches **`1.476e6905`** (~×8) with identical deep milestones |
+| Hidden global feedback | Crown change ignored by purchase ranking | `genMarginalAether` priced a unit's own tier only, so taking (or losing) the crown looked free | `meridianMarginal` multiplies the marginal: neutral inside the crown or below its count, positive on a takeover (including a deeper stack winning a count tie), negative when a shallower peak dethrones a deeper one | Base-commit control `7997cb4` prints `8.390e6899`; this build prints `1.476e6905` (+5.15 orders) with identical deep milestones |
+| Disclosure lost to a deeper reset | Apotheosis→Zenith in one action batch | Zenith wipes `apotheosis`, `luminaries` and `luminaryTotal`, so a Meridian revealed on the first Apotheosis re-locked before it could ever be bought | `apotheosis` sets `unlocks.meridian` at the instant it is earned, and deserialization accepts that flag as evidence in the same way as the Vigil's flag; caught by the 24-hour run before shipping | First crown @16 h 09 m, 5/5 levels charged @16 h 09 m, `×15.90` carried at the horizon; `meridian` flag 32/56 unlocks |
+| Observability drag | The layer's own trade-offs | Nothing showed the crown, its depth, the deeper peak to chase, or the level price | Header tile, Permanent panel, generator-row crown line, section badge, six simulation probes | Probe failures print `false`; every probe is `true` in all three 24-hour arms |
+
+No softcap was added anywhere: no requirement curve, price or exponent was softened, and the newest layer adds no reset rung, currency or relay.
+
+### (c) Bugs squashed and curves tuned
+
+- **Zenith re-locking the layer (found by the 24-hour run, not by fixtures):** the first full run crowned a peak at 16 h 09 m and then reported `meridian locked until the first Apotheosis` with 0 levels charged, because Zenith #1 fired in the same batch and wiped every Apotheosis/Luminary counter before `syncUnlocks` could persist discovery. Fixed by setting `unlocks.meridian` inside `apotheosis` (mirroring `resetRun`'s Vault disclosure); the flag survives deserialization as evidence because no deeper-reset-proof counter exists for this layer.
+- **Marginal fast-path excluded a legitimate takeover:** the original `count + 1 <= crownCount` guard skipped a unit that tied the crown's count with a deeper stack (the first maximum wins ties, so that unit *does* take the crown). Tightened to `<`; pinned by `test/expansion38.test.js` ("an empty ladder never produces a depth…").
+- **Volatile Meridian ladder:** `serialize`/`deserialize` clamp `meridian` to `MERIDIAN_MAX_LEVELS` in both directions, so a hand-edited `1e6` cannot exceed the shipped ladder. A forged level claim with no Apotheosis, Luminary record or disclosure flag is cleared.
+- The level's own value curve is the tuning: `+0.002 × depth` per level against `×1e20` Aether, so the multiplier gained per decade of price falls at every level and every depth (`meridian value per level falls: true`). The probe checks marginal gain per decade, not cumulative multiplier.
+
+### (d) New mechanic and gating
+
+**Aetheric Meridian**, revealed by the first Apotheosis (`apotheosis ≥ 1`, a Luminary record, or the persisted `meridian` flag; never re-locked by a deeper reset).
+
+- `meridianTier` is the first maximum of the live running counts (first maximum wins ties); `meridianDepth = 1 + convectionDepth(state, tier)`; `globalMult` carries `1 + 0.002 × meridianLevels × meridianDepth`. Flux and Resonance are untouched.
+- Nothing about the crown is stored. Counts are recomputed on every read, so every reset that empties the ladder uncrowns the peak, Aetheric Seeds return already crowned, and Convection deepens the crown without changing its count.
+- `meridianMarginal(state, i)` prices one more unit against the peak and is multiplied into `genMarginalAether`, so relays, generator rows and the simulator rank a crown-taking unit at its true worth and a crown-losing unit at its true cost.
+- **Meridian levels:** five levels of crown-depth spill, `1e30 × 1e20^level` Aether, charged atomically from the primary currency only. A level never writes a count, a crowned tier or a multiplier.
+- `SAVE_VERSION` **38**: `meridian` is the only persisted field; `migrateV37` adds it at zero and relay ownership is untouched.
+
+### (e) Visual craft, disclosure and navigation
+
+- New token `--meridian` (#ffd27a); `.row[data-layer="meridian"]` gets a gold left border and surface gradient, `data-crowned="1"` a soft inset glow, `data-crown="1"` a brighter crown-takeover edge, and the header tile an `is-crowned` tint toggled once per frame (never a rebuild).
+- `@media (prefers-reduced-motion: reduce)` replaces the crowned tile gradient with a static tint; no layout or width/height animation anywhere.
+- Flavor is short and diegetic: "The meridian is a *peak*, not a pattern", "♛ Spark Collector · crowned peak", "♛ crowned peak · depth 4.82 spills into all Aether", "Uncrowned peak".
+- Progressive disclosure: before the first Apotheosis the panel is a locked teaser printing `0/1 Apotheosis`; the section chip, header tile and expansion strip appear only after discovery, and the section badge lights only when a level is chargeable.
+- Zero-hunt navigation: generator rows carry their own `♛ crowned peak · depth …` line once the layer is earned, so routing for the peak never needs a second panel; the Meridian panel names the next deeper stack and its unit block cost.
+
+### (f) Verification
+
+- `npm test`: **769 passed, 0 failed, 0 skipped**. New suite `test/expansion38.test.js` (27 tests) covers v37→v38 migration, inert defaults, forged-flag repair, flag-only persistence after a deeper reset, first-Apotheosis disclosure through a real `apotheosis` action, level clamping and atomicity, crown derivation and ties, exact depth/multiplier relation, reset uncrowning, tampered/negative and googology-scale inputs, both directions of the marginal, Aether-only carriage (Flux identity control), generator-ranking carriage, the stars-vs-crown tension, UI lock/earned/capped states, googology rendering and codename hygiene.
+- `node --check` on every changed JS/MJS file and `git diff --check`: clean.
+- `npm run simulate -- --fast` (900 s): exit 0, all five new invariants `true`, no `NaN`/`Infinity`.
+- **Default 24-hour run** (final build, `npm run simulate`): exit 0. Unbinding #1 at **2 h 51 m**, Realization #1 at **6 h 29 m**, Confluence #1 at **16 h 09 m**, Apotheosis #1 and Zenith #1 at **16 h 09 m**, 879 Convergences, 30/30 generator tiers, 87/87 Tethers, 2,078 Tides, 431 Prisms, 102 Breaches, 18 Imprint conversions, 5/5 Lenses, **30/30 stars** (×2.77K), **5/5 Meridian levels**, crown tier 0 at depth `1.49K`, all Aether **×15.90** (peak ×15.92), final `aether/s` **`1.476e6905`**, lifetime `3.319e8019`, 32/56 unlock flags.
+- **Matched Meridian-policy control** `SIM_MERIDIAN=0`: exit 0, identical deep milestones, lifetime `3.319e8019`, identical `aether/s` `1.849e6904`, `level 0/5`, `×1.00`. This reproduces Expansion 37's final build exactly, so the Meridian's ~×8 Aether-rate gain comes from the charged levels and their crown depth, not from a hidden change to the older layers.
+- **Matched Constellation-policy control** `SIM_CONSTELLATION=0`: exit 0, identical deep milestones, `lenses 0/5` and band ×10 while still 30/30 stars, Meridian unchanged at `5/5`, `×15.90`, `aether/s` `1.476e6905`. The two policies are cleanly separated.
+- **Matched base-commit control** (`7997cb4`, recorded in Expansion 37): exit 0, same lifetime `3.319e8019`, final `aether/s` `8.390e6899`. The newest layer therefore adds **+5.15 orders of current Aether rate** and costs no reachability.
+- The newest layer is genuinely exercised through the real `buyMeridian` action (5 charges, first @16 h 09 m), with all five invariants printing `true` in every 24-hour arm; no `NaN`, `Infinity` or `undefined` appears in any log.
+
+### (g) Open items
+
+- **Meridian level pacing at the unlock depth.** Like the Lens ladder, all five Meridian levels are affordable in the same moment at the first Apotheosis (`1e30…1e110` against a bank near `1e6952`), so the level ladder is an immediate five-step purchase rather than a paced decision. The prices are honest (geometric, falling value per level, no softcap) and the *earned* crown depth is independent of it. Re-tune the deep-ladder pacing together with Lens pacing at the **Expansion 40** structural boundary; do not paper over it with a price wall a mid-game player could never reach.
+- **The Meridian control is a policy ablation, not an engine switch.** The crown multiplier is derived from live counts, so `SIM_MERIDIAN=0` cannot zero it without falsifying the engine; the report line says so (`policy ablated, passive crown remains`) rather than implying a clean A/B.
+- **Expansion 37's open items stand unchanged:** Eternity #1 still needs `1e24` lifetime Zeniths against the `1.78e20` paid in 24 h (×5.62e3 short), Zenith #2 needs `1e69` lifetime Luminaries (48 orders beyond the first Apotheosis), and the simulator's DOM-rebuild and deep-route preparation items remain open; sunset **Expansion 40**.
+
+---
+
+## Expansion 37 — Aetheric Constellation (breadth pattern)
 
 **Internal codename only; never rendered in the game UI (guarded by `test/expansion37.test.js`).**
 

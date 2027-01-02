@@ -1,6 +1,63 @@
 # Aetherbound code audit
 
-## Expansion 37 — Aetheric Constellation and the pattern priced (current)
+## Expansion 38 — Aetheric Meridian and the peak priced (current)
+
+*Second view of the same findings recorded in `FIELD_REPORT.md`; the field report
+stays the single canonical caveat ledger.*
+
+### Read before wiring
+
+Repo tree and file sizes, `package.json`, `ARCHITECTURE.md` (full),
+`FIELD_REPORT.md` (head through Expansion 37), `README.md`, `js/config.js`,
+`js/engine.js` (production helpers, `genMarginalAether`, `globalMult`,
+`UNLOCK_RULES`, `createState`/`resetRun`, the reset ladder, automation/tick),
+`js/state.js` (version history, migrations, serialize, deserialize/sanitize),
+`js/decimal.js` + `js/format.js` (surface), `js/ui.js` (registries, permanent
+sections, generator rows, badges, header rail), `js/main.js`, `index.html`,
+`css/style.css`, `tools/simulate.mjs` and `test/expansion37.test.js`.
+
+### Findings and root fixes
+
+- **Concentration had a cost but no payoff.** The Constellation's marginal
+  correctly penalized head purchases that lifted the band bar over lit stars,
+  leaving post-Confluence concentration as an unpaid sacrifice. The Meridian
+  crowns the brightest running tier and spills `1 + depth` into all Aether, so
+  the ladder has two priced shapes: spread-for-stars and concentrate-for-crown.
+- **The crown cannot be stored, and the flag can be lost.** Both the Apotheosis
+  counter and every Luminary record are wiped by Zenith, which in the 24-hour
+  run fires in the same action batch as the first Apotheosis. The first full run
+  exposed this: a first crown at 16 h 09 m followed immediately by a re-locked
+  layer with 0 levels. `apotheosis` now sets `unlocks.meridian` at the instant
+  it is earned, and deserialization accepts that flag as evidence (the Vigil
+  precedent). A forged level claim with no counter, record or flag is still
+  cleared.
+- **Marginal honesty, including count ties.** `meridianMarginal` prices a unit
+  that takes the crown from a shallower tier as a gain and a shallower peak
+  dethroning a deeper crown as a loss; `genMarginalAether` multiplies it in.
+  The frame-budget fast path was tightened from `<=` to `<` so a deeper stack
+  winning a count tie (the first maximum wins ties) is not skipped.
+
+### Orphans, duplicates and frame budget
+
+- Export sweep across `js/` against `js/`, `tools/` and `test/`: no
+  unreferenced exports; all 10 new engine exports are consumed by UI, main,
+  simulator or tests.
+- CSS `data-layer` sweep: every layer selector in `css/style.css` matches a
+  value the UI emits; `--meridian-deep` was removed as an unused token before
+  shipping.
+- No new full-DOM path: the panel rides the existing slot patcher, the crown
+  line is a string on the existing generator row, and the header tile is one
+  class toggle per frame.
+
+### Verification
+
+`npm test` 769/769; `node --check` and `git diff --check` clean; `--fast`
+simulation exit 0 with five new invariants `true`; default 24-hour run crowns
+tier 0 at depth `1.49K`, charges 5/5 levels, carries `×15.90` and reaches
+`aether/s` `1.476e6905` against `1.849e6904` in the matched `SIM_MERIDIAN=0`
+control, with identical deep milestones and lifetime `3.319e8019`.
+
+## Expansion 37 — Aetheric Constellation and the pattern priced
 
 *Second view of the same findings recorded in `FIELD_REPORT.md`; the field report
 stays the single canonical caveat ledger.*
