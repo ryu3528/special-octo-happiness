@@ -58,6 +58,7 @@ const EXPANSIONS = [
   { name: "Aetheric Chronicle", tag: "Banked testimony", desc: "The permanent epoch ledger of unbroken runs multiplies every deep crown's prestige, and no reset can silence a banked record.", unlock: "chronicle" },
   { name: "Aetheric Recurrence", tag: "Turn testimony", desc: "Every completed Convergence is a counted turn; stitch the Recurrence and that frequency multiplies every deep crown's prestige.", unlock: "recurrence" },
   { name: "Aetheric Liturgy", tag: "Offered production", desc: "Divert a share of live Aether production onto the Censer; Eternity and every deeper crown burn that offering into the prestige reward.", unlock: "liturgy" },
+  { name: "Aetheric Spindle", tag: "Loomshard threads", desc: "Spin banked Loomshards into threads on one tier at a time; each thread multiplies that tier's Aether and costs 100x more shards than the last.", unlock: "spindle" },
   { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth is the Crown voice of Synthesis. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
   { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth is the Depth voice of Synthesis. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
@@ -219,6 +220,10 @@ const HEADER_FIELDS = [
     `×${fmt(E.recurrencePrestige(s))}` },
   { key: "recurrenceSub", node: "recurrenceSub", group: "res-recurrence", unlock: "recurrence", value: (s) =>
     `L${fmtInt(E.recurrenceLevel(s))} · ${fmtInt(E.recurrenceTurns(s))} turns counted` },
+  { key: "spindle", node: "spindle", group: "res-spindle", unlock: "spindle", value: (s) =>
+    `×${fmt(E.spindleBestMult(s))}` },
+  { key: "spindleSub", node: "spindleSub", group: "res-spindle", unlock: "spindle", value: (s) =>
+    `T${fmtInt(E.spindleLevels(s))} threads · ${fmt(s.loomshards)} shards` },
   { key: "liturgy", node: "liturgy", group: "res-liturgy", unlock: "liturgy", value: (s) =>
     `×${fmt(E.liturgyPrestige(s))}` },
   { key: "liturgySub", node: "liturgySub", group: "res-liturgy", unlock: "liturgy", value: (s) =>
@@ -713,6 +718,7 @@ export class UI {
       chronicleTile: byId("res-chronicle"),
       recurrenceTile: byId("res-recurrence"),
       liturgyTile: byId("res-liturgy"),
+      spindleTile: byId("res-spindle"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -890,6 +896,9 @@ export class UI {
     if (this.el.liturgyTile) {
       this.el.liturgyTile.classList.toggle("is-offering", E.liturgyLevel(s) > 0 && E.liturgyTitheOf(s).gt(0));
     }
+    if (this.el.spindleTile) {
+      this.el.spindleTile.classList.toggle("is-threaded", E.spindleLevels(s) > 0);
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -957,6 +966,7 @@ export class UI {
       chronicle: () => this._chronicle(),
       recurrence: () => this._recurrence(),
       liturgy: () => this._liturgy(),
+      spindle: () => this._spindle(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1166,6 +1176,7 @@ export class UI {
       { id: "chronicle", label: "Chronicle", unlock: "chronicle" },
       { id: "recurrence", label: "Recurrence", unlock: "recurrence" },
       { id: "liturgy", label: "Liturgy", unlock: "liturgy" },
+      { id: "spindle", label: "Spindle", unlock: "spindle" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1248,6 +1259,7 @@ export class UI {
     if (id === "chronicle") return E.canChronicle(s) ? "1" : "";
     if (id === "recurrence") return E.canRecurrence(s) ? "1" : "";
     if (id === "liturgy") return E.canLiturgy(s) ? "1" : "";
+    if (id === "spindle") return this._spindleAffordable() ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1304,6 +1316,7 @@ export class UI {
     if (section === "chronicle") return nav + this._chronicle();
     if (section === "recurrence") return nav + this._recurrence();
     if (section === "liturgy") return nav + this._liturgy();
+    if (section === "spindle") return nav + this._spindle();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2866,6 +2879,54 @@ export class UI {
       })}`;
   }
 
+  // ---- Aetheric Spindle ----------------------------------------------------
+
+  _spindleAffordable() {
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      if (E.canSpindle(this.state, i)) return true;
+    }
+    return false;
+  }
+
+  _spindle() {
+    const s = this.state;
+    if (!this._unlocked("spindle")) {
+      return `<h2>Aetheric Spindle</h2>${row({
+        title: "Aetheric Spindle",
+        count: "Locked",
+        desc: "Spin the Loom's unspent shards into the tiers they feed.",
+        subs: [
+          "Progress · the first Aetheric Loom has not yet been reached",
+          E.unlockNeed("spindle") + ". After it, each thread multiplies one tier's Aether for the rest of the run.",
+        ],
+        locked: true,
+        parts: { layer: "spindle" },
+      })}`;
+    }
+    const total = E.spindleLevels(s);
+    let h = `<h2>Aetheric Spindle <span class="count">${fmtInt(total)} threads</span></h2>
+      <p class="hint">Loomshards are spun into a thread on one tier at a time. Each thread multiplies that tier's Aether by <strong>1 + ${C.SPINDLE_POWER} × threads × (1 + milestone steps)</strong>. Choose the tier: a thread on the richest tier beats a thread on a quiet one, and the price is the same. Threads cost ${multLabel(C.SPINDLE_SHARD_MULT)} more shards per level, so value per shard falls, and threads survive every reset.</p>`;
+    for (let i = 0; i < C.GEN_COUNT; i++) {
+      const level = E.spindleLevel(s, i);
+      const mult = E.spindleMult(s, i);
+      const cost = E.spindleCost(s, i);
+      const afford = E.canSpindle(s, i);
+      h += row({
+        title: C.GENERATORS[i].name,
+        count: `Lv ${fmtInt(level)}`,
+        desc: `Tier output ×${fmt(mult)} from threads.`,
+        subs: [
+          `Cost: ${fmt(cost.shards)} Loomshards`,
+          `Next thread +${fmt(E.spindleNextGain(s, i))} aether/s`,
+        ],
+        afford,
+        actions: `<button data-action="buy-spindle" data-i="${i}" ${afford ? "" : "disabled"}>Spin</button>`,
+        parts: { layer: "spindle", threaded: level > 0 ? 1 : 0 },
+      });
+    }
+    return h;
+  }
+
   _liturgy() {
     const s = this.state;
     const rateNames = C.LITURGY_RATE_NAMES;
@@ -3379,7 +3440,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "reliquary", "chronicle", "recurrence", "liturgy", "tides", "tethers", "capacitance",
+  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "reliquary", "chronicle", "recurrence", "liturgy", "spindle", "tides", "tethers", "capacitance",
   "vigil", "constellation", "meridian", "reservoir", "synthesis",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",

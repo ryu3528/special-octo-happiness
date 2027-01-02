@@ -40,6 +40,8 @@
   --recurrence-deep: #3a4d1f;
   --liturgy: #ff7a59;
   --liturgy-deep: #4d1f1f;
+  --spindle: #7fe0d0;
+  --spindle-deep: #13302c;
   --loom: #ff9fdf;
   --warn: #ffb86b;
   --disabled: #3a4451;
@@ -772,4 +774,27 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   .row-actions { width: 100%; }
   .row-actions button { flex: 1; }
   .chip { max-width: 260px; }
+}
+
+/* Aetheric Spindle: teal thread rail, threaded tile and an opacity-only shimmer
+   on affordable spindles (no layout properties are animated). */
+.res.spindle .res-value { color: var(--spindle); font-variant-numeric: tabular-nums; }
+.res.spindle .res-rate { color: var(--muted); }
+.res.spindle.is-threaded {
+  background: linear-gradient(150deg, rgba(127, 224, 208, 0.14), transparent 75%);
+  border-radius: 8px;
+}
+.res.spindle.is-threaded .res-value { text-shadow: 0 0 10px rgba(127, 224, 208, 0.5); }
+.row[data-layer="spindle"] { border-left: 3px solid var(--spindle); }
+.row[data-layer="spindle"] .count { color: var(--spindle); font-variant-numeric: tabular-nums; }
+.row[data-layer="spindle"][data-threaded="1"] {
+  background: linear-gradient(90deg, var(--spindle-deep), transparent 60%);
+}
+.row[data-layer="spindle"].afford { animation: spindle-thread 3.6s ease-in-out infinite alternate; }
+@keyframes spindle-thread {
+  from { opacity: 0.86; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row[data-layer="spindle"].afford { animation: none; }
 }

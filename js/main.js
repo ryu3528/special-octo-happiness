@@ -407,6 +407,14 @@ const ui = new UI(state, {
     else if (r.reason === "max") ui.toast("The Recurrence is complete");
     else ui.toast("Need more Aether and banked Zeniths");
   },
+  "buy-spindle": (d) => {
+    const i = Number(d.i);
+    const r = E.buySpindle(state, i);
+    if (r.ok) ui.toast(`Spun: ${C.GENERATORS[i].name} ×${fmt(E.spindleMult(state, i))} on its thread`);
+    else if (r.reason === "locked") ui.toast("The Spindle opens at your first Aetheric Loom");
+    else if (r.reason === "max") ui.toast("That spindle is fully spun");
+    else ui.toast("Need more Loomshards");
+  },
   "buy-liturgy": () => {
     const r = E.buyLiturgy(state);
     if (r.ok) {

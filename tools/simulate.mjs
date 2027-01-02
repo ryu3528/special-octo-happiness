@@ -114,6 +114,13 @@ const RECURRENCE_RESERVE = 2; // keep two prices banked for generators and shops
 const LITURGY = process.env.SIM_LITURGY !== "0";
 const LITURGY_RESERVE = 2; // keep two prices banked for generators and shops
 const LITURGY_RATE_INDEX = 2; // Offering: 25% of gross Aether/s
+// The Aetheric Spindle is the post-Loom shard sink. The bot spins one thread
+// at a time onto whichever tier has the largest exact marginal Aether per
+// Loomshard (engine `spindleNextGain` / shard price). SIM_SPINDLE=0 ablates
+// only the bot's spins; the engine's threads remain available to a player.
+const SPINDLE = process.env.SIM_SPINDLE !== "0";
+let firstSpindleTime = null;
+let spindleSpins = 0;
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -1003,6 +1010,30 @@ function manualPurchases(s, t) {
     trackChronicle(s, t);
     trackRecurrence(s, t);
     trackLiturgy(s, t);
+    // Aetheric Spindle: the Loomshard bank has no other sink past Edict level 1.
+    // Each spin goes to the tier whose next thread adds the most Aether per
+    // shard. The bot never spends below the next shard price, and buys at most
+    // eight threads per pass so the hot loop stays bounded.
+    if (SPINDLE && E.spindleUnlocked(s) && s.loomshards.gte(D(C.SPINDLE_SHARD_BASE))) {
+      for (let spin = 0; spin < 8; spin++) {
+        let bestI = -1;
+        let bestScore = null;
+        for (let i = 0; i < C.GEN_COUNT; i++) {
+          if (!E.canSpindle(s, i)) continue;
+          const score = E.spindleNextGain(s, i).div(E.spindleCost(s, i).shards);
+          if (bestScore === null || score.gt(bestScore)) {
+            bestScore = score;
+            bestI = i;
+          }
+        }
+        if (bestI < 0 || !E.buySpindle(s, bestI).ok) break;
+        spindleSpins++;
+        if (firstSpindleTime === null) {
+          firstSpindleTime = t;
+          note("first spindle thread", t, s);
+        }
+      }
+    }
     // Aetheric Synthesis: one shared price, four voices. The bot compares the
     // marginal log-gain of every live voice and charges the one that lifts the
     // quietest factor most, out of surplus Aether. Because the price rises with
@@ -2107,6 +2138,13 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
     ` · liturgy-burned deep resets ${liturgyEvents}` +
     ` · peak prestige ×${peakLiturgyPrestige ? fmtNum(peakLiturgyPrestige) : "1"}` +
     ` · peak offering ${peakLiturgyOffering ? fmtNum(peakLiturgyOffering) : "0"}`);
+  console.log("  spindle        " + (E.spindleUnlocked(s)
+      ? `threads ${E.spindleLevels(s)} · best ×${fmtNum(E.spindleBestMult(s))} · ${fmtNum(s.loomshards)} shards banked`
+      : "locked until the first Aetheric Loom") +
+    (SPINDLE ? "" : " (SIM_SPINDLE=0 control: no threads)"));
+  console.log("  spindle        " + (firstSpindleTime !== null
+      ? `first thread @${fmt(firstSpindleTime)} · ${spindleSpins} spins`
+      : (E.spindleUnlocked(s) ? "never spun in this run" : "locked")));
   if (E.liturgyUnlocked(s) && level < C.LITURGY_MAX_LEVELS) {
     const cost = E.liturgyCost(s);
     console.log("  liturgy gate next consecration " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Zeniths ${fmtNum(cost.zeniths)}/${fmtNum(s.zeniths)}, reserve x${LITURGY_RESERVE}`);
@@ -3305,6 +3343,51 @@ for (const check of STAGNATION_SHOPS) {
   console.log("  liturgy zenith gain does not read the offering:", zenithGainUntouched);
   console.log("  liturgy newest layer exercised:",
     LITURGY && liturgyTimes.length > 0 && liturgyEvents > 0);
+}
+{
+  // Spindle numeric probes on fresh states (no run history leaks in): the
+  // thread multiplier is linear in level, shard prices are geometric, the gain
+  // per shard falls at every level, a spindle stays locked without a Loom, and
+  // the layer is exercised by the real bot in the run.
+  const fresh = E.createState();
+  fresh.loom = 1;
+  fresh.loomshardTotal = D("1e30");
+  fresh.loomshards = D("1e30");
+  E.syncUnlocks(fresh);
+  fresh.gens[0] = 40;
+  const one = (L) => { fresh.spindles[0] = L; return E.spindleMult(fresh, 0).sub(1); };
+  const perThread = one(1);
+  const linear = [2, 3, 7].every((L) => one(L).sub(perThread.mul(L)).abs().lt(perThread.mul(1e-9).add(1e-9)));
+  let geometric = true;
+  let falling = true;
+  let previous = null;
+  for (let L = 0; L < 6; L++) {
+    fresh.spindles[0] = L;
+    const cost = E.spindleCost(fresh, 0).shards;
+    const next = E.spindleCost(fresh, 0).shards;
+    fresh.spindles[0] = L + 1;
+    const ratio = E.spindleCost(fresh, 0).shards.div(next);
+    if (Math.abs(ratio.toNumber() - C.SPINDLE_SHARD_MULT) > 1e-6) geometric = false;
+    fresh.spindles[0] = L;
+    const value = E.spindleNextGain(fresh, 0).div(cost);
+    if (previous !== null && !value.lt(previous)) falling = false;
+    previous = value;
+  }
+  fresh.spindles[0] = 0;
+  const lockedOff = (() => {
+    const bare = E.createState();
+    bare.gens[0] = 40;
+    bare.spindles[0] = 5;
+    E.syncUnlocks(bare);
+    return !E.spindleUnlocked(bare) && E.spindleMult(bare, 0).eq(1) &&
+      E.buySpindle(bare, 0).reason === "locked";
+  })();
+  console.log("  spindle multiplier linear in threads:", linear);
+  console.log("  spindle shard price geometric:", geometric);
+  console.log("  spindle value per shard falls:", falling);
+  console.log("  spindle locked without a Loom:", lockedOff);
+  console.log("  spindle newest layer exercised:",
+    SPINDLE && firstSpindleTime !== null && E.spindleLevels(s) > 0);
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;
