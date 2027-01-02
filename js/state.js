@@ -163,6 +163,8 @@
  *    old saves resume in uniform broadcast and retain every ward and epoch.
  *  - v43 adds the Aetheric Palimpsest's permanent `palimpsest` inscription
  *    counter at zero; wards, epochs, focus and every other field carry over.
+ *  - v44 adds the Aetheric Residue's permanent `residue` counter at zero;
+ *    inscriptions, wards, epochs, focus and every other field carry over.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -920,6 +922,20 @@ function migrateV42(o) {
   };
 }
 
+/**
+ * v43 -> v44: add the Residue charge counter. Existing inscriptions, wards,
+ * epochs, relays and every other field are preserved; no residue level is
+ * granted by a migration, so an old save resumes exactly as it was until it
+ * pays.
+ */
+function migrateV43(o) {
+  return {
+    ...o,
+    v: 44,
+    residue: 0,
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -960,6 +976,7 @@ const MIGRATIONS = Object.freeze({
   40: migrateV40,
   41: migrateV41,
   42: migrateV42,
+  43: migrateV43,
 });
 
 /**
@@ -1114,6 +1131,7 @@ export function serialize(state) {
     epochs: state.epochs,
     continuanceFocus: state.continuanceFocus,
     palimpsest: state.palimpsest,
+    residue: state.residue,
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -1422,6 +1440,16 @@ export function deserialize(raw) {
     ? Math.min(C.PALIMPSEPT_MAX_LEVELS, safeInt(o.palimpsest, Number.MAX_SAFE_INTEGER))
     : 0;
   if (!palimpsestEarned) s.unlocks.palimpsest = 0;
+  // Residue hangs from the Palimpsest inscription the same way: two installed
+  // inscription levels are direct evidence and survive every reset, so a
+  // legitimate residue counter is retained after deeper resets wipe cycle
+  // evidence. A lone disclosure flag or a one-inscription claim cannot mint
+  // levels; the final syncUnlocks restores the flag for earned residue.
+  const residueEarned = s.palimpsest >= C.RESIDUE_UNLOCK_PALIMPSEPT;
+  s.residue = residueEarned
+    ? Math.min(C.RESIDUE_MAX_LEVELS, safeInt(o.residue, Number.MAX_SAFE_INTEGER))
+    : 0;
+  if (!residueEarned) s.unlocks.residue = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

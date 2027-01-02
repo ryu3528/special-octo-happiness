@@ -359,9 +359,10 @@ export function upgCost(state, i) {
 }
 
 export function ampCost(state) {
+  const amp = safeCounter(state.amp);
   return {
-    aether: D(C.AMP_AETHER_BASE).mul(D(C.AMP_AETHER_MULT).pow(state.amp)),
-    flux: D(C.AMP_FLUX_BASE).mul(D(C.AMP_FLUX_MULT).pow(state.amp)),
+    aether: D(C.AMP_AETHER_BASE).mul(D(C.AMP_AETHER_MULT).pow(amp)),
+    flux: D(C.AMP_FLUX_BASE).mul(D(C.AMP_FLUX_MULT).pow(amp)),
   };
 }
 
@@ -2366,6 +2367,92 @@ export function buyPalimpsest(state) {
   return { ok: true, cost };
 }
 
+// ---- Aetheric Residue (Amplifier-charge residue across Convergence) --------
+// The third inscription: counts are Continuance's, aim is Ephemeris's, depth
+// is the Palimpsest's, and charge is Residue's. Installing levels lets a
+// Convergence leave a bounded, floored slice of the outgoing run's Amplifier
+// stack as the incoming run's starting charge (see config.js). The residue
+// is read from the live `amp` counter before the discharge, is always
+// strictly smaller than the stack it came from, and re-residuing an
+// untouched residue decays, so charge can never compound itself for free.
+// Residue is also the only carry that feeds the secondary stream: retained
+// Amplifier levels raise both Aether (x2 per level) and Flux (+25% per
+// level) from the first frame of the incoming run.
+
+/**
+ * Residue disclosure. Two installed Palimpsest inscriptions reveal it; a
+ * persisted flag may keep the panel visible after cycle evidence is wiped,
+ * exactly like the Palimpsest, but cannot spend without the inscriptions.
+ */
+export function residueUnlocked(state) {
+  return palimpsestLevel(state) >= C.RESIDUE_UNLOCK_PALIMPSEPT ||
+    !!(state.unlocks && state.unlocks.residue && palimpsestUnlocked(state));
+}
+
+/** Installed residue levels, tolerant of short or tampered saves. */
+export function residueLevel(state) {
+  return Math.min(C.RESIDUE_MAX_LEVELS, safeCounter(state.residue));
+}
+
+/** Fraction of the Amplifier stack retained across a Convergence. */
+export function residueFraction(state) {
+  if (!residueUnlocked(state)) return 0;
+  if (palimpsestLevel(state) < C.RESIDUE_UNLOCK_PALIMPSEPT) return 0;
+  return Math.min(1, C.RESIDUE_PER_LEVEL * residueLevel(state));
+}
+
+/**
+ * Project the Amplifier levels the next Convergence will leave in the
+ * incoming run. The optional `fraction` argument is a preview override
+ * (clamped to 0..1); normal reset and UI calls use the installed residue.
+ * Invalid, negative or non-finite stacks retain zero, the retained charge
+ * is capped, and integer floors leave small stacks with no residue at all.
+ */
+export function residueCarry(state, fraction = residueFraction(state)) {
+  const frac = Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0;
+  const amp = safeCounter(state.amp);
+  if (amp <= 0 || frac <= 0) return 0;
+  return Math.min(C.RESIDUE_CARRY_MAX, Math.floor(amp * frac));
+}
+
+/** Geometric dual price of the next residue level; zero once at the cap. */
+export function residueCost(state) {
+  const level = residueLevel(state);
+  if (level >= C.RESIDUE_MAX_LEVELS) return { aether: D(0), axioms: D(0) };
+  return {
+    aether: D(C.RESIDUE_AETHER_BASE).mul(D(C.RESIDUE_AETHER_MULT).pow(level)),
+    axioms: D(C.RESIDUE_AXIOM_BASE).mul(D(C.RESIDUE_AXIOM_MULT).pow(level)),
+  };
+}
+
+export function canResidue(state) {
+  const level = residueLevel(state);
+  if (!residueUnlocked(state)) return false;
+  if (palimpsestLevel(state) < C.RESIDUE_UNLOCK_PALIMPSEPT) return false;
+  if (level >= C.RESIDUE_MAX_LEVELS) return false;
+  const cost = residueCost(state);
+  return state.aether.gte(cost.aether) && state.axioms.gte(cost.axioms);
+}
+
+/** Charge one residue level atomically in Aether and Axioms. */
+export function buyResidue(state) {
+  if (!residueUnlocked(state) ||
+      palimpsestLevel(state) < C.RESIDUE_UNLOCK_PALIMPSEPT) {
+    return { ok: false, reason: "locked" };
+  }
+  if (residueLevel(state) >= C.RESIDUE_MAX_LEVELS) return { ok: false, reason: "max" };
+  const cost = residueCost(state);
+  if (state.aether.lt(cost.aether) || state.axioms.lt(cost.axioms)) {
+    return { ok: false, reason: "cost" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "axioms", cost.axioms);
+  state.residue = residueLevel(state) + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.residue = 1;
+  return { ok: true, cost };
+}
+
 // ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
 // A reset arms exactly one slot. `buyImprint` spends the current threshold and
 // consumes that slot, so a rich bank cannot sweep several events without resets.
@@ -2732,6 +2819,8 @@ const UNLOCK_RULES = [
     when: (s) => ephemerisUnlocked(s) },
   { id: "palimpsest", label: "Aetheric Palimpsest", need: `set ${C.PALIMPSEPT_UNLOCK_WARD} Continuance wards`,
     when: (s) => palimpsestUnlocked(s) },
+  { id: "residue", label: "Aetheric Residue", need: `inscribe ${C.RESIDUE_UNLOCK_PALIMPSEPT} Palimpsest levels`,
+    when: (s) => residueUnlocked(s) },
   { id: "tides", label: "Aetheric Tides", need: "Unbind once",
     when: (s) => s.unbind >= C.TIDES_UNLOCK_UNBIND ||
       !!(s.essenceTotal && s.essenceTotal.gt(0)) || !!(s.essence && s.essence.gt(0)) },
@@ -3187,7 +3276,7 @@ export function globalMult(state, now = Date.now()) {
   const eschatonMult = D(1).add(eschatonTotal).pow(C.ESCHATON_MULT_EXP);
   const firmamentMult = D(1).add(firmamentTotal).pow(C.FIRMAMENT_MULT_EXP);
   const loomshardMult = D(1).add(loomshardTotal).pow(C.LOOM_MULT_EXP);
-  const ampMult = D(C.AMP_POWER).pow(state.amp);
+  const ampMult = D(C.AMP_POWER).pow(safeCounter(state.amp));
   const surge = state.surgeEnd > now ? D(C.SURGE_MULT) : D(1);
   const res = resonanceMods(state);
   const attu = attunementMods(state);
@@ -3292,7 +3381,7 @@ export function fluxPS(state) {
   // remaining Flux can never become negative.
   const diverted = prismDivertedFlux(state).add(tideTotalDivertedFlux(state));
   return total.sub(diverted)
-    .mul(D(1).add(D(0.25).mul(state.amp)))
+    .mul(D(1).add(D(0.25).mul(safeCounter(state.amp))))
     .mul(resonanceMods(state).flux)
     .mul(attunementMods(state).flux)
     .mul(lawMods(state).flux)
@@ -3939,6 +4028,7 @@ export function createState(now = Date.now()) {
     epochs: 0,
     continuanceFocus: 0,
     palimpsest: 0,
+    residue: 0,
     unbind: 0,
     realize: 0,
     confluence: 0,
@@ -4041,6 +4131,11 @@ function resetRun(state, wipeBasins = false, continuance = false) {
   // and every other reset keeps the established total-loss wipe. An echo is a
   // starting floor for the incoming run, never a permanent Upgrade level.
   const echoed = continuance ? palimpsestEcho(state) : null;
+  // Residue leaves the third slice behind: a bounded fraction of the
+  // outgoing Amplifier charge becomes the incoming run's starting charge.
+  // Read with the other carries before `amp` is discharged; only Convergence
+  // pays it, and every other reset keeps the established total discharge.
+  const residueCharge = continuance ? residueCarry(state) : 0;
   state.aether = D(0);
   state.flux = D(0);
   state.runAether = D(0);
@@ -4050,7 +4145,7 @@ function resetRun(state, wipeBasins = false, continuance = false) {
   // focused tier ineligible; the next run starts in broadcast mode again.
   state.continuanceFocus = 0;
   state.upg = echoed || new Array(C.GEN_COUNT).fill(0);
-  state.amp = 0;
+  state.amp = residueCharge;
   // Resonators are part of the run (bought with aether, wiped with it); the
   // Resonance currency and Harmony Upgrades are permanent.
   state.resGens = new Array(C.RES_COUNT).fill(0);
@@ -5257,7 +5352,7 @@ export function buyAmp(state) {
   }
   charge(state, "aether", cost.aether);
   charge(state, "flux", cost.flux);
-  state.amp += 1;
+  state.amp = safeCounter(state.amp) + 1;
   return { ok: true, cost };
 }
 

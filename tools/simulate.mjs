@@ -26,6 +26,7 @@
  *      SIM_CONTINUANCE=0 npm run simulate    (matched control without Continuance wards)
  *      SIM_EPHEMERIS=0 npm run simulate      (matched control without Ephemeris focus)
  *      SIM_PALIMPSEPT=0 npm run simulate     (matched control without Palimpsest inscriptions)
+ *      SIM_RESIDUE=0 npm run simulate        (matched control without Residue charge)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
@@ -80,6 +81,12 @@ const EPHEMERIS = process.env.SIM_EPHEMERIS !== "0";
 // the bot's purchases; the engine echo stays available to a player who buys it.
 const PALIMPSEPT = process.env.SIM_PALIMPSEPT !== "0";
 const PALIMPSEPT_RESERVE = 2; // keep two prices banked for generators and shops
+// Residue is bought the same way, out of surplus, hanging from two Palimpsest
+// inscriptions. The control ablates only the bot's purchases and its
+// charge-before-turning Amplifier spending; the engine residue stays
+// available to a player who buys it.
+const RESIDUE = process.env.SIM_RESIDUE !== "0";
+const RESIDUE_RESERVE = 2; // keep two prices banked for generators and shops
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -139,6 +146,11 @@ let firstPalimpsestTime = null;
 let palimpsestEchoEvents = 0;
 let palimpsestLastConv = 0;
 let peakPalimpsestEcho = 0;
+const residueTimes = [];
+let firstResidueTime = null;
+let residueEvents = 0;
+let residueLastConv = 0;
+let peakResidueCarry = 0;
 let firstMeridianTime = null;
 let peakMeridianDepth = 0;
 let peakMeridianMult = null;
@@ -235,6 +247,24 @@ function trackPalimpsest(s, t) {
   if (E.palimpsestLevel(s) > 0) {
     const units = s.upg.reduce((total, n) => total + (Number.isFinite(n) && n > 0 ? n : 0), 0);
     if (units > peakPalimpsestEcho) peakPalimpsestEcho = units;
+  }
+}
+
+/** Observe real Convergence residue without writing progression state. */
+function trackResidue(s, t) {
+  if (E.residueLevel(s) > 0 && s.conv > residueLastConv) {
+    residueEvents++;
+    if (firstResidueTime !== null && residueEvents === 1) {
+      note("first residue charge", t, s);
+    }
+  }
+  residueLastConv = s.conv;
+  // On the tracking call right after a Convergence the incoming Amplifier
+  // counter is the residue itself (plus any same-batch purchases), so record
+  // it as the observed carry rather than projecting a second residue from it.
+  if (E.residueLevel(s) > 0) {
+    const amp = Number.isFinite(s.amp) && s.amp > 0 ? s.amp : 0;
+    if (amp > peakResidueCarry) peakResidueCarry = amp;
   }
 }
 
@@ -671,8 +701,28 @@ function manualPurchases(s, t) {
         }
       }
     }
+    // Residue charge is bought the same way: out of surplus, one level per
+    // pass, atomically in Aether+Axioms through the real engine. The bot
+    // already buys Amplifiers every run, so each later Convergence genuinely
+    // retains whatever charge this run built.
+    if (RESIDUE && E.residueUnlocked(s) &&
+        E.palimpsestLevel(s) >= C.RESIDUE_UNLOCK_PALIMPSEPT &&
+        E.residueLevel(s) < C.RESIDUE_MAX_LEVELS) {
+      const cost = E.residueCost(s);
+      if (s.aether.gte(cost.aether.mul(RESIDUE_RESERVE)) &&
+          s.axioms.gte(cost.axioms.mul(RESIDUE_RESERVE))) {
+        if (E.buyResidue(s).ok) {
+          residueTimes.push(t);
+          if (firstResidueTime === null) {
+            firstResidueTime = t;
+            note("first residue charge bought", t, s);
+          }
+        }
+      }
+    }
     trackContinuance(s, t);
     trackPalimpsest(s, t);
+    trackResidue(s, t);
     // Aetheric Synthesis: one shared price, four voices. The bot compares the
     // marginal log-gain of every live voice and charges the one that lifts the
     // quietest factor most, out of surplus Aether. Because the price rises with
@@ -1133,6 +1183,19 @@ function manualPurchases(s, t) {
         if (iu < 0) break;
         if (s.aether.lt(E.upgCost(s, iu).mul(PALIMPSEPT_RESERVE))) break;
         if (!E.buyUpg(s, iu).ok) break;
+      }
+    }
+    // Residue kindling, played the way a person would: when a Convergence is
+    // ready and a residue level is installed, spend surplus on Amplifiers
+    // right before turning, so that charge partly remains in the next run
+    // instead of discharging. Bounded by the same x2 price reserve on both
+    // Aether and Flux; the engine still owns every charge and the residue.
+    if (RESIDUE && E.residueLevel(s) > 0 && E.deepestReadyReset(s) === "converge") {
+      for (let n = 0; n < 4; n++) {
+        const ampCostNow = E.ampCost(s);
+        if (s.aether.lt(ampCostNow.aether.mul(RESIDUE_RESERVE)) ||
+            s.flux.lt(ampCostNow.flux.mul(RESIDUE_RESERVE))) break;
+        if (!E.buyAmp(s).ok) break;
       }
     }
     const r = bestResonator(s);
@@ -1681,6 +1744,22 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
   if (E.palimpsestUnlocked(s) && level < C.PALIMPSEPT_MAX_LEVELS) {
     const cost = E.palimpsestCost(s);
     console.log("  palimpsest gate next inscription " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Axioms ${fmtNum(cost.axioms)}/${fmtNum(s.axioms)}, reserve x${PALIMPSEPT_RESERVE}`);
+  }
+}
+{
+  const level = E.residueLevel(s);
+  console.log("  residue       " + (E.residueUnlocked(s)
+      ? `charge ${level}/${C.RESIDUE_MAX_LEVELS} · ${(E.residueFraction(s) * 100).toFixed(0)}% Amplifier residue · ${fmtInt(E.residueCarry(s))} levels would remain now`
+      : "locked until two Palimpsest inscriptions") +
+    (RESIDUE ? "" : " (SIM_RESIDUE=0 control: no residue levels purchased)"));
+  console.log("  residue       " + (firstResidueTime !== null
+      ? `first charge @${fmt(firstResidueTime)} · ${residueTimes.length} purchases`
+      : (E.residueUnlocked(s) ? "never purchased in this run" : "locked")) +
+    ` · residue events ${residueEvents}` +
+    ` · peak retained ${fmtInt(peakResidueCarry)} Amplifier levels`);
+  if (E.residueUnlocked(s) && level < C.RESIDUE_MAX_LEVELS) {
+    const cost = E.residueCost(s);
+    console.log("  residue gate next charge " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Axioms ${fmtNum(cost.axioms)}/${fmtNum(s.axioms)}, reserve x${RESIDUE_RESERVE}`);
   }
 }
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
@@ -2568,6 +2647,50 @@ for (const check of STAGNATION_SHOPS) {
     console.log("  palimpsest value per level falls:", valueFalls);
     console.log("  palimpsest newest layer exercised:",
       PALIMPSEPT && palimpsestTimes.length > 0 && palimpsestEchoEvents > 0);
+  }
+  // Residue: geometric dual prices against a linear retained fraction, an
+  // exact floored carry strictly smaller than its source stack, and decay --
+  // re-residuing an untouched residue must shrink, never hold or grow.
+  {
+    const probe = E.createState(0);
+    probe.conv = 1;
+    probe.continuance = C.PALIMPSEPT_UNLOCK_WARD;
+    probe.palimpsest = C.PALIMPSEPT_MAX_LEVELS;
+    probe.residue = C.RESIDUE_MAX_LEVELS;
+    probe.amp = 100;
+    const carry = E.residueCarry(probe);
+    const exact = carry === 12 && E.residueCarry({ ...probe, amp: 50 }) === 6 &&
+      E.residueCarry({ ...probe, amp: 8 }) === 0 &&
+      E.residueCarry({ ...probe, amp: 100000 }) === C.RESIDUE_CARRY_MAX;
+    const decayed = E.residueCarry({ ...probe, amp: carry });
+    console.log("  residue carry exact and bounded:", exact);
+    console.log("  residue decays when unbought:", decayed > 0 && decayed < carry);
+    let geometric = true;
+    let valueFalls = true;
+    let previous = Infinity;
+    for (let level = 0; level < C.RESIDUE_MAX_LEVELS; level++) {
+      const charged = E.createState(0);
+      charged.continuance = C.PALIMPSEPT_UNLOCK_WARD;
+      charged.palimpsest = C.RESIDUE_UNLOCK_PALIMPSEPT;
+      charged.residue = level;
+      const cost = E.residueCost(charged);
+      const next = E.createState(0);
+      next.continuance = C.PALIMPSEPT_UNLOCK_WARD;
+      next.palimpsest = C.RESIDUE_UNLOCK_PALIMPSEPT;
+      next.residue = level + 1;
+      const nextCost = E.residueCost(next);
+      if (level < C.RESIDUE_MAX_LEVELS - 1 &&
+          (!cost.aether.mul(D(C.RESIDUE_AETHER_MULT)).eq(nextCost.aether) ||
+           !cost.axioms.mul(D(C.RESIDUE_AXIOM_MULT)).eq(nextCost.axioms))) geometric = false;
+      const value = D(level + 1).mul(D(C.RESIDUE_PER_LEVEL))
+        .div(cost.aether).log10().toNumber();
+      if (value > previous + 1e-12) valueFalls = false;
+      previous = value;
+    }
+    console.log("  residue charge price geometric:", geometric);
+    console.log("  residue value per level falls:", valueFalls);
+    console.log("  residue newest layer exercised:",
+      RESIDUE && residueTimes.length > 0 && residueEvents > 0);
   }
 }
 
