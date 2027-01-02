@@ -1885,8 +1885,55 @@ export const RECURRENCE_MAX_LEVELS = 1e6;
 /** Tamper guard on the permanent turn ledger (one count per Convergence). */
 export const RECURRENCE_TURNS_MAX = 1e9;
 
+// ---- Aetheric Liturgy (offered production, burned at the deep crowns) ------
+// The Reliquary, Chronicle and Recurrence testify from live steps, banked
+// duration and counted frequency. All three are decoupled from the primary
+// Aether stream: the thirty generator tiers, Lattice, Capacitance, Breach and
+// Synthesis compound Aether that only ever *buys* things, while the deep
+// threshold-derived crowns read nothing produced by that engine. The Liturgy
+// makes the primary stream itself the offering.
+//
+//   depth        = log10(1 + liturgyTithe)   (Aether actually burnt this run)
+//   prestigeMult = 1 + LITURGY_POWER x level x depth
+//
+// After the first Zenith the player selects one of four offering rates:
+// Silent (0%), Vespers (10%), Offering (25%) or Holocaust (50%). Each tick
+// removes that share of gross Aether production from the bank, `runAether`
+// and `lifeAether` and records it in the run-scoped `liturgyTithe` ledger.
+// Eternity and every deeper reset burn that ledger into their prestige and
+// return it to zero; Zenith deliberately neither reads nor burns it, so the
+// Zenith->Eternity window can accumulate a full offering instead of having it
+// spent by the precursor turn (the same anti-chain-burn rule as the Vigil).
+//
+// Balance (the increment law):
+//  - Burning Aether has an immediate, measurable cost: fewer generators,
+//    shops, testimony levels and run-Aether resets. The log-depth driver grows
+//    only logarithmically with the Aether surrendered, so doubling output adds
+//    a fixed ~0.30 depth, never a runaway.
+//  - Level prices grow geometrically in Aether (1e150x) and banked Zeniths
+//    (1e10x) while the voice is linear in level and log-depth, so value per
+//    level falls at every level and every economy scale; no softcap.
+//  - Zeniths are wiped by Eternity, so pledging competes with Zenith Decrees
+//    and the testimony triad in the same window.
+//  - It feeds primary Aether growth through the threshold-derived deep reset
+//    currencies only: no reward exponent, requirement or reset rhythm changes.
+export const LITURGY_UNLOCK_ZENITH = 1;
+/** Offering rate index -> share of gross Aether production burnt per tick. */
+export const LITURGY_RATES = Object.freeze([0, 0.1, 0.25, 0.5]);
+export const LITURGY_RATE_NAMES = Object.freeze(["Silent", "Vespers", "Offering", "Holocaust"]);
+export const LITURGY_DEFAULT_RATE = 0;
+export const LITURGY_POWER = 0.0001;
+export const LITURGY_AETHER_BASE = "1e460";
+export const LITURGY_AETHER_MULT = 1e150;
+export const LITURGY_ZENITH_BASE = "1e1";
+export const LITURGY_ZENITH_MULT = 1e10;
+/** Tamper guard: unbounded in play, far beyond any reachable price. */
+export const LITURGY_MAX_LEVELS = 1e6;
+/** Tamper guard on the log-depth of the burnt-Aether ledger. */
+export const LITURGY_DEPTH_MAX = 1e6;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 47;
+export const SAVE_VERSION = 48;
 export const AUTOSAVE_SECONDS = 10;

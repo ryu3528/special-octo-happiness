@@ -407,6 +407,22 @@ const ui = new UI(state, {
     else if (r.reason === "max") ui.toast("The Recurrence is complete");
     else ui.toast("Need more Aether and banked Zeniths");
   },
+  "buy-liturgy": () => {
+    const r = E.buyLiturgy(state);
+    if (r.ok) {
+      ui.toast(`Liturgy consecrated ${E.liturgyLevel(state)}: ×${fmt(E.liturgyPrestige(state))} on Eternity and every deeper crown while the Censer holds ${fmt(E.liturgyTitheOf(state))}`);
+    } else if (r.reason === "locked") ui.toast("The Liturgy opens at your first Zenith");
+    else if (r.reason === "max") ui.toast("The Liturgy is complete");
+    else ui.toast("Need more Aether and banked Zeniths");
+  },
+  "set-liturgy-rate": (d) => {
+    const rate = Number(d.rate);
+    const r = E.setLiturgyRate(state, rate);
+    if (r.ok) {
+      ui.toast(`Offering rate · ${C.LITURGY_RATE_NAMES[r.index]}: ${Math.round(r.rate * 100)}% of gross Aether/s burns at the Censer`);
+    } else if (r.reason === "locked") ui.toast("The Liturgy opens at your first Zenith");
+    else ui.toast("Choose a valid offering rate");
+  },
   "elect-relic": (d) => {
     const tier = Number(d.tier);
     const r = E.setRelicTier(state, tier);

@@ -30,6 +30,7 @@
  *      SIM_RELIQUARY=0 npm run simulate      (matched control without Reliquary testimony)
  *      SIM_CHRONICLE=0 npm run simulate      (matched control without Chronicle testimony)
  *      SIM_RECURRENCE=0 npm run simulate      (matched control without Recurrence testimony)
+ *      SIM_LITURGY=0 npm run simulate         (matched control without the Aetheric Liturgy offering)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
@@ -105,6 +106,14 @@ const CHRONICLE_RESERVE = 2; // keep two prices banked for generators and shops
 // testimony stays available to a player who stitches.
 const RECURRENCE = process.env.SIM_RECURRENCE !== "0";
 const RECURRENCE_RESERVE = 2; // keep two prices banked for generators and shops
+// The Aetheric Liturgy is a fourth testimony that reads the primary stream
+// itself. The bot picks the Offering rate (25%) — loud enough to fill the
+// Censer inside a typical Zenith->Eternity window, quiet enough that the shop
+// and the generators still advance. The control ablates only the bot's rate
+// set and purchases; the engine testimony stays available to a player.
+const LITURGY = process.env.SIM_LITURGY !== "0";
+const LITURGY_RESERVE = 2; // keep two prices banked for generators and shops
+const LITURGY_RATE_INDEX = 2; // Offering: 25% of gross Aether/s
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -188,6 +197,14 @@ let recurrenceEvents = 0;
 let recurrenceLastTotals = null;
 let recurrenceLastPrestige = null;
 let peakRecurrencePrestige = null;
+const liturgyTimes = [];
+let firstLiturgyTime = null;
+let liturgyEvents = 0;
+let liturgyLastTotals = null;
+let liturgyLastPrestige = null;
+let peakLiturgyPrestige = null;
+let liturgyRateSet = false;
+let peakLiturgyOffering = null;
 let firstMeridianTime = null;
 let peakMeridianDepth = 0;
 let peakMeridianMult = null;
@@ -397,6 +414,37 @@ function trackRecurrence(s, t) {
   }
   recurrenceLastTotals = DEEP_TOTALS.map((f) => s[f]);
   recurrenceLastPrestige = prestige;
+}
+
+/**
+ * Liturgy tracker: watches for deep resets that burn the Censer's offering
+ * into prestige, and surfaces the peak offering and prestige the way a
+ * player would read them. Zenith resets neither read nor burn the tithe, so
+ * only the Eternity-and-deeper totals register as a paid event.
+ */
+function trackLiturgy(s, t) {
+  const level = E.liturgyLevel(s);
+  let prestige = null;
+  if (level > 0) {
+    prestige = E.liturgyPrestige(s);
+    if (!peakLiturgyPrestige || prestige.gt(peakLiturgyPrestige)) peakLiturgyPrestige = prestige;
+  }
+  const offering = E.liturgyTitheOf(s);
+  if (!peakLiturgyOffering || offering.gt(peakLiturgyOffering)) peakLiturgyOffering = offering;
+  let paid = false;
+  if (liturgyLastTotals) {
+    for (let i = 0; i < DEEP_TOTALS.length; i++) {
+      const before = liturgyLastTotals[i];
+      const now = s[DEEP_TOTALS[i]];
+      if (before && now && now.gt(before)) { paid = true; break; }
+    }
+  }
+  if (paid && level > 0 && liturgyLastPrestige && liturgyLastPrestige.gt(1)) {
+    liturgyEvents++;
+    if (liturgyEvents === 1) note("first liturgy-burned deep reset", t, s);
+  }
+  liturgyLastTotals = DEEP_TOTALS.map((f) => s[f]);
+  liturgyLastPrestige = prestige;
 }
 
 function trackGenerators(s, t) {
@@ -921,12 +969,40 @@ function manualPurchases(s, t) {
         }
       }
     }
+    // Liturgy offering: once the Censer is open, pick the Offering rate
+    // (25%) and consecrate levels out of the same surplus. The rate is set
+    // once, persisted, and never flipped back to Silent — a player who
+    // switches rates mid-run just re-picks the rate, so a one-time set is
+    // a faithful stand-in for "the player lights the Censer".
+    if (LITURGY && E.reliquaryEarned(s)) {
+      if (!liturgyRateSet) {
+        const r = E.setLiturgyRate(s, LITURGY_RATE_INDEX);
+        if (r.ok) {
+          liturgyRateSet = true;
+          note("liturgy rate set", t, s);
+        }
+      }
+      if (E.liturgyLevel(s) < C.LITURGY_MAX_LEVELS) {
+        const cost = E.liturgyCost(s);
+        if (s.aether.gte(cost.aether.mul(LITURGY_RESERVE)) &&
+            s.zeniths.gte(cost.zeniths.mul(LITURGY_RESERVE))) {
+          if (E.buyLiturgy(s).ok) {
+            liturgyTimes.push(t);
+            if (firstLiturgyTime === null) {
+              firstLiturgyTime = t;
+              note("first liturgy consecration", t, s);
+            }
+          }
+        }
+      }
+    }
     trackContinuance(s, t);
     trackPalimpsest(s, t);
     trackResidue(s, t);
     trackReliquary(s, t);
     trackChronicle(s, t);
     trackRecurrence(s, t);
+    trackLiturgy(s, t);
     // Aetheric Synthesis: one shared price, four voices. The bot compares the
     // marginal log-gain of every live voice and charges the one that lifts the
     // quietest factor most, out of surplus Aether. Because the price rises with
@@ -1633,6 +1709,7 @@ while (t < MAX_SECONDS) {
   trackReliquary(s, t);
   trackChronicle(s, t);
   trackRecurrence(s, t);
+  trackLiturgy(s, t);
   trackGenerators(s, t);
   if (E.vigilUnlocked(s)) {
     const umbral = Math.floor(Number(s.umbral) || 0);
@@ -2016,6 +2093,23 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
   if (E.recurrenceUnlocked(s) && level < C.RECURRENCE_MAX_LEVELS) {
     const cost = E.recurrenceCost(s);
     console.log("  recurrence gate next stitch " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Zeniths ${fmtNum(cost.zeniths)}/${fmtNum(s.zeniths)}, reserve x${RECURRENCE_RESERVE}`);
+  }
+}
+{
+  const level = E.liturgyLevel(s);
+  console.log("  liturgy       " + (E.liturgyUnlocked(s)
+      ? `offered production L${level} · ${C.LITURGY_RATE_NAMES[E.liturgyRateIndex(s)]} · ${fmtNum(E.liturgyTitheOf(s))} offered · ×${fmtNum(E.liturgyPrestige(s))} deep prestige`
+      : "locked until the first Zenith") +
+    (LITURGY ? "" : " (SIM_LITURGY=0 control: no offering)"));
+  console.log("  liturgy       " + (firstLiturgyTime !== null
+      ? `first consecration @${fmt(firstLiturgyTime)} · ${liturgyTimes.length} purchases`
+      : (E.liturgyUnlocked(s) ? "never consecrated in this run" : "locked")) +
+    ` · liturgy-burned deep resets ${liturgyEvents}` +
+    ` · peak prestige ×${peakLiturgyPrestige ? fmtNum(peakLiturgyPrestige) : "1"}` +
+    ` · peak offering ${peakLiturgyOffering ? fmtNum(peakLiturgyOffering) : "0"}`);
+  if (E.liturgyUnlocked(s) && level < C.LITURGY_MAX_LEVELS) {
+    const cost = E.liturgyCost(s);
+    console.log("  liturgy gate next consecration " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Zeniths ${fmtNum(cost.zeniths)}/${fmtNum(s.zeniths)}, reserve x${LITURGY_RESERVE}`);
   }
 }
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
@@ -3119,6 +3213,98 @@ for (const check of STAGNATION_SHOPS) {
     console.log("  recurrence newest layer exercised:",
       RECURRENCE && recurrenceTimes.length > 0 && recurrenceEvents > 0);
   }
+}
+{
+  // Liturgy numeric probes: exact prestige, survives the ladder wipe,
+  // tamper-proof without a crown, forged ledger testifies nothing, geometric
+  // price, value-per-level falls, Zenith reward chain untouched, newest layer
+  // exercised. The probe builds fresh states so none of the run history
+  // leaks into the formula check.
+  const probeExact = (() => {
+    const p = E.createState();
+    p.zenith = 1; p.zeniths = D("1e10"); p.zenithTotal = D("1e10");
+    p.aether = D(0); p.gens[0] = 1;
+    E.syncUnlocks(p);
+    E.setLiturgyRate(p, 2);
+    for (let i = 0; i < 5; i++) E.tick(p, 10);
+    const tithe = E.liturgyTitheOf(p);
+    const depth = E.liturgyDepth(p);
+    const prestige = E.liturgyPrestige(p);
+    const expected = D(1).add(D(C.LITURGY_POWER * 1 * depth.toNumber()));
+    return prestige.sub(expected).abs().lt(D(1));
+  })();
+  const survivesWipe = (() => {
+    const p = E.createState();
+    p.zenith = 1; p.zeniths = D("1e10"); p.zenithTotal = D("1e10");
+    p.aether = D(0); p.gens[0] = 1;
+    E.syncUnlocks(p);
+    E.setLiturgyRate(p, 2);
+    for (let i = 0; i < 3; i++) E.tick(p, 10);
+    p.aether = D("1e500");
+    E.buyLiturgy(p);
+    p.zenithTotal = D("1e40"); p.zeniths = D("1e30");
+    E.eternity(p);
+    return E.liturgyLevel(p) === 1 && E.liturgyRate(p) === 0.25 && E.liturgyTitheOf(p).toNumber() === 0;
+  })();
+  const tamperProof = (() => {
+    const p = E.createState();
+    p.liturgy = 99; p.liturgyTithe = D("1e1000");
+    return E.liturgyPrestige(p).toNumber() === 1;
+  })();
+  const ledgerProof = (() => {
+    const p = E.createState();
+    p.zenith = 1;
+    p.liturgyTithe = D("1e1000");
+    E.syncUnlocks(p);
+    return E.liturgyLevel(p) === 0 && E.liturgyPrestige(p).toNumber() === 1;
+  })();
+  const geometric = (() => {
+    const p = E.createState();
+    p.zenith = 1; p.zeniths = D("1e10");
+    E.syncUnlocks(p);
+    const a = E.liturgyCost(p).aether;
+    p.liturgy = 1;
+    const b = E.liturgyCost(p).aether;
+    return b.gt(a);
+  })();
+  const valueFalls = (() => {
+    const p = E.createState();
+    p.zenith = 1; p.zeniths = D("1e200"); p.zenithTotal = D("1e200");
+    p.aether = D(0); p.gens[0] = 1;
+    E.syncUnlocks(p);
+    E.setLiturgyRate(p, 2);
+    for (let i = 0; i < 5; i++) E.tick(p, 10);
+    const before = E.liturgyPrestige(p);
+    p.aether = D("1e700"); p.zeniths = D("1e200"); E.buyLiturgy(p);
+    const mid = E.liturgyPrestige(p);
+    p.aether = D("1e900"); p.zeniths = D("1e200"); E.buyLiturgy(p);
+    const after = E.liturgyPrestige(p);
+    const first = mid.sub(before);
+    const second = after.sub(mid);
+    return first.gt(0) && second.gt(0) && first.gte(second);
+  })();
+  const zenithGainUntouched = (() => {
+    const p = E.createState();
+    p.zenith = 1; p.zeniths = D("1e10");
+    p.aether = D("1e500"); p.gens[0] = 1;
+    p.luminaries = D(0); p.luminaryTotal = D("1e80");
+    E.syncUnlocks(p);
+    E.setLiturgyRate(p, 2);
+    const before = E.zenithGain(p);
+    for (let i = 0; i < 100; i++) E.tick(p, 10);
+    p.luminaries = D(0); p.luminaryTotal = D("1e80");
+    const after = E.zenithGain(p);
+    return before.toString() === after.toString();
+  })();
+  console.log("  liturgy prestige exact and live:", probeExact);
+  console.log("  liturgy survives the ladder wipe:", survivesWipe);
+  console.log("  liturgy tamper-proof without crown:", tamperProof);
+  console.log("  liturgy forged ledger testifies nothing:", ledgerProof);
+  console.log("  liturgy consecration price geometric:", geometric);
+  console.log("  liturgy value per level falls:", valueFalls);
+  console.log("  liturgy zenith gain does not read the offering:", zenithGainUntouched);
+  console.log("  liturgy newest layer exercised:",
+    LITURGY && liturgyTimes.length > 0 && liturgyEvents > 0);
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;

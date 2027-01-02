@@ -2723,6 +2723,125 @@ export function buyRecurrence(state) {
   return { ok: true, cost };
 }
 
+// ---- Aetheric Liturgy (offered production for the deep crowns) -------------
+//
+// The testimony triad reads live steps, banked epochs and counted turns, none
+// of which is the primary Aether stream the whole ladder builds. The Liturgy
+// is the routing answer: after the first Zenith, the player diverts a chosen
+// share of gross Aether production into a run-scoped offering ledger. Eternity
+// and every deeper reset burn that ledger into prestige and return it to zero.
+// Zenith neither reads nor burns it, so the Zenith->Eternity window can fill
+// the Censer before the reset that actually spends it.
+
+/** Persisted disclosure plus the real earned prerequisite for spending. */
+export function liturgyUnlocked(state) {
+  return reliquaryEarned(state) || !!(state.unlocks && state.unlocks.liturgy);
+}
+
+/** Installed Liturgy levels, tolerant of short or tampered saves. */
+export function liturgyLevel(state) {
+  return Math.min(C.LITURGY_MAX_LEVELS, safeCounter(state && state.liturgy));
+}
+
+/** Index into C.LITURGY_RATES; silent by default so old runs are untouched. */
+export function liturgyRateIndex(state) {
+  const n = Number(state && state.liturgyRate);
+  return Number.isInteger(n) && n >= 0 && n < C.LITURGY_RATES.length ? n : C.LITURGY_DEFAULT_RATE;
+}
+
+/** Fraction of gross Aether production currently diverted to the Censer. */
+export function liturgyRate(state) {
+  return liturgyUnlocked(state) ? C.LITURGY_RATES[liturgyRateIndex(state)] : 0;
+}
+
+/** Set the offering rate; only an earned Zenith may light the Censer. */
+export function setLiturgyRate(state, index) {
+  if (!reliquaryEarned(state)) return { ok: false, reason: "locked" };
+  const n = Number(index);
+  if (!Number.isInteger(n) || n < 0 || n >= C.LITURGY_RATES.length) {
+    return { ok: false, reason: "rate" };
+  }
+  state.liturgyRate = n;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.liturgy = 1;
+  return { ok: true, rate: C.LITURGY_RATES[n], index: n };
+}
+
+/** Burnt Aether offered in this run, tolerant of short or tampered saves. */
+export function liturgyTitheOf(state) {
+  const raw = state && state.liturgyTithe;
+  if (!raw) return D(0);
+  let d;
+  try {
+    d = Decimal.from(raw);
+  } catch {
+    return D(0);
+  }
+  return Number.isFinite(d.m) && !d.isNegative() ? d : D(0);
+}
+
+/** Log-depth of the offering; the log is what survives googology-scale Aether. */
+export function liturgyDepth(state) {
+  const tithe = liturgyTitheOf(state);
+  if (tithe.lte(0)) return D(0);
+  return Decimal.min(tithe.add(1).log10(), D(C.LITURGY_DEPTH_MAX));
+}
+
+/**
+ * Prestige multiplier applied to Eternity and every deeper reset reward.
+ * Linear in installed levels and bounded log-depth, so it can never bootstrap
+ * itself or break the threshold-derived reward invariant.
+ */
+export function liturgyPrestige(state) {
+  if (!reliquaryEarned(state)) return Decimal.ONE;
+  const level = liturgyLevel(state);
+  if (level === 0) return Decimal.ONE;
+  const depth = liturgyDepth(state);
+  if (depth.lte(0)) return Decimal.ONE;
+  return D(1).add(D(C.LITURGY_POWER * level).mul(depth));
+}
+
+/** Geometric dual price of the next Liturgy level. */
+export function liturgyCost(state) {
+  const level = liturgyLevel(state);
+  return {
+    aether: D(C.LITURGY_AETHER_BASE).mul(D(C.LITURGY_AETHER_MULT).pow(level)),
+    zeniths: D(C.LITURGY_ZENITH_BASE).mul(D(C.LITURGY_ZENITH_MULT).pow(level)),
+  };
+}
+
+export function canLiturgy(state) {
+  if (!reliquaryEarned(state)) return false;
+  if (liturgyLevel(state) >= C.LITURGY_MAX_LEVELS) return false;
+  const cost = liturgyCost(state);
+  return state.aether.gte(cost.aether) && state.zeniths.gte(cost.zeniths);
+}
+
+/** Charge one level atomically in Aether and banked Zeniths. */
+export function buyLiturgy(state) {
+  if (!reliquaryEarned(state)) return { ok: false, reason: "locked" };
+  if (liturgyLevel(state) >= C.LITURGY_MAX_LEVELS) return { ok: false, reason: "max" };
+  const cost = liturgyCost(state);
+  if (state.aether.lt(cost.aether) || state.zeniths.lt(cost.zeniths)) {
+    return { ok: false, reason: "cost" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "zeniths", cost.zeniths);
+  state.liturgy = liturgyLevel(state) + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.liturgy = 1;
+  return { ok: true, cost };
+}
+
+/**
+ * Burn the run's offering after a deep payout has been fixed. Called by
+ * Eternity and every rung above it, never by Zenith, so a chain of resets
+ * cannot consume the offering one rung below the crown it was gathered for.
+ */
+function burnLiturgy(state) {
+  if (state && state.liturgyTithe) state.liturgyTithe = D(0);
+}
+
 // ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
 // A reset arms exactly one slot. `buyImprint` spends the current threshold and
 // consumes that slot, so a rich bank cannot sweep several events without resets.
@@ -3096,6 +3215,8 @@ const UNLOCK_RULES = [
   { id: "chronicle", label: "Aetheric Chronicle", need: "reach Zenith once",
     when: (s) => reliquaryEarned(s) },
   { id: "recurrence", label: "Aetheric Recurrence", need: "reach Zenith once",
+    when: (s) => reliquaryEarned(s) },
+  { id: "liturgy", label: "Aetheric Liturgy", need: "reach Zenith once",
     when: (s) => reliquaryEarned(s) },
   { id: "tides", label: "Aetheric Tides", need: "Unbind once",
     when: (s) => s.unbind >= C.TIDES_UNLOCK_UNBIND ||
@@ -4195,6 +4316,7 @@ export function eternityGain(state) {
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
     .mul(recurrencePrestige(state))
+    .mul(liturgyPrestige(state))
     .floor();
 }
 
@@ -4239,6 +4361,7 @@ export function infinitudeGain(state) {
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
     .mul(recurrencePrestige(state))
+    .mul(liturgyPrestige(state))
     .floor();
 }
 
@@ -4319,6 +4442,9 @@ export function createState(now = Date.now()) {
     chronicle: 0,
     recurrence: 0,
     turns: 0,
+    liturgy: 0,
+    liturgyRate: C.LITURGY_DEFAULT_RATE,
+    liturgyTithe: D(0),
     unbind: 0,
     realize: 0,
     confluence: 0,
@@ -4741,6 +4867,7 @@ export function eternity(state) {
   state.confluence = 0;
   state.apotheosis = 0;
   state.zenith = 0;
+  burnLiturgy(state);
   return { ok: true, gain };
 }
 
@@ -4786,6 +4913,7 @@ export function infinitude(state) {
   state.apotheosis = 0;
   state.zenith = 0;
   state.eternity = 0;
+  burnLiturgy(state);
   return { ok: true, gain };
 }
 
@@ -4824,6 +4952,7 @@ export function paragonGain(state) {
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
     .mul(recurrencePrestige(state))
+    .mul(liturgyPrestige(state))
     .floor();
 }
 
@@ -4877,6 +5006,7 @@ export function paragon(state) {
   state.zenith = 0;
   state.eternity = 0;
   state.infinitude = 0;
+  burnLiturgy(state);
   return { ok: true, gain };
 }
 
@@ -4917,6 +5047,7 @@ export function apexGain(state) {
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
     .mul(recurrencePrestige(state))
+    .mul(liturgyPrestige(state))
     .floor();
 }
 
@@ -4973,6 +5104,7 @@ export function apex(state) {
   state.eternity = 0;
   state.infinitude = 0;
   state.paragon = 0;
+  burnLiturgy(state);
   return { ok: true, gain };
 }
 
@@ -5012,6 +5144,7 @@ export function ultimaGain(state) {
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
     .mul(recurrencePrestige(state))
+    .mul(liturgyPrestige(state))
     .floor();
 }
 
@@ -5071,6 +5204,7 @@ export function ultima(state) {
   state.infinitude = 0;
   state.paragon = 0;
   state.apex = 0;
+  burnLiturgy(state);
   return { ok: true, gain };
 }
 
@@ -5110,6 +5244,7 @@ export function pinnacleGain(state) {
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
     .mul(recurrencePrestige(state))
+    .mul(liturgyPrestige(state))
     .floor();
 }
 
@@ -5172,6 +5307,7 @@ export function pinnacle(state) {
   state.paragon = 0;
   state.apex = 0;
   state.ultima = 0;
+  burnLiturgy(state);
   return { ok: true, gain };
 }
 
@@ -5211,6 +5347,7 @@ export function summitGain(state) {
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
     .mul(recurrencePrestige(state))
+    .mul(liturgyPrestige(state))
     .floor();
 }
 
@@ -5276,6 +5413,7 @@ export function summit(state) {
   state.apex = 0;
   state.ultima = 0;
   state.pinnacle = 0;
+  burnLiturgy(state);
   return { ok: true, gain };
 }
 
@@ -5316,6 +5454,7 @@ export function horizonGain(state) {
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
     .mul(recurrencePrestige(state))
+    .mul(liturgyPrestige(state))
     .floor();
 }
 
@@ -5384,6 +5523,7 @@ export function horizon(state) {
   state.ultima = 0;
   state.pinnacle = 0;
   state.summit = 0;
+  burnLiturgy(state);
   return { ok: true, gain };
 }
 
@@ -5424,6 +5564,7 @@ export function eschatonGain(state) {
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
     .mul(recurrencePrestige(state))
+    .mul(liturgyPrestige(state))
     .floor();
 }
 
@@ -5495,6 +5636,7 @@ export function eschaton(state) {
   state.pinnacle = 0;
   state.summit = 0;
   state.horizon = 0;
+  burnLiturgy(state);
   return { ok: true, gain };
 }
 
@@ -5525,6 +5667,7 @@ export function firmamentGain(state) {
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
     .mul(recurrencePrestige(state))
+    .mul(liturgyPrestige(state))
     .floor();
 }
 
@@ -5558,6 +5701,7 @@ export function firmament(state) {
     "ultima", "pinnacle", "summit", "horizon", "eschaton",
   ]) state[field] = 0;
   resetConvergenceCycle(state);
+  burnLiturgy(state);
   return { ok: true, gain };
 }
 
@@ -5583,6 +5727,7 @@ export function loomGain(state) {
     .mul(reliquaryPrestige(state))
     .mul(chroniclePrestige(state))
     .mul(recurrencePrestige(state))
+    .mul(liturgyPrestige(state))
     .floor();
 }
 
@@ -5617,6 +5762,7 @@ export function loom(state) {
     "ultima", "pinnacle", "summit", "horizon", "eschaton", "firmament",
   ]) state[field] = 0;
   resetConvergenceCycle(state);
+  burnLiturgy(state);
   return { ok: true, gain };
 }
 
@@ -6142,11 +6288,23 @@ export function tick(state, dt, now = Date.now()) {
   const a = aetherPS(state, now).mul(capped);
   const f = fluxPS(state).mul(capped);
   const res = resonancePS(state).mul(capped);
-  state.aether = state.aether.add(a);
+  // Liturgy diverts part of gross Aether production onto the altar each tick:
+  // what is burnt is gone from the bank and from run/lifetime Aether, and
+  // recorded in the run-scoped offering that Eternity+ burns for prestige.
+  // Rate 0 (the default, and any save before the first Zenith) is exact.
+  const litRate = liturgyRate(state);
+  let offered = D(0);
+  let kept = a;
+  if (litRate > 0 && a.gt(0)) {
+    offered = a.mul(litRate);
+    kept = a.sub(offered);
+  }
+  state.aether = state.aether.add(kept);
   state.flux = state.flux.add(f);
   state.resonance = state.resonance.add(res);
-  state.runAether = state.runAether.add(a);
-  state.lifeAether = state.lifeAether.add(a);
+  state.runAether = state.runAether.add(kept);
+  state.lifeAether = state.lifeAether.add(kept);
+  if (offered.gt(0)) state.liturgyTithe = liturgyTitheOf(state).add(offered);
   const play = safeDuration(state.playSeconds);
   const run = safeDuration(state.runSeconds);
   state.playSeconds = Math.min(MAX_SAFE_INT, play + capped);

@@ -2064,3 +2064,107 @@ npm run simulate
 Anchor levels were bought at 1h 36m and 4h 23m; the third remains honestly out of reach in a day-scale run. Neither run reported a Firmament milestone, and all values stayed finite.
 
 **Balance decision: retain Anchor with the three bounded first thresholds (25 → 18 → 12 → 8) and level costs of the next weave's price ×`1000^k` Aether / ×`10^k` Resonance (`k` = 1–3), one level per Convergence.** The layer is measurable at every stage, bounded by construction, priced steeply enough that the simulator's value-per-cost probe falls monotonically, and it preserves the established pacing: Convergence cadence remains bounded by the relay floor and exponent-scaled ladder, deep-reset counts are unchanged over 24 hours, and the Anchor-off control is numerically identical to the previous build.
+
+---
+
+## Expansion 48 — Aetheric Liturgy
+
+### Design thesis
+
+The Reliquary, Chronicle and Recurrence testify from *live steps*, *banked duration* and *counted frequency* — three things the Aether ladder does not produce. All three are decoupled from the primary stream: every generator, Lattice, Capacitance, Breach and Synthesis layer compounds Aether that only ever *buys* things, while the deep threshold-derived crowns read nothing produced by that engine.
+
+The Aetheric Liturgy is the routing answer. After the first Zenith, the player picks one of four offering rates — Silent (0%), Vespers (10%), Offering (25%) or Holocaust (50%) — and each tick diverts that share of gross Aether production from the bank, `runAether` and `lifeAether` onto a run-scoped offering ledger. Eternity and every deeper reset *burn* that ledger into prestige and return it to zero; Zenith deliberately neither reads nor burns it, so the Zenith→Eternity window can fill the Censer before the crown that spends it (the same anti-chain-burn rule as the Vigil).
+
+The voice is `1 + LITURGY_POWER × level × log10(1 + liturgyTithe)`, so doubling the offered Aether adds a fixed step, never a runaway. Level prices grow geometrically in both Aether (`1e150×` per level) and banked Zeniths (`1e10×` per level), so value per level falls monotonically at every scale. No softcap, no exponent bootstrap.
+
+Motif: rose-coral ember (`--liturgy: #ff7a59`), `liturgy-ember` keyframe, a four-chip rate rail on the Liturgy panel, and an `is-offering` state on the header tile when the Censer holds a live offering.
+
+### Files read
+
+- `package.json`, `ARCHITECTURE.md` (full), `FIELD_REPORT.md` (headings + tail), `index.html` (full), `css/style.css` (full)
+- `js/config.js` (head + tail + exports + design-rules region)
+- `js/decimal.js` (symbol map + `log10`/`pow10` region), `js/format.js` (full)
+- `js/engine.js` (tail exports, Reliquary/Chronicle/Recurrence region, UNLOCK_RULES, globalMult/aetherPS/prismAetherPS, `zenith`/`eternity`/`infinitude` reset bodies, `tick` body, `converge`, `createState`, `applyOffline`)
+- `js/state.js` (head, `safeDec`/`safeInt`/`safeArr`, migrations, serialize, deserialize/unlock-resetters)
+- `js/ui.js` (HEADER_FIELDS, tile refs, class toggles, section routing, SECTION_TABS, badges, nav, summary rows, `_reliquary`/`_chronicle`/`_recurrence`, PERMANENT_ORDER)
+- `js/main.js` (tail action handlers)
+- `tools/serve.mjs` (full), `tools/simulation-policy.mjs` (full), `tools/simulate.mjs` (SIM_ flags, `trackReliquary`/`trackChronicle`/`trackRecurrence` pattern, manualPurchases region, report blocks, final probes)
+- `test/expansion47.test.js` (full)
+
+### Wiring
+
+- `js/config.js`: `LITURGY_UNLOCK_ZENITH`, `LITURGY_RATES` / `LITURGY_RATE_NAMES`, `LITURGY_DEFAULT_RATE`, `LITURGY_POWER`, `LITURGY_AETHER_BASE`, `LITURGY_AETHER_MULT`, `LITURGY_ZENITH_BASE`, `LITURGY_ZENITH_MULT`, `LITURGY_MAX_LEVELS`, `LITURGY_DEPTH_MAX`. `SAVE_VERSION` bumped from 47 to 48.
+- `js/engine.js`: `liturgyUnlocked`, `liturgyLevel`, `liturgyRateIndex`, `liturgyRate`, `setLiturgyRate`, `liturgyTitheOf`, `liturgyDepth`, `liturgyPrestige`, `liturgyCost`, `canLiturgy`, `buyLiturgy`. Internal `burnLiturgy(state)` invoked atomically at the tail of every Eternity-or-deeper reset (11 sites). `tick` now diverts the offering-rate share of gross Aether production onto the liturgy ledger before crediting bank/runAether/lifeAether. `UNLOCK_RULES` gains `{ id: "liturgy" }`. `createState` defaults `liturgy: 0`, `liturgyRate: 0`, `liturgyTithe: D(0)`.
+- `js/state.js`: `migrateV47` adds the three Liturgy fields. `serialize` writes them (the Decimal ledger uses `.toJSON()`). `deserialize` validates `liturgy` against the earned-crown guard, clamps `liturgyRate` to the bounded rate table, drops negative/non-finite tithes to zero.
+- `js/ui.js`: HEADER_DESCRIPTIONS entry, HEADER_FIELDS pair, header-tile ref + `is-offering` class toggle, section routing, SECTION_TABS entry, badge, nav, PERMANENT_ORDER, summary row, full `_liturgy()` panel with four-chip rate rail.
+- `index.html`: `res-liturgy` header tile wired between Recurrence and Tethers.
+- `css/style.css`: `--liturgy: #ff7a59`, `--liturgy-deep: #4d1f1f`, tile + row + afford-keyframe + `liturgy-rate-rail` button styling, reduced-motion and mobile overrides.
+- `js/main.js`: `buy-liturgy` and `set-liturgy-rate` action handlers with punchy diegetic toasts.
+- `tools/simulate.mjs`: `SIM_LITURGY` env flag + `LITURGY` / `LITURGY_RESERVE=2` / `LITURGY_RATE_INDEX=2` (Offering), tracker variables, `trackLiturgy`, buy block in `manualPurchases`, tracker calls in both sites, report block, eight numeric probes including a Zenith-reward-chain untouched probe.
+
+### Neutral-bottleneck alleviated
+
+**Primary ↔ deep-crown decoupling (class: cross-tier coupling drag, root fix).** Before, every Aether-producing layer compounded Aether that only bought things; the threshold-derived crowns (Zenith through Loom) read none of it. After, the Liturgy routes a chosen share of the primary stream into the crowns' own prestige multiplier, closing a neutral bottleneck the whole ladder lived with since the first deep crown. Matched-control delta below.
+
+**No duct tape:** no softcap added on top of existing scaling. The voice is linear in level and log-depth, prices are geometric in both Aether and Zeniths, and the earned-crown guard in `deserialize` drops forged levels/tithes exactly like the testimony triad.
+
+### Tests
+
+- `test/expansion48.test.js` (14 tests): locked teaser, Silent-rate production exactness, offering diversion, prestige linearity and log-depth bound, dual-currency buy, Eternity burn + ledger wipe + level persistence, Zenith non-interference + offering preservation, v47→v48 migration, forged-save rejection, round-trip serialization, no-`Expansion 48` string in UI files, header-tile/tab wiring, UNLOCK_IDS membership, Zenith reward untouched under a lit offering.
+- Full suite: **908 / 908 pass** (was 894 before; +14).
+- Wall-clock: ~9.0 s for the test suite.
+
+### Simulation outcomes
+
+**Default 24-hour run (Liturgy enabled):**
+
+```
+liturgy rate set @ 17h 39m
+first liturgy consecration @ 17h 40m
+first liturgy-burned deep reset @ 17h 40m (Eternity #1)
+  liturgy L1 · Offering (25%) · 1.788e7113 offered · ×1.71 deep prestige
+  liturgy-burned deep resets: 11
+  peak prestige ×1.71 · peak offering 1.788e7113
+  unlock flags: 66 / 66
+  final Aether/s: 4.494e2673
+```
+
+All 8 Liturgy numeric probes green: prestige exact, survives the ladder wipe, tamper-proof without a crown, forged ledger testifies nothing, price geometric, value-per-level falls, Zenith reward untouched, newest layer exercised.
+
+**Matched control (`SIM_LITURGY=0`):**
+
+```
+  liturgy L0 · Silent · 0 offered · ×1.00 deep prestige
+  liturgy-burned deep resets: 0
+  unlock flags: 46 / 66
+  final Aether/s: 4.320e5345
+```
+
+The Liturgy-enabled run unlocks 20 more flags than the control (66 vs 46) and reaches the Aetheric Loom and all 30 generator tiers in the same 24-hour window. The offered production slows the ladder (final Aether/s is lower) but the Liturgy voice lifts the deep crowns, and the trade-off is visible at every stage: generators and shops advance more slowly while the deep-crown prestige climbs. The bot's Offering-rate pick (25%) is a real routing choice a human would recognise.
+
+**Horizon reach:** the deepest reachable reset layer in 24 hours is the Aetheric Loom (`firmament=0 loom=1` at 17h 41m). Infinity-tier horizon items (Loomshards past the Infinitude gate, Firmaments past the Loom) remain a multi-day horizon — the same `Expansion 50` sunset as Expansion 47. The Infinitude shortfall in the enabled run: lifetime Eternities `8.722e23` (×1.15 short of the Infinitude gate `1e24` after the first reset chain burns the offering and resets Zeniths). The matched-control run reproduces the same shortfall (`8.722e23` Eternities, `4.320e5345` final Aether/s, 11 deep resets) confirming the Liturgy itself is not the cause — the horizon is the inherited ladder geometry carried from Expansion 47.
+
+### Invariants held
+
+- No `NaN`, `Infinity` or `-Infinity` anywhere in the run output
+- `SAVE_VERSION=48`, migration v47→v48 adds the three Liturgy fields without touching any other field
+- All 11 reset rungs fire the `burnLiturgy(state)` call atomically after their payout is fixed
+- Zenith reward chain is provably untouched by the offering (probe and unit test)
+- `prefers-reduced-motion: reduce` covers the new `liturgy-ember` keyframe and rate-rail button transitions
+- Header tile, tab and summary row are progressively disclosed via the `liturgy` unlock flag
+- No `"Expansion 48"` string anywhere in `js/ui.js`, `js/main.js`, `index.html` or `css/style.css`
+- `tools/serve.mjs` unchanged (Windows `fileURLToPath` + `localhost` logging invariant held)
+
+### Files modified
+
+- `js/config.js` (Liturgy constants, `SAVE_VERSION=48`)
+- `js/engine.js` (liturgy helpers, UNLOCK_RULES entry, tick diversion, 11 reset-burn sites, createState defaults)
+- `js/state.js` (migrateV47, MIGRATIONS table entry, serialize, deserialize liturgy validation)
+- `js/ui.js` (HEADER_DESCRIPTIONS, HEADER_FIELDS, tile ref, class toggle, section routing, SECTION_TABS, badge, nav, summary row, `_liturgy()` panel, PERMANENT_ORDER)
+- `index.html` (`res-liturgy` header tile)
+- `css/style.css` (`--liturgy` tokens, tile/row/keyframe/rate-rail/reduced-motion/mobile styling)
+- `js/main.js` (`buy-liturgy`, `set-liturgy-rate` action handlers)
+- `tools/simulate.mjs` (SIM_LITURGY, LITURGY, tracker, trackLiturgy, buy block, report, 8 probes)
+- `test/expansion48.test.js` (14 new tests)
+- `FIELD_REPORT.md` (this section)
+- `ARCHITECTURE.md` (Liturgy added to currency hierarchy, save schema, UI tab registry, CSS tokens, animation module)
