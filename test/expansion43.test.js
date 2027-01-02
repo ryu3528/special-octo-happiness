@@ -30,7 +30,7 @@ function inscribedUpg(level = 6) {
 // ---- schema, migration and validation ------------------------------------
 
 test("v43 adds the Palimpsest without adding a reset rung, shop or relay", () => {
-  assert.equal(C.SAVE_VERSION, 43);
+  assert.ok(C.SAVE_VERSION >= 43);
   const s = fresh();
   assert.equal(s.palimpsest, 0);
   assert.equal(E.UNLOCK_IDS.includes("palimpsest"), true);

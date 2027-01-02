@@ -53,6 +53,7 @@ const EXPANSIONS = [
   { name: "Aetheric Continuance", tag: "Unbroken-run inheritance", desc: "Carry a fraction of every tier's actual stack across Convergences and bank each completed run's unbroken depth as permanent Aether epochs.", unlock: "continuance" },
   { name: "Aetheric Ephemeris", tag: "Focused inheritance", desc: "Arm one Convergence to move part of the other tiers' carried stacks into a chosen running tier; any reset consumes the focus.", unlock: "ephemeris" },
   { name: "Aetheric Palimpsest", tag: "Upgrade echo", desc: "Each Convergence echoes a bounded slice of the outgoing run's Upgrade depth into the next run, so late-run inscription is a timing choice, not a loss.", unlock: "palimpsest" },
+  { name: "Aetheric Residue", tag: "Charge residue", desc: "Each Convergence leaves a bounded slice of the outgoing Amplifier charge in the vessel, so charging before the turn deepens the next run.", unlock: "residue" },
   { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth is the Crown voice of Synthesis. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
   { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth is the Depth voice of Synthesis. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
@@ -198,6 +199,10 @@ const HEADER_FIELDS = [
     `${(E.palimpsestEchoFraction(s) * 100).toFixed(0)}% echo` },
   { key: "palimpsestSub", node: "palimpsestSub", group: "res-palimpsest", unlock: "palimpsest", value: (s) =>
     `L${fmtInt(E.palimpsestLevel(s))} · ${fmtInt(E.palimpsestEchoUnits(s))} Upgrade levels would echo` },
+  { key: "residue", node: "residue", group: "res-residue", unlock: "residue", value: (s) =>
+    `${(E.residueFraction(s) * 100).toFixed(0)}% charge` },
+  { key: "residueSub", node: "residueSub", group: "res-residue", unlock: "residue", value: (s) =>
+    `L${fmtInt(E.residueLevel(s))} · ${fmtInt(E.residueCarry(s))} Amplifier levels would remain` },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -683,6 +688,7 @@ export class UI {
       continuanceTile: byId("res-continuance"),
       ephemerisTile: byId("res-ephemeris"),
       palimpsestTile: byId("res-palimpsest"),
+      residueTile: byId("res-residue"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -845,6 +851,9 @@ export class UI {
     if (this.el.palimpsestTile) {
       this.el.palimpsestTile.classList.toggle("is-echoed", E.palimpsestLevel(s) > 0);
     }
+    if (this.el.residueTile) {
+      this.el.residueTile.classList.toggle("is-charged", E.residueLevel(s) > 0);
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -907,6 +916,7 @@ export class UI {
       continuance: () => this._continuance(),
       ephemeris: () => this._ephemeris(),
       palimpsest: () => this._palimpsest(),
+      residue: () => this._residue(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1111,6 +1121,7 @@ export class UI {
       { id: "continuance", label: "Continuance", unlock: "continuance" },
       { id: "ephemeris", label: "Ephemeris", unlock: "ephemeris" },
       { id: "palimpsest", label: "Palimpsest", unlock: "palimpsest" },
+      { id: "residue", label: "Residue", unlock: "residue" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1188,6 +1199,7 @@ export class UI {
         E.continuanceFocusCandidates(s).length > 0 ? "1" : "";
     }
     if (id === "palimpsest") return E.canPalimpsest(s) ? "1" : "";
+    if (id === "residue") return E.canResidue(s) ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1239,6 +1251,7 @@ export class UI {
     if (section === "continuance") return nav + this._continuance();
     if (section === "ephemeris") return nav + this._ephemeris();
     if (section === "palimpsest") return nav + this._palimpsest();
+    if (section === "residue") return nav + this._residue();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2610,6 +2623,56 @@ export class UI {
       })}`;
   }
 
+  _residue() {
+    const s = this.state;
+    if (!this._unlocked("residue")) {
+      return `<h2>Aetheric Residue</h2>${row({
+        title: "Aetheric Residue",
+        count: "Locked",
+        desc: "Inscribe the Palimpsest deeper to keep the outgoing run's Amplifier charge in the vessel.",
+        subs: [
+          `Progress · ${fmtInt(Math.min(E.palimpsestLevel(s), C.RESIDUE_UNLOCK_PALIMPSEPT))}/${C.RESIDUE_UNLOCK_PALIMPSEPT} Palimpsest inscriptions`,
+          E.unlockNeed("residue") + ". Retained charge is a starting floor, not a permanent Amplifier level.",
+        ],
+        locked: true,
+        parts: { layer: "residue" },
+      })}`;
+    }
+    const level = E.residueLevel(s);
+    const fraction = E.residueFraction(s);
+    const nextFraction = Math.min(1, C.RESIDUE_PER_LEVEL * (level + 1));
+    const carry = E.residueCarry(s);
+    const cost = E.residueCost(s);
+    const can = E.canResidue(s);
+    const pct = level / C.RESIDUE_MAX_LEVELS * 100;
+    return `<h2>Aetheric Residue <span class="count">${(fraction * 100).toFixed(0)}% charge</span></h2>
+      <p class="hint">Continuance carries <strong>counts</strong>, Ephemeris aims them and the Palimpsest echoes <strong>depth</strong>; Residue keeps the <strong>charge</strong>. When Convergence turns the run, <strong>${(fraction * 100).toFixed(0)}%</strong> of its Amplifier levels (floored, at most ${fmtInt(C.RESIDUE_CARRY_MAX)} levels) remain as the incoming run's starting charge, raising Aether and Flux from the first frame. Only Convergence pays the residue, an unrebought charge decays, and charging Amplifiers late in a run — spending Flux that would otherwise deepen the Reservoir — is now a timing choice.</p>
+      ${row({
+        title: "Charge left in the vessel",
+        count: `${fmtInt(carry)} Amplifier levels would remain`,
+        desc: `${(fraction * 100).toFixed(0)}% of live Amplifier charge survives Convergence · ${fmtInt(level)}/${C.RESIDUE_MAX_LEVELS} residue levels installed`,
+        extra: gauge(pct),
+        afford: level > 0 && carry > 0,
+        parts: { layer: "residue", charged: level > 0 ? 1 : 0 },
+      })}
+      ${row({
+        title: level >= C.RESIDUE_MAX_LEVELS ? "Residue complete" : "Kindle the residue",
+        count: level >= C.RESIDUE_MAX_LEVELS ? `Level ${fmtInt(level)}` : `Level ${fmtInt(level)} → ${fmtInt(level + 1)}`,
+        desc: level >= C.RESIDUE_MAX_LEVELS
+          ? `The residue retains ${(fraction * 100).toFixed(0)}% of every run's Amplifier charge at each Convergence, forever.`
+          : `Raise the retained charge from ${(fraction * 100).toFixed(0)}% to ${(nextFraction * 100).toFixed(0)}% of the Amplifier stack at each Convergence.`,
+        subs: level >= C.RESIDUE_MAX_LEVELS
+          ? ["Every completed Convergence still leaves its charge.", "Counts ride Continuance; depth rides the Palimpsest; charge rides Residue."]
+          : [`Next residue level · ${fmt(cost.aether)} Aether and ${fmt(cost.axioms)} Axioms (both charged together)`,
+            "Geometric prices outrun the linear retained fraction, so each level costs more than the last."],
+        afford: can,
+        actions: level >= C.RESIDUE_MAX_LEVELS
+          ? ""
+          : `<button data-action="buy-residue" ${can ? "" : "disabled"}>Kindle ${fmtInt(level + 1)}</button>`,
+        parts: { layer: "residue", charged: level > 0 ? 1 : 0 },
+      })}`;
+  }
+
   _ephemeris() {
     const s = this.state;
     if (!this._unlocked("ephemeris")) {
@@ -2975,6 +3038,16 @@ export class UI {
         parts: { layer: "palimpsest" },
       });
     }
+    if (this._unlocked("residue")) {
+      h += row({
+        title: "Aetheric Residue",
+        subs: [
+          `${fmtInt(E.residueLevel(s))}/${C.RESIDUE_MAX_LEVELS} residue levels · ${(E.residueFraction(s) * 100).toFixed(0)}% Amplifier charge retained`,
+          `${fmtInt(E.residueCarry(s))} Amplifier levels would remain at the next Convergence`,
+        ],
+        parts: { layer: "residue" },
+      });
+    }
     if (this._unlocked("tethers")) {
       h += row({
         title: "Aetheric Tethers",
@@ -3009,7 +3082,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "tides", "tethers", "capacitance",
+  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "tides", "tethers", "capacitance",
   "vigil", "constellation", "meridian", "reservoir", "synthesis",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",

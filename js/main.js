@@ -375,6 +375,14 @@ const ui = new UI(state, {
     else if (r.reason === "max") ui.toast("The Palimpsest is complete");
     else ui.toast("Need more Aether and Axioms");
   },
+  "buy-residue": () => {
+    const r = E.buyResidue(state);
+    if (r.ok) {
+      ui.toast(`Residue charge ${E.residueLevel(state)}: ${(E.residueFraction(state) * 100).toFixed(0)}% Amplifier residue · ${E.residueCarry(state)} levels would remain`);
+    } else if (r.reason === "locked") ui.toast("Residue opens with two Palimpsest inscriptions");
+    else if (r.reason === "max") ui.toast("The Residue is complete");
+    else ui.toast("Need more Aether and Axioms");
+  },
   "focus-continuance": (d) => {
     const tier = Number(d.tier);
     const r = E.setContinuanceFocus(state, tier);

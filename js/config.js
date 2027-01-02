@@ -1744,8 +1744,40 @@ export const PALIMPSEPT_AETHER_MULT = 1e170;
 export const PALIMPSEPT_AXIOM_BASE = "1e2";
 export const PALIMPSEPT_AXIOM_MULT = 1e25;
 
+// ---- Aetheric Residue (Amplifier-charge residue across Convergence) -------
+// Continuance carries generator counts, Ephemeris aims them and the
+// Palimpsest echoes Upgrade depth -- yet every Convergence still discharged
+// the Amplifier stack to zero. Amplifiers are the one remaining run-scoped
+// stack with a global multiplier (Aether x2 per level, Flux +25% per level),
+// so replaying the same Aether+Flux price ladder from level zero roughly
+// eight hundred times a day was pure neutral friction: the same geometric
+// replay cost for the same stack, with no routing choice attached. Residue
+// is the charge left in the vessel after the turn:
+//
+//   residue = min(RESIDUE_CARRY_MAX, floor(amp x 0.02 x level))
+//
+// Only Convergence pays it (the same gate as Continuance carry and the
+// Palimpsest echo), the fraction peaks at 12% at the six-level cap, and an
+// unbought residue decays geometrically (12 -> 1 -> 0 at a stack of 100), so
+// it can never bootstrap itself. Unlike the Palimpsest, whose echo is paid
+// for in Aether alone, buying Amplifier levels before turning spends Flux:
+// that shallows the Reservoir's Depth voice in the outgoing run while
+// deepening the Amplifiers of the incoming one -- a genuine routing trade
+// instead of a guaranteed loss. Prices are dual geometric Aether+Axioms
+// while the retained fraction is linear in level, so value per level falls
+// at every level; no softcap, no new currency.
+export const RESIDUE_UNLOCK_PALIMPSEPT = 2;
+export const RESIDUE_MAX_LEVELS = 6;
+export const RESIDUE_PER_LEVEL = 0.02;
+/** Tamper guard: no single Convergence leaves more than this many levels. */
+export const RESIDUE_CARRY_MAX = 20;
+export const RESIDUE_AETHER_BASE = "1e500";
+export const RESIDUE_AETHER_MULT = 1e150;
+export const RESIDUE_AXIOM_BASE = "1e2";
+export const RESIDUE_AXIOM_MULT = 1e22;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 43;
+export const SAVE_VERSION = 44;
 export const AUTOSAVE_SECONDS = 10;

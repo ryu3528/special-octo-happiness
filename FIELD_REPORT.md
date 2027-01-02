@@ -1,6 +1,71 @@
 # Aetherbound expansion field report
 
-## Expansion 43 — Aetheric Palimpsest (Upgrade-depth echo) (current)
+## Expansion 44 — Aetheric Residue (Amplifier-charge residue) (current)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion44.test.js`).**
+
+### (a) Files read and documentation delta
+
+Read in this disciplined pass: repository tree and file sizes; `package.json`; `index.html`; `ARCHITECTURE.md` (full currency/save/UI maps plus targeted ranges); `FIELD_REPORT.md` (Expansion 43 section and open items); `README.md` (interface list, Continuance/Ephemeris/Palimpsest sections, measured pacing, controls); `css/style.css` (tokens, header tiles, Continuance/Ephemeris/Palimpsest rows, reduced-motion block); `js/config.js` (reset/gain ladders, Continuance/Ephemeris/Palimpsest tuning, `SAVE_VERSION`); `js/engine.js` (`safeCounter`, `ampCost`/`buyAmp`, `fluxPS`/`globalMult` amp reads, Palimpsest block, `createState`, `resetRun`/`converge`, `UNLOCK_RULES`); `js/state.js` (version history, `migrateV40`–`migrateV42`, `MIGRATIONS`, serialize, Continuance/Ephemeris/Palimpsest sanitization); `js/ui.js` (registries, header fields/tiles, `_permanentSections`, section badges, `_continuance`/`_ephemeris`/`_palimpsest`, `_stats`, `PERMANENT_ORDER`); `js/main.js` (Continuance/Ephemeris/Palimpsest actions); `tools/serve.mjs` (inventoried in the read pass); `tools/simulate.mjs` (env controls, tracking, `manualPurchases`, pre-turn policies, report lines, probes); `test/expansion43.test.js` (full). `js/decimal.js`/`js/format.js` were inventoried by size only — no primitive was added and the sole formatter was reused. Updated `ARCHITECTURE.md` (save v44, Residue paragraph, v43→v44 migration note, UI registry, `SIM_RESIDUE=0` and invariants), `README.md` (interface list, mechanic bullet and section, pacing, controls), and this section — the single canonical ledger; no `AUDIT.md` split.
+
+### (b) Design thesis
+
+1. **Fantasy:** Continuance carries *counts*, Ephemeris aims them, the Palimpsest echoes *depth* — Residue keeps the *charge* in the vessel after Convergence turns.
+2. **Core loop delta:** each Convergence retains a bounded, floored slice of the outgoing run's Amplifier stack as the incoming run's starting charge, so buying Amplifiers just before turning becomes a timing choice instead of a guaranteed discharge.
+3. **Risk/reward:** kindling before the turn spends Flux now (shallowing the Reservoir Depth voice in the outgoing run) to deepen both Aether (`2^amp`) and Flux (`1 + 0.25 × amp`) in the incoming one; the residue is strictly smaller than its source and decays when not rebought, so it can never bootstrap itself.
+4. **Reset pacing and integrity:** only Convergence pays the residue, no reset threshold, reward exponent or relay floor changes, and no currency, reset rung, shop, relay or softcap is added.
+5. **Presentation:** ember-rose kindled-charge tokens over copper Palimpsest, a live "would remain" projection in the header tile, and reduced-motion-safe states; the internal codename never reaches the UI.
+
+### (c) Bottleneck audit (taxonomy, before/after coupling, matched-control delta)
+
+| Class | Item | Before formula or coupling | After / root fix | Matched-control delta |
+| --- | --- | --- | --- | --- |
+| Charge-discharge wipe (neutral bottleneck) | Every Convergence set `state.amp = 0` while counts rode Continuance and depth rode the Palimpsest, so the Amplifier stack — the one run-scoped global multiplier on both Aether and Flux — was replayed from level zero ~804 times/day with no routing choice | `state.amp = 0` in `resetRun` for every reset alike | Convergence-only residue `min(20, floor(amp × 0.02 × level))` read before the discharge; shallower/deeper resets keep the total wipe | Enabled 24h: **789 residue events**, peak **112** retained Amplifier levels, charge 6/6. `SIM_RESIDUE=0`: **0/0** and reproduces the previous build's displayed finals exactly (`1.099e8135`, `1.761e6564`), proving inertness until earned |
+| Numerical hygiene / tamper quarantine | `ampCost`, `globalMult`, `fluxPS` and `buyAmp` read raw `state.amp`; a fractional/NaN in-memory counter would poison prices, Aether/s and Flux/s instead of quarantining | Four raw `state.amp` reads | All four pass through the existing shared `safeCounter` guard (the same quarantine every other counter uses); valid integer states are bit-identical | Control arm finals identical to the save-v43 build (above), so the hardening is a proven no-op in normal play; regression test pins NaN-amp cost/mult/flux equality with amp 0 and `buyAmp` recovering to level 1 |
+| Observability / rounding drag | Floors on small stacks retain nothing, invisibly | No projection existed | Header tile and panel show live `residueCarry` ("N Amplifier levels would remain"); floors documented in copy and probed exactly (`100→12`, `50→6`, `8→0` at cap) | Simulator probe `residue carry exact and bounded: true` in both arms |
+| Bot-policy false gate (checked, none found) | Pre-turn kindling could have floored to nothing if the bot's distributed amp buying left small stacks at Convergence | Greedy Amplifier buying, no pre-turn kindling | Player-policy addition: when Convergence is the deepest ready reset and a residue level is installed, spend surplus (×2 Aether+Flux price reserve) on Amplifiers before turning — the timing choice a human makes; engine residue formula unchanged | First charge bought and paid in the same batched minute as the second inscription (`2h 19m`); peak retained **112**, no false gate |
+| Persistence and forged progress | No residue counter existed in save v43 | — | v44 adds `residue`; migration defaults to zero, serialization round-trips, deserialization clamps to 6 and requires two installed inscriptions | Migration, round-trip, clamp, one-inscription and lone-flag forgery, deeper-reset retention tests pass |
+| UI/DOM/CSS/listener wiring | No Residue tile, panel, badge, Records row or action | — | Reused header registry, Permanent navigation, `row()` helper, delegated `buy-residue` action, scoped ember tokens, reduced-motion rules | Static scan: all 8 new exports consumed, `res-residue`/`residue`/`residueSub` IDs resolve, 1 new action with handler, codename scan clean |
+| Deferred deep horizon (carried debt, sunset Expansion 45) | Infinitude and Loom unreached in 24h (pre-existing, not this layer) | Steep lifetime gates, threshold-derived rewards | No gate/reward formula changed; exact-threshold engine suites still pass in the full run | Both arms: **3.465e22 lifetime Eternities**, Infinitude's `1e24` gate ×28.86 away; Loom needs `1e24` lifetime Firmaments from zero. Pulling either forward would break the threshold-derived reward invariant and Earned Stagnation; review at the **Expansion 45** structural boundary |
+
+No arbitrary softcap, new currency, duplicate production primitive or hidden engine bypass was introduced. The simulator's kindling spending is player policy only; the engine remains the authority for eligibility, charging, residue and resets. Structural cadence: Expansion 44 sits between the Expansion 40 debt boundary and the Expansion 45 boundary, so structural edits stayed surgical — the only cross-cutting touch is the shared-guard hardening of the four raw `amp` reads, proven inert by the matched control.
+
+### (d) Bugs squashed and curves tuned
+
+- **Discharge wipe addressed at the root:** `resetRun` already read Continuance carry and the Palimpsest echo before replacing `gens`/`upg`; the residue now reads `amp` at the same point and installs it as the incoming run's starting charge. Retained levels are ordinary run-scoped Amplifier levels (they re-cost, re-discharge and re-residue by decay), never permanent grants.
+- **Decay invariant:** residue fraction peaks at 12% (< 1), floors leave stacks of ≤8 with no residue at the cap, and an unbought residue shrinks 100 → 12 → 1 → 0. Regression and simulator probes both verify exactness and decay.
+- **Tamper quarantine:** invalid/negative/non-finite/fractional Amplifier stacks residue zero; retained charge capped at 20; charge counter clamped on load; a forged flag or one-inscription claim mints nothing, while two permanent inscriptions retain legitimate charge after deeper resets wipe cycle evidence. The four pre-existing raw `amp` reads now quarantine through `safeCounter` as well.
+- **Historical version pin:** `test/expansion43.test.js` asserted `SAVE_VERSION === 43`; relaxed to forward-compatible `>= 43` (the same treatment earlier historical pins received). No other suite failure required changes.
+- No price or reward curve was softened. Residue prices are geometric in Aether (`1e500 × 1e150^level`) and Axioms (`1e2 × 1e22^level`) against a linear retained fraction, so value per level falls at every level (simulator probe `true` in both arms).
+
+### (e) New mechanic and gating
+
+**Aetheric Residue** is disclosed by installing two Palimpsest inscriptions (`palimpsest >= 2`). A persisted disclosure flag can keep the panel visible after a deeper reset, but cannot spend or residue without the two inscriptions.
+
+```text
+residueFraction = min(1, 0.02 × residueLevel)          (0% … 12%)
+residueCarry    = min(20, floor(amp × residueFraction)) (Convergence only)
+```
+
+Only `converge()` passes the residue into `resetRun`; every other reset retains its established total Amplifier discharge. Retained levels simply become that run's starting `amp`. **SAVE_VERSION 44**; `migrateV43` preserves all existing fields and defaults the charge counter to zero. Structural counts unchanged: **20 reset rungs, 17 permanent shops, 33 relays**. Aether remains sovereign; the layer creates no currency and directly multiplies nothing — its effect enters only through real Amplifier levels in the next run.
+
+### (f) Visual craft, disclosure and navigation
+
+- Added scoped `--residue` / `--residue-deep` ember tokens, the `res-residue` header tile (`is-charged` state), `data-layer="residue"` rows, and a `residue-kindles` affordability glow. Values use tabular numerals; no layout animation was added.
+- The Permanent section includes Residue in progression order after Palimpsest. The locked teaser names the two-inscription requirement; earned navigation, header disclosure (live residue % and would-remain count), affordability badge, Records row, and the Kindle control use the existing delegated listener path (`buy-residue`).
+- The panel shows the current residue fraction, live would-remain Amplifier levels, the per-Convergence cap, dual next-charge price, and the Convergence-only/decay rules in one hint block.
+- `@media (prefers-reduced-motion: reduce)` disables the kindling animation and replaces the glow with a static tint. The internal codename does not occur in `index.html`, `js/ui.js`, `js/main.js`, or `css/style.css` (guarded by test).
+
+### (g) Verification
+
+- `npm test`: **841 passed, 0 failed, 0 skipped** (824 baseline + 17 new in `test/expansion44.test.js`, covering schema/migration, tamper quarantine including the new `safeCounter` amp hardening, gating, geometric dual pricing, atomic purchase, exact carry, cap, decay, Convergence-only scope, invalid stacks, real-charge effect, UI disclosure, delegated control wiring, and codename/reduced-motion hygiene).
+- `npm run simulate -- --fast`: clean 15-minute smoke (0.7 s wall); all Residue probes `true` except exercised, exactly like the other deep layers at that horizon.
+- `SIM_SECONDS=21600 npm run simulate`: bounded 6-hour smoke completed cleanly (49 s wall).
+- Full 24-hour `npm run simulate` (genuine engine loop, newest layer exercised): **exit 0 in 312 s**. Residue **6/6**, first charge **@2h 19m**, **789** residue events, peak retained **112** Amplifier levels; Palimpsest 6/6 with 789 echoes (peak 11), Continuance 6/6 wards / 18% carry / 4,439 epochs, Ephemeris 349 arms/uses, **804 Convergences**, Confluence #1 **@17h 39m**, Zenith #1 **@17h 39m**, Eternity #1 **@17h 40m**, **30/30** tiers, **42/62** unlock flags. Life Aether at the Eternity #1 milestone `4.000e8133`; final-frame Aether/s `1.747e6564`, Flux/s `8.756e625`. No `NaN`/`Infinity`/`undefined` in the log; every probe line `true` including `residue newest layer exercised: true`.
+- Matched control `SIM_RESIDUE=0 npm run simulate`: **exit 0 in 289 s**, **zero** purchases/residues/retained levels, and finals identical to the save-v43 build (`1.099e8135` milestone life Aether, `1.761e6564` Aether/s, `8.767e625` Flux/s), confirming inertness until earned and that the `safeCounter` amp hardening changes nothing for valid states. Enabled/control final-frame rate ratio ≈0.99 (final frame is taken right after the manual reset pass; displayed Decimal measurements, not a throughput-superiority claim).
+- Deferred horizon: Infinitude and Loom stayed at zero in both arms (lifetime Eternities `3.465e22`; Infinitude's `1e24` gate ×28.86 away; Loom needs `1e24` lifetime Firmaments from zero). No gate or reward formula was touched; pulling either gate inside 24h would break the threshold-derived reward invariant and Earned Stagnation. Exact-threshold engine suites pass in the full test run, proving reachability/non-brokenness at threshold. **Sunset: Expansion 45 structural boundary** (next in the 40/45/50 cadence), where the carried Expansion 40/43 re-baseline is due.
+
+## Expansion 43 — Aetheric Palimpsest (Upgrade-depth echo) (previous)
 
 **Internal codename only; never rendered in the game UI (guarded by `test/expansion43.test.js`).**
 
