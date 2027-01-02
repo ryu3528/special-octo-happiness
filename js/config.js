@@ -1776,8 +1776,43 @@ export const RESIDUE_AETHER_MULT = 1e150;
 export const RESIDUE_AXIOM_BASE = "1e2";
 export const RESIDUE_AXIOM_MULT = 1e22;
 
+// ---- Aetheric Reliquary (live-stack testimony for the deep crowns) --------
+// Every reset at or above Zenith wipes the entire generator ladder back to its
+// Seed floor. The Lattice spent hours shaping count-milestone steps, yet that
+// engineering had no say in the deep reset currencies that gate Infinitude and
+// the Loom. The Reliquary is the missing bridge: after the first Zenith the
+// player elects ONE generator tier as the Relic, and the milestone steps that
+// tier carries *right now* multiply the prestige gain of Zenith and every rung
+// above it.
+//
+//   steps   = genMilestoneSteps(gens[relicTier], milestoneStep, milestoneFirst)
+//   prestigeMult = 1 + RELIQUARY_POWER x level x steps
+//
+// Why this is a routing/timing mechanic rather than another flat multiplier:
+//  - The driver is *live and run-scoped*. Each deep reset empties the ladder,
+//    so the bonus falls back to x1 until the player rebuilds the Relic tier.
+//    Choosing which tier to rebuild first is a real decision: cheap shallow
+//    tiers reach milestone steps quickly, deep tiers cost more per unit but
+//    gain from the same Lattice curve that already shapes them.
+//  - Banked Zeniths are wiped by Eternity, and Reliquary levels are priced in
+//    Aether plus banked Zeniths. Pledging before the Eternity turn competes
+//    directly with Zenith Decrees, so the player must time and size the pledge.
+//  - The driver is bounded by GEN_MILESTONE_MAX_STEPS (96), while both prices
+//    grow geometrically. The effect is linear in level and bounded steps, so
+//    value per price falls at every level with no cap and no softcap.
+//  - It feeds primary Aether growth through the threshold-derived deep reset
+//    currencies only; no reward exponent, requirement or reset rhythm changes.
+export const RELIQUARY_UNLOCK_ZENITH = 1;
+export const RELIQUARY_POWER = 0.12;
+export const RELIQUARY_AETHER_BASE = "1e520";
+export const RELIQUARY_AETHER_MULT = 1e150;
+export const RELIQUARY_ZENITH_BASE = "1e4";
+export const RELIQUARY_ZENITH_MULT = 1e10;
+/** Tamper guard: unbounded in play, far beyond any reachable price. */
+export const RELIQUARY_MAX_LEVELS = 1e6;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 44;
+export const SAVE_VERSION = 45;
 export const AUTOSAVE_SECONDS = 10;

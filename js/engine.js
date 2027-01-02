@@ -2453,6 +2453,129 @@ export function buyResidue(state) {
   return { ok: true, cost };
 }
 
+// ---- Aetheric Reliquary (live-stack testimony for the deep crowns) ---------
+//
+// The deep reset ladders (Zenith and above) wipe the whole generator stack,
+// leaving the Lattice's count-milestone engineering with no voice in the
+// prestige gained from those resets. The Reliquary elects one generator tier
+// as a permanent Relic: its *live* milestone steps multiply the prestige gain
+// of Zenith and every rung above it. Because the driver is run-scoped, each
+// deep reset returns the leverage to x1 until the player rebuilds the Relic
+// tier. Levels are dual-priced in Aether and banked Zeniths (which Eternity
+// wipes), so pledging before the turn competes with Zenith Decrees.
+
+/**
+ * Permanent evidence of a Zenith or any deeper crown; forged flags do not
+ * count. Every rung counter and lifetime total at or above Zenith is checked:
+ * a deeper reset zeroes the shallower counters and totals, so the evidence
+ * for a very deep player lives on the deepest rung they have reached.
+ */
+const RELIQUARY_EVIDENCE_COUNTERS = [
+  "zenith", "eternity", "infinitude", "paragon", "apex", "ultima",
+  "pinnacle", "summit", "horizon", "eschaton", "firmament", "loom",
+];
+const RELIQUARY_EVIDENCE_TOTALS = [
+  "zenithTotal", "eternityTotal", "infinitudeTotal", "paragonTotal", "apexTotal",
+  "ultimaTotal", "pinnacleTotal", "summitTotal", "horizonTotal", "eschatonTotal",
+  "firmamentTotal", "loomshardTotal",
+];
+
+export function reliquaryEarned(state) {
+  if (!state) return false;
+  if (safeCounter(state.zenith) >= C.RELIQUARY_UNLOCK_ZENITH) return true;
+  for (const field of RELIQUARY_EVIDENCE_COUNTERS) {
+    if (safeCounter(state[field]) > 0) return true;
+  }
+  for (const field of RELIQUARY_EVIDENCE_TOTALS) {
+    const total = state[field];
+    if (total && total.gt(0)) return true;
+  }
+  return false;
+}
+
+/** Persisted disclosure plus the real earned prerequisite for spending. */
+export function reliquaryUnlocked(state) {
+  return reliquaryEarned(state) || !!(state.unlocks && state.unlocks.reliquary);
+}
+
+/** Installed Reliquary levels, tolerant of short or tampered saves. */
+export function reliquaryLevel(state) {
+  return Math.min(C.RELIQUARY_MAX_LEVELS, safeCounter(state.reliquary));
+}
+
+/** One-based Relic tier (1..GEN_COUNT), defaulting to the shallowest tier. */
+export function relicTierOf(state) {
+  const n = Number(state && state.relicTier);
+  return Number.isInteger(n) && n >= 1 && n <= C.GEN_COUNT ? n : 1;
+}
+
+/** Elect which running tier's count-milestone steps testify for the deep crowns. */
+export function setRelicTier(state, tier) {
+  if (!reliquaryEarned(state)) return { ok: false, reason: "locked" };
+  const n = Number(tier);
+  if (!Number.isInteger(n) || n < 1 || n > C.GEN_COUNT) {
+    return { ok: false, reason: "tier" };
+  }
+  state.relicTier = n;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.reliquary = 1;
+  return { ok: true, tier: n };
+}
+
+/** Live count-milestone steps carried by the elected Relic tier. */
+export function relicSteps(state) {
+  const gens = state && Array.isArray(state.gens) ? state.gens : [];
+  return genMilestoneSteps(
+    safeCounter(gens[relicTierOf(state) - 1]),
+    milestoneStep(state),
+    milestoneFirst(state)
+  );
+}
+
+/**
+ * Prestige multiplier applied to Zenith and every deeper reset reward.
+ * Linear in installed levels and bounded milestone steps, so it can never
+ * bootstrap itself or break the threshold-derived reward invariant.
+ */
+export function reliquaryPrestige(state) {
+  if (!reliquaryEarned(state)) return Decimal.ONE;
+  const level = reliquaryLevel(state);
+  if (level === 0) return Decimal.ONE;
+  return D(1).add(D(C.RELIQUARY_POWER * level * relicSteps(state)));
+}
+
+/** Geometric dual price of the next Reliquary level. */
+export function reliquaryCost(state) {
+  const level = reliquaryLevel(state);
+  return {
+    aether: D(C.RELIQUARY_AETHER_BASE).mul(D(C.RELIQUARY_AETHER_MULT).pow(level)),
+    zeniths: D(C.RELIQUARY_ZENITH_BASE).mul(D(C.RELIQUARY_ZENITH_MULT).pow(level)),
+  };
+}
+
+export function canReliquary(state) {
+  if (!reliquaryEarned(state)) return false;
+  if (reliquaryLevel(state) >= C.RELIQUARY_MAX_LEVELS) return false;
+  const cost = reliquaryCost(state);
+  return state.aether.gte(cost.aether) && state.zeniths.gte(cost.zeniths);
+}
+
+/** Charge one level atomically in Aether and banked Zeniths. */
+export function buyReliquary(state) {
+  if (!reliquaryEarned(state)) return { ok: false, reason: "locked" };
+  if (reliquaryLevel(state) >= C.RELIQUARY_MAX_LEVELS) return { ok: false, reason: "max" };
+  const cost = reliquaryCost(state);
+  if (state.aether.lt(cost.aether) || state.zeniths.lt(cost.zeniths)) {
+    return { ok: false, reason: "cost" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "zeniths", cost.zeniths);
+  state.reliquary = reliquaryLevel(state) + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.reliquary = 1;
+  return { ok: true, cost };
+}
+
 // ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
 // A reset arms exactly one slot. `buyImprint` spends the current threshold and
 // consumes that slot, so a rich bank cannot sweep several events without resets.
@@ -2821,6 +2944,8 @@ const UNLOCK_RULES = [
     when: (s) => palimpsestUnlocked(s) },
   { id: "residue", label: "Aetheric Residue", need: `inscribe ${C.RESIDUE_UNLOCK_PALIMPSEPT} Palimpsest levels`,
     when: (s) => residueUnlocked(s) },
+  { id: "reliquary", label: "Aetheric Reliquary", need: "reach Zenith once",
+    when: (s) => reliquaryEarned(s) },
   { id: "tides", label: "Aetheric Tides", need: "Unbind once",
     when: (s) => s.unbind >= C.TIDES_UNLOCK_UNBIND ||
       !!(s.essenceTotal && s.essenceTotal.gt(0)) || !!(s.essence && s.essence.gt(0)) },
@@ -3872,6 +3997,7 @@ export function zenithGain(state) {
     .mul(firmamentEdictMods(state).prestige)
     .mul(loomEdictMods(state).prestige)
     .mul(vigilThunder(state))
+    .mul(reliquaryPrestige(state))
     .floor();
 }
 
@@ -3913,6 +4039,7 @@ export function eternityGain(state) {
     .mul(loomEdictMods(state).prestige)
     .mul(tenetMods(state).eternity)
     .mul(vigilThunder(state))
+    .mul(reliquaryPrestige(state))
     .floor();
 }
 
@@ -3954,6 +4081,7 @@ export function infinitudeGain(state) {
     .mul(loomEdictMods(state).prestige)
     .mul(sigilMods(state).infinitude)
     .mul(vigilThunder(state))
+    .mul(reliquaryPrestige(state))
     .floor();
 }
 
@@ -4029,6 +4157,8 @@ export function createState(now = Date.now()) {
     continuanceFocus: 0,
     palimpsest: 0,
     residue: 0,
+    reliquary: 0,
+    relicTier: 1,
     unbind: 0,
     realize: 0,
     confluence: 0,
@@ -4527,6 +4657,7 @@ export function paragonGain(state) {
     .mul(loomEdictMods(state).prestige)
     .mul(sealMods(state).paragon)
     .mul(vigilThunder(state))
+    .mul(reliquaryPrestige(state))
     .floor();
 }
 
@@ -4617,6 +4748,7 @@ export function apexGain(state) {
     .mul(loomEdictMods(state).prestige)
     .mul(mandateMods(state).apex)
     .mul(vigilThunder(state))
+    .mul(reliquaryPrestige(state))
     .floor();
 }
 
@@ -4709,6 +4841,7 @@ export function ultimaGain(state) {
     .mul(loomEdictMods(state).prestige)
     .mul(crestMods(state).ultima)
     .mul(vigilThunder(state))
+    .mul(reliquaryPrestige(state))
     .floor();
 }
 
@@ -4804,6 +4937,7 @@ export function pinnacleGain(state) {
     .mul(loomEdictMods(state).prestige)
     .mul(crownMods(state).pinnacle)
     .mul(vigilThunder(state))
+    .mul(reliquaryPrestige(state))
     .floor();
 }
 
@@ -4902,6 +5036,7 @@ export function summitGain(state) {
     .mul(loomEdictMods(state).prestige)
     .mul(mirrorMods(state).summit)
     .mul(vigilThunder(state))
+    .mul(reliquaryPrestige(state))
     .floor();
 }
 
@@ -5004,6 +5139,7 @@ export function horizonGain(state) {
     .mul(loomEdictMods(state).prestige)
     .mul(verdictMods(state).horizon)
     .mul(vigilThunder(state))
+    .mul(reliquaryPrestige(state))
     .floor();
 }
 
@@ -5109,6 +5245,7 @@ export function eschatonGain(state) {
     .mul(loomEdictMods(state).prestige)
     .mul(firmamentEdictMods(state).eschaton)
     .mul(vigilThunder(state))
+    .mul(reliquaryPrestige(state))
     .floor();
 }
 
@@ -5207,6 +5344,7 @@ export function firmamentGain(state) {
     .mul(loomEdictMods(state).prestige)
     .mul(loomEdictMods(state).firmament)
     .mul(vigilThunder(state))
+    .mul(reliquaryPrestige(state))
     .floor();
 }
 
@@ -5262,6 +5400,7 @@ export function loomGain(state) {
     .mul(recurrence)
     .mul(mods.prestige)
     .mul(vigilThunder(state))
+    .mul(reliquaryPrestige(state))
     .floor();
 }
 

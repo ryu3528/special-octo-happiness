@@ -27,6 +27,7 @@
  *      SIM_EPHEMERIS=0 npm run simulate      (matched control without Ephemeris focus)
  *      SIM_PALIMPSEPT=0 npm run simulate     (matched control without Palimpsest inscriptions)
  *      SIM_RESIDUE=0 npm run simulate        (matched control without Residue charge)
+ *      SIM_RELIQUARY=0 npm run simulate      (matched control without Reliquary testimony)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
@@ -87,6 +88,11 @@ const PALIMPSEPT_RESERVE = 2; // keep two prices banked for generators and shops
 // available to a player who buys it.
 const RESIDUE = process.env.SIM_RESIDUE !== "0";
 const RESIDUE_RESERVE = 2; // keep two prices banked for generators and shops
+// The Reliquary is bought the same way, out of surplus, hanging from the first
+// earned Zenith. The control ablates only the bot's elections and purchases;
+// the engine testimony stays available to a player who consecrates.
+const RELIQUARY = process.env.SIM_RELIQUARY !== "0";
+const RELIQUARY_RESERVE = 2; // keep two prices banked for generators and shops
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -151,6 +157,13 @@ let firstResidueTime = null;
 let residueEvents = 0;
 let residueLastConv = 0;
 let peakResidueCarry = 0;
+const reliquaryTimes = [];
+let firstReliquaryTime = null;
+let reliquaryEvents = 0;
+let reliquaryLastTotals = null;
+let reliquaryLastPrestige = null;
+let peakRelicSteps = 0;
+let peakReliquaryPrestige = null;
 let firstMeridianTime = null;
 let peakMeridianDepth = 0;
 let peakMeridianMult = null;
@@ -266,6 +279,41 @@ function trackResidue(s, t) {
     const amp = Number.isFinite(s.amp) && s.amp > 0 ? s.amp : 0;
     if (amp > peakResidueCarry) peakResidueCarry = amp;
   }
+}
+
+const DEEP_TOTALS = ["zenithTotal", "eternityTotal", "infinitudeTotal", "paragonTotal", "apexTotal",
+  "ultimaTotal", "pinnacleTotal", "summitTotal", "horizonTotal", "eschatonTotal", "firmamentTotal", "loomshardTotal"];
+
+/**
+ * Observe live Reliquary testimony without writing progression state. A deep
+ * reset paid the testimony when any lifetime deep total grew since the last
+ * pass while the prestige stood above x1 on the previous pass. (The per-cycle
+ * rung counters cannot be summed for this: performing Eternity resets the
+ * Zenith counter, leaving the total unchanged even though prestige was paid.)
+ */
+function trackReliquary(s, t) {
+  const level = E.reliquaryLevel(s);
+  let prestige = null;
+  if (level > 0) {
+    prestige = E.reliquaryPrestige(s);
+    if (!peakReliquaryPrestige || prestige.gt(peakReliquaryPrestige)) peakReliquaryPrestige = prestige;
+    const steps = E.relicSteps(s);
+    if (steps > peakRelicSteps) peakRelicSteps = steps;
+  }
+  let paid = false;
+  if (reliquaryLastTotals) {
+    for (let i = 0; i < DEEP_TOTALS.length; i++) {
+      const before = reliquaryLastTotals[i];
+      const now = s[DEEP_TOTALS[i]];
+      if (before && now && now.gt(before)) { paid = true; break; }
+    }
+  }
+  if (paid && level > 0 && reliquaryLastPrestige && reliquaryLastPrestige.gt(1)) {
+    reliquaryEvents++;
+    if (reliquaryEvents === 1) note("first testified deep reset", t, s);
+  }
+  reliquaryLastTotals = DEEP_TOTALS.map((f) => s[f]);
+  reliquaryLastPrestige = prestige;
 }
 
 function trackGenerators(s, t) {
@@ -720,9 +768,42 @@ function manualPurchases(s, t) {
         }
       }
     }
+    // Reliquary testimony, played the way a person would: elect the running
+    // tier carrying the most live milestone steps (ties to the deeper stack),
+    // then consecrate out of surplus in Aether + banked Zeniths through the
+    // real engine. Electing is free and instant; rebuilding the Relic after
+    // each deep reset is the bot's ordinary generator buying.
+    if (RELIQUARY && E.reliquaryEarned(s)) {
+      let bestTier = 1;
+      let bestSteps = -1;
+      let bestCount = -1;
+      for (let i = 0; i < C.GEN_COUNT; i++) {
+        const steps = E.genMilestoneSteps(s.gens[i], E.milestoneStep(s), E.milestoneFirst(s));
+        if (steps > bestSteps || (steps === bestSteps && s.gens[i] > bestCount)) {
+          bestTier = i + 1;
+          bestSteps = steps;
+          bestCount = s.gens[i];
+        }
+      }
+      if (bestTier !== E.relicTierOf(s)) E.setRelicTier(s, bestTier);
+      if (E.reliquaryLevel(s) < C.RELIQUARY_MAX_LEVELS) {
+        const cost = E.reliquaryCost(s);
+        if (s.aether.gte(cost.aether.mul(RELIQUARY_RESERVE)) &&
+            s.zeniths.gte(cost.zeniths.mul(RELIQUARY_RESERVE))) {
+          if (E.buyReliquary(s).ok) {
+            reliquaryTimes.push(t);
+            if (firstReliquaryTime === null) {
+              firstReliquaryTime = t;
+              note("first reliquary consecration", t, s);
+            }
+          }
+        }
+      }
+    }
     trackContinuance(s, t);
     trackPalimpsest(s, t);
     trackResidue(s, t);
+    trackReliquary(s, t);
     // Aetheric Synthesis: one shared price, four voices. The bot compares the
     // marginal log-gain of every live voice and charges the one that lifts the
     // quietest factor most, out of surplus Aether. Because the price rises with
@@ -1426,6 +1507,7 @@ while (t < MAX_SECONDS) {
   trackContinuance(s, t);
   trackPalimpsest(s, t);
   trackEphemeris(s, t);
+  trackReliquary(s, t);
   trackGenerators(s, t);
   if (E.vigilUnlocked(s)) {
     const umbral = Math.floor(Number(s.umbral) || 0);
@@ -1760,6 +1842,23 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
   if (E.residueUnlocked(s) && level < C.RESIDUE_MAX_LEVELS) {
     const cost = E.residueCost(s);
     console.log("  residue gate next charge " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Axioms ${fmtNum(cost.axioms)}/${fmtNum(s.axioms)}, reserve x${RESIDUE_RESERVE}`);
+  }
+}
+{
+  const level = E.reliquaryLevel(s);
+  console.log("  reliquary     " + (E.reliquaryUnlocked(s)
+      ? `testimony L${level} · Tier ${E.relicTierOf(s)} ${C.GENERATORS[E.relicTierOf(s) - 1].name} · ${E.relicSteps(s)} live steps · ×${fmtNum(E.reliquaryPrestige(s))} deep prestige`
+      : "locked until the first Zenith") +
+    (RELIQUARY ? "" : " (SIM_RELIQUARY=0 control: no elections or consecrations)"));
+  console.log("  reliquary     " + (firstReliquaryTime !== null
+      ? `first consecration @${fmt(firstReliquaryTime)} · ${reliquaryTimes.length} purchases`
+      : (E.reliquaryUnlocked(s) ? "never consecrated in this run" : "locked")) +
+    ` · testified deep resets ${reliquaryEvents}` +
+    ` · peak steps ${fmtInt(peakRelicSteps)}` +
+    ` · peak prestige ×${peakReliquaryPrestige ? fmtNum(peakReliquaryPrestige) : "1"}`);
+  if (E.reliquaryUnlocked(s) && level < C.RELIQUARY_MAX_LEVELS) {
+    const cost = E.reliquaryCost(s);
+    console.log("  reliquary gate next consecration " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Zeniths ${fmtNum(cost.zeniths)}/${fmtNum(s.zeniths)}, reserve x${RELIQUARY_RESERVE}`);
   }
 }
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
@@ -2691,6 +2790,59 @@ for (const check of STAGNATION_SHOPS) {
     console.log("  residue value per level falls:", valueFalls);
     console.log("  residue newest layer exercised:",
       RESIDUE && residueTimes.length > 0 && residueEvents > 0);
+  }
+  // Reliquary: live bounded steps drive a linear prestige voice; the deep
+  // reset silences it, prices grow geometrically, and tampered levels without
+  // an earned crown testify nothing.
+  {
+    const probe = E.createState(0);
+    probe.zenith = 1;
+    probe.reliquary = 2;
+    probe.gens[0] = 100000;
+    const steps = E.relicSteps(probe);
+    const prestige = E.reliquaryPrestige(probe);
+    const exact = steps > 0 && prestige.eq(D(1).add(D(C.RELIQUARY_POWER * 2 * steps)));
+    const silencedProbe = { ...probe, gens: probe.gens.map(() => 0) };
+    const silenced = E.relicSteps(silencedProbe) === 0 && E.reliquaryPrestige(silencedProbe).eq(1);
+    const tampered = E.createState(0);
+    tampered.reliquary = 5;
+    tampered.gens[0] = 100000;
+    const tamperProof = !E.reliquaryEarned(tampered) && E.reliquaryPrestige(tampered).eq(1);
+    let geometric = true;
+    let valueFalls = true;
+    let previous = Infinity;
+    for (let level = 0; level < 4; level++) {
+      const charged = E.createState(0);
+      charged.zenith = 1;
+      charged.reliquary = level;
+      const cost = E.reliquaryCost(charged);
+      const next = E.createState(0);
+      next.zenith = 1;
+      next.reliquary = level + 1;
+      const nextCost = E.reliquaryCost(next);
+      if (!cost.aether.mul(D(C.RELIQUARY_AETHER_MULT)).eq(nextCost.aether) ||
+          !cost.zeniths.mul(D(C.RELIQUARY_ZENITH_MULT)).eq(nextCost.zeniths)) geometric = false;
+      const value = D(C.RELIQUARY_POWER * Math.max(1, steps)).div(cost.aether).log10().toNumber();
+      if (value > previous + 1e-12) valueFalls = false;
+      previous = value;
+    }
+    const gainProbe = E.createState(0);
+    gainProbe.zenith = 5;
+    gainProbe.luminaryTotal = E.zenithReq(gainProbe);
+    gainProbe.gens[0] = 100000;
+    const gainPlain = E.zenithGain(gainProbe);
+    gainProbe.reliquary = 2;
+    const gainTestified = E.zenithGain(gainProbe);
+    const gainMatches = gainTestified.gte(gainPlain) &&
+      gainPlain.mul(E.reliquaryPrestige(gainProbe)).sub(gainTestified).lt(gainPlain);
+    console.log("  reliquary prestige exact and live:", exact);
+    console.log("  reliquary silenced by empty ladder:", silenced);
+    console.log("  reliquary tamper-proof without crown:", tamperProof);
+    console.log("  reliquary consecration price geometric:", geometric);
+    console.log("  reliquary value per level falls:", valueFalls);
+    console.log("  reliquary zenith gain matches testimony:", gainMatches);
+    console.log("  reliquary newest layer exercised:",
+      RELIQUARY && reliquaryTimes.length > 0 && reliquaryEvents > 0);
   }
 }
 
