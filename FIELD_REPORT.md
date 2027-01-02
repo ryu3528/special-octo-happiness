@@ -1,6 +1,91 @@
 # Aetherbound expansion field report
 
-## Expansion 41 — Aetheric Continuance (cross-cycle inheritance) (current; balance review open)
+## Expansion 42 — Aetheric Ephemeris (focused inheritance) (current)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion42.test.js`).**
+
+### (a) Files read and documentation delta
+
+Read in this disciplined pass: repository layout; `package.json`; `README.md`; `ARCHITECTURE.md`; `FIELD_REPORT.md`; `index.html`; `css/style.css`; `js/config.js`; `js/decimal.js`; `js/engine.js`; `js/format.js`; `js/state.js`; `js/ui.js`; `js/main.js`; `tools/serve.mjs`; `tools/simulation-policy.mjs`; `tools/simulate.mjs`; `test/boot.test.js`; `test/decimal.test.js`; `test/engine.test.js`; `test/format.test.js`; `test/relay-fixtures.js`; `test/ui.test.js`; `test/expansion11.test.js`; `test/expansion26.test.js`; `test/expansion40.test.js`; `test/expansion41.test.js`; `test/expansion42.test.js`. Log read-back covers `/tmp/aetherbound-24h42-final-enabled.log`, `/tmp/aetherbound-24h42-final-control.log`, `/tmp/aetherbound-4h42-costguard.log`, `/tmp/aetherbound-fast42-cap.log`, `/tmp/aetherbound-fast42-final-doc.log`, `/tmp/aetherbound-full-tests42-final.log`, `/tmp/aetherbound-full-tests42-final-doc.log`, `/tmp/aetherbound-deep42-tests.log`, and `/tmp/aetherbound-static42-final.log`. Files were inspected in full or in targeted ranges, as well as through their complete diffs; this is the exact file read set for this expansion, not a claim that every inventory-listed file or historical test was re-read in full.
+
+Updated `ARCHITECTURE.md` with save v42, the focused-inheritance formula, cap-safe conservation, one-shot reset consumption, migration/sanitization, navigation, and `SIM_EPHEMERIS=0`. Updated the current `README.md` interface, mechanic, migration, development-control, and measured-pacing sections. Added this Expansion 42 `(a)–(g)` entry to `FIELD_REPORT.md`, the single canonical ledger; no split `AUDIT.md` ledger was created. `tools/serve.mjs` is unchanged: its `fileURLToPath` handling, `0.0.0.0` binding, and localhost logging are preserved.
+
+### (b) Design thesis
+
+1. **Fantasy:** Continuance decides *how much* survives a Convergence; Ephemeris decides *where that inheritance goes*.
+2. **Core loop delta:** after the first ward, arm one running generator tier and route up to 25% of the other tiers’ already-carried units into it, with integer floors and the existing count cap.
+3. **Risk/reward:** concentration can deepen a tier’s exponential price wall and disturb the Constellation/Meridian shape; broadcast preserves breadth, and the one-shot arm prevents a permanent tier lock.
+4. **Reset pacing and integrity:** only Convergence applies focused inheritance, every successful reset consumes the arm, and no currency, reset rung, shop, relay, or softcap is added.
+5. **Presentation:** a cool-blue focus rail, persisted disclosure, tabular readouts, responsive chips, and reduced-motion-safe states make the routing decision legible without exposing the internal codename.
+
+### (c) Bottleneck audit (taxonomy, before/after coupling, matched-control delta)
+
+| Class | Item | Before formula or coupling | After / root fix | Matched-control delta |
+| --- | --- | --- | --- | --- |
+| Cross-cycle shape routing | Uniform Continuance carry erased the choice of ladder shape | `base[i] = floor(count[i] × carry)` for every tier; no focus state | One running target receives `floor(base[i] × 0.25)` from each other tier, up to the existing cap; broadcast remains the default | Enabled: **348 real arms / 348 Convergence uses**, peak projected transfer **35**. `SIM_EPHEMERIS=0`: **0 / 0**. Final lifetime and rates are identical (**3.129e8133**, **3.494e6564 Aether/s**), so no rate improvement is claimed. |
+| Cap conservation | A target at `MAX_GEN_COUNT` could have excess taken from sources and then discarded by the target cap | Transfer was calculated first and the target was capped afterward | Cap the amount actually moved in deterministic tier order; unaccepted portions remain in their source tiers | New cap regression and simulator probe both report exact carried-total conservation; enabled/control both print `ephemeris transfer conserves carried units: true`. |
+| Reset/arm churn | A greedy policy armed before unrelated resets, wasting one-shot instructions; an early marginal-only comparison also refused every useful focus | Arm on any pass; compare only one tier’s marginal ratio | Arm only when `deepestReadyReset(s) === "converge"`, compare projected whole-ladder Aether/s with broadcast, and reject a focused next-unit price wall | The initial churn of **7,777 arms / 785 uses** was reduced to **348 / 348** without bypassing engine actions. The four-hour diagnostic has **54 / 54**; the matched control has zero arms. |
+| Persistence and forged progress | No focus instruction existed in save v41 | — | v42 adds `continuanceFocus`; migration defaults to broadcast, serialization round-trips it, deserialization clamps it and requires an installed ward | Migration, round-trip, negative/oversize clamp, lone-flag forgery, and deeper-reset disclosure tests pass in both arms’ shared code. |
+| UI/DOM/CSS/listener wiring | No Ephemeris tile, panel, focus chips, or delegated actions | — | Reused the existing header registry, Permanent navigation, `row()` helper, delegated action map, scoped tokens, and reduced-motion rules | Static scan: **687 exported declarations / 0 zero-consumer candidates**, **121/121 DOM IDs resolved**, **74 CSS class selectors / 0 absent tokens**, and **33 literal actions / 0 missing handlers**. |
+| Deferred deep horizon | Infinitude and Loom were not reached by the 24-hour policy | Existing steep lifetime gates and threshold-derived rewards | No gate, reward, or reset formula changed; retain the honest horizon result | Both arms have **0 Infinitudes** and **0 Firmaments/Loomshards**. Using the displayed `3.465e22` lifetime-Eternity record, Infinitude’s `1e24` gate is **×28.86** away (displayed subtraction approximately `9.653e23`; the log rounds the underlying values); Loom still needs **1e24 lifetime Firmaments from zero**. Review at **Expansion 45**. |
+
+No arbitrary softcap, new currency, duplicate production primitive, or hidden engine bypass was introduced. The simulator’s cost/value guards are player policy only; the engine remains the authority for eligibility, transfer, charging, and resets.
+
+### (d) Bugs squashed and curves tuned
+
+- **Cap deletion fixed:** the first projection could remove units from sources and then lose the excess when the focused tier hit `MAX_GEN_COUNT`. The shipped projection moves only what fits and preserves the carried total exactly.
+- **Simulator false gate diagnosed:** comparing only the focused tier’s marginal ratio made every focus look worse and produced zero arms. The policy now compares the projected whole ladder, including existing Constellation/Meridian effects, without changing engine formulas.
+- **Greedy concentration regression diagnosed:** an early full run ended at **1.747e6564 Aether/s** versus the broadcast control’s **3.494e6564** because inheritance deepened the focused tier’s next-unit price. The policy now rejects that price wall; the final enabled and control rates match exactly.
+- **Unrelated resets no longer consume the bot’s intended arm:** the policy arms only for a ready Convergence. The engine still deliberately consumes an arm on *any* successful reset, including an ordinary reset, so manual players cannot carry a hidden instruction across cycles.
+- Invalid generator counts are quarantined to zero; focus targets are validated as integers in `0…GEN_COUNT` and must be running when armed. Ward purchase, focus selection, inheritance, and reset consumption use the existing engine paths.
+- Save migration preserves wards, epochs, relays, and all older fields. A lone forged Ephemeris flag or focus claim cannot mint progress; a legitimate ward keeps disclosure after deeper resets wipe cycle evidence.
+- No price or reward curve was softened. The transfer is a routing operation, not a new multiplier; the existing Decimal representation’s 15-significant-digit display limitation remains unchanged.
+
+### (e) New mechanic and gating
+
+**Aetheric Ephemeris** is disclosed by the first installed Continuance ward (`continuance >= 1`). A persisted disclosure flag can keep the panel visible after a deeper reset, but cannot arm focus without a ward.
+
+For each tier, the existing carried base is:
+
+```text
+carry = min(1, 0.03 × wardLevel)
+base[i] = min(MAX_GEN_COUNT, floor(count[i] × carry))
+```
+
+Invalid, negative, or non-finite counts become zero. With `continuanceFocus = 0`, the result is exactly `base` (uniform broadcast). With focus `f > 0` on a running target `t = f − 1`:
+
+```text
+requested = Σ(i ≠ t) floor(base[i] × 0.25)
+moved     = min(requested, MAX_GEN_COUNT − base[t])
+```
+
+The accepted portions are deducted from source tiers in deterministic tier order and added to the target. Thus `Σ(inherited) = Σ(base)` exactly; integer floors leave fractional portions behind, and the cap leaves unaccepted portions in their sources. The existing Aetheric Seeds floor is applied afterward by `resetRun`, exactly as before. Only `converge()` opts into this inheritance path; every successful reset clears `continuanceFocus`, and other resets retain their established wipes.
+
+- **Unlock and persistence:** `SAVE_VERSION` **42**; `migrateV41` preserves all existing fields and defaults the new instruction to broadcast. Deserialization clamps the tier, rejects a ward-less focus claim, and round-trips legitimate state.
+- **Structural counts unchanged:** **20 reset rungs, 17 permanent shops, 33 relays**. Aether remains sovereign; this layer creates no currency and directly multiplies nothing.
+- **Risk:** focusing can raise the target’s future unit cost and change shape-derived multipliers. Broadcast is always available and is the default after every reset.
+
+### (f) Visual craft, disclosure and navigation
+
+- Added scoped `--ephemeris` / `--ephemeris-deep` tokens, the `res-ephemeris` header tile, `is-armed` state, `data-layer="ephemeris"` row styling, and a wrapping focus-chip rail. Values use tabular numerals; no layout animation was added.
+- The Permanent section includes Ephemeris in progression order after Continuance. The locked teaser names the ward requirement; earned navigation, header disclosure, affordability badge, and focus/broadcast controls use the existing delegated listener path (`focus-continuance`, `broadcast-continuance`).
+- The panel shows the live broadcast/focused projection, source-tier chips, projected transferred units, cap-safe copy, and the one-shot reset rule. The header shows `Broadcast` or the focused tier and generator name without requiring a second navigation hunt.
+- `@media (prefers-reduced-motion: reduce)` disables the affordability animation and chip transitions while retaining static tints. The internal `Expansion 42` label does not occur in `index.html`, `js/ui.js`, `js/main.js`, or `css/style.css`.
+
+### (g) Verification
+
+- `npm test`: **808 passed, 0 failed, 0 skipped** (about 9.0 s; final log `/tmp/aetherbound-full-tests42-final-doc.log`). The focused Continuance/Ephemeris suites are **25/25**; the new `test/expansion42.test.js` has **13** regression tests covering schema/migration, tamper quarantine, exact routing, cap conservation, reset consumption, invalid counts, UI disclosure, delegated controls, reduced motion, and codename hygiene. The historical exact-version assertion now accepts forward-compatible saves.
+- Syntax checks on all changed JS/MJS files and `git diff --check` passed. Final static integrity scans (`/tmp/aetherbound-static42-final.log`) reported **687 exported declarations / 0 zero-consumer candidates** (tests counted as consumers), **121/121 DOM IDs resolved**, **74 CSS class selectors / 0 absent class tokens**, and **33 literal actions / 0 missing handlers**; the manually reviewed `condense` candidate is a confirmed existing handler. Browser listener registrations are the existing click/pointer/beforeunload paths. The internal-codename source scan is clean.
+- `npm run simulate -- --fast`: exit **0**, final log `/tmp/aetherbound-fast42-final-doc.log`. The 900-second smoke correctly reports Ephemeris as not yet exercised and conservation as `true`; it is not used as deep-progression proof.
+- **Final default 24-hour enabled run** (`npm run simulate`): exit **0**, wall **384 s**, log `/tmp/aetherbound-24h42-final-enabled.log`. Continuance reached **6/6 wards**, **18%** carry, **4,439 epochs**, **801 epoch events**, first ward **1h 58m**, first epoch **1h 59m**, peak all-Aether **×45.39**. Ephemeris genuinely armed and consumed **348** focuses, first arm/use **2h 20m**, peak projected transfer **35**. The run completed **804 Convergences**, Confluence #1 at **17h 39m**, Zenith #1 and Eternity #1 at **17h 40m**, **40/60** unlock flags, and **30/30** generator tiers. Final lifetime **3.129e8133**, Aether/s **3.494e6564**, Flux/s **1.007e626**. Both Ephemeris probes are `true`.
+- **Final matched control** (`SIM_EPHEMERIS=0 npm run simulate`): exit **0**, wall **364 s**, log `/tmp/aetherbound-24h42-final-control.log`. It has the same ward/epoch ledger, reset milestones, unlock count, generator coverage, lifetime, and final rates as the enabled arm, but **0 arms / 0 uses** and peak transfer **0**. Its `ephemeris newest layer exercised: false` is the expected ablation result. Enabled/control displayed-state ratios are **1.00** for lifetime, Aether/s, and Flux/s; no final-rate advantage is claimed. The logs contain no `NaN`, `Infinity`, or `undefined`, and their diff contains only the eight expected Ephemeris telemetry/probe lines.
+- **Four-hour diagnostic** (`SIM_SECONDS=14400 npm run simulate`): exit **0**, wall **33 s**, log `/tmp/aetherbound-4h42-costguard.log`. It reached **71 Convergences**, ward **3/6**, **54 arms / 54 uses**, first arm/use **2h 20m**, lifetime **5.247e2800**, and final Aether/s **4.398e2324**. This diagnoses the first false gate without replacing the full-day acceptance runs; no separate four-hour matched-control claim is made.
+- **Extended-horizon proof:** targeted `test/expansion11.test.js` (Infinitude) and `test/expansion26.test.js` (Loom) pass **35/35** (`/tmp/aetherbound-deep42-tests.log`), including exact-threshold actions, overshoot rejection, reward invariants, reset wipes, and googology-scale finite values; the full 808-test run covers the intermediate rungs. These are controlled engine proofs, not claims that the default bot organically reaches those gates in one day.
+- **Inherited open items / Expansion 45 boundary:** both 24-hour arms end with **0 Infinitudes**, **0 Firmaments**, and **0 Loomshards**. Infinitude #1 requires **1e24 lifetime Eternities**; against the displayed **3.465e22** record, the gate is **×28.86** away and the displayed subtraction is approximately **9.653e23** (the log rounds the underlying values). Loom requires **1e24 lifetime Firmaments from zero**, so its exact remaining requirement is the full **1e24**, with no finite ratio. Pulling either gate forward by inflating payouts would break the existing threshold-derived reward invariant (`(1/12) × 12 = 1` for Infinitude, `(1/21) × 21 = 1` for Loom) and the cost-outruns-output/Earned Stagnation law. The matched control proves this is not an Ephemeris regression; retain the exact engine tests and review the deep ladder at **Expansion 45**. Continuance’s separate balance review also remains open; this expansion does not declare it closed.
+
+---
+
+## Expansion 41 — Aetheric Continuance (cross-cycle inheritance) (historical; sunset at Expansion 42)
 
 **Internal codename only; never rendered in the game UI (guarded by `test/expansion41.test.js`).**
 

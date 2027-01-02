@@ -21,7 +21,7 @@ function earnedWard(level = 1, epochs = 0) {
 // ---- schema, migration and numerical hygiene ------------------------------
 
 test("v41 adds the Continuance ward and epoch ledger without a new reset rung", () => {
-  assert.equal(C.SAVE_VERSION, 41);
+  assert.ok(C.SAVE_VERSION >= 41);
   const s = fresh();
   assert.equal(s.continuance, 0);
   assert.equal(s.epochs, 0);

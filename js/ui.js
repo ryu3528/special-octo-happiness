@@ -51,6 +51,7 @@ const EXPANSIONS = [
   { name: "Aetheric Constellation", tag: "Breadth pattern", desc: "Every tier that stays inside one band of the brightest running tier is a star; lit stars are weighted by tier and stack depth and multiply all Aether.", unlock: "constellation" },
   { name: "Aetheric Synthesis", tag: "Four-voice chord", desc: "Breadth, Crown, Depth and Watch are four voices of one chord. Charge whichever voice the run needs; every charge raises the shared price.", unlock: "synthesis" },
   { name: "Aetheric Continuance", tag: "Unbroken-run inheritance", desc: "Carry a fraction of every tier's actual stack across Convergences and bank each completed run's unbroken depth as permanent Aether epochs.", unlock: "continuance" },
+  { name: "Aetheric Ephemeris", tag: "Focused inheritance", desc: "Arm one Convergence to move part of the other tiers' carried stacks into a chosen running tier; any reset consumes the focus.", unlock: "ephemeris" },
   { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth is the Crown voice of Synthesis. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
   { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth is the Depth voice of Synthesis. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
@@ -184,6 +185,14 @@ const HEADER_FIELDS = [
     `×${fmt(E.continuanceEpochMult(s))}` },
   { key: "continuanceSub", node: "continuanceSub", group: "res-continuance", unlock: "continuance", value: (s) =>
     `L${fmtInt(E.continuanceLevel(s))} · ${(E.continuanceCarry(s) * 100).toFixed(0)}% carry · ${fmtInt(E.continuanceEpochs(s))} epochs` },
+  { key: "ephemeris", node: "ephemeris", group: "res-ephemeris", unlock: "ephemeris", value: (s) =>
+    E.continuanceFocusTier(s) > 0 ? `T${fmtInt(E.continuanceFocusTier(s))}` : "Broadcast" },
+  { key: "ephemerisSub", node: "ephemerisSub", group: "res-ephemeris", unlock: "ephemeris", value: (s) => {
+      const focus = E.continuanceFocusTier(s);
+      return focus > 0
+        ? `${C.GENERATORS[focus - 1].name} · next reset`
+        : `${(C.EPHEMERIS_TRANSFER_FRACTION * 100).toFixed(0)}% focus transfer · one-shot`;
+    } },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -667,6 +676,7 @@ export class UI {
       reservoirTile: byId("res-reservoir"),
       synthesisTile: byId("res-synthesis"),
       continuanceTile: byId("res-continuance"),
+      ephemerisTile: byId("res-ephemeris"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -823,6 +833,9 @@ export class UI {
     if (this.el.continuanceTile) {
       this.el.continuanceTile.classList.toggle("is-warded", E.continuanceLevel(s) > 0);
     }
+    if (this.el.ephemerisTile) {
+      this.el.ephemerisTile.classList.toggle("is-armed", E.continuanceFocusTier(s) > 0);
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -883,6 +896,7 @@ export class UI {
       reservoir: () => this._reservoir(),
       synthesis: () => this._synthesis(),
       continuance: () => this._continuance(),
+      ephemeris: () => this._ephemeris(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1085,6 +1099,7 @@ export class UI {
       { id: "reservoir", label: "Reservoir", unlock: "reservoir" },
       { id: "synthesis", label: "Synthesis", unlock: "synthesis" },
       { id: "continuance", label: "Continuance", unlock: "continuance" },
+      { id: "ephemeris", label: "Ephemeris", unlock: "ephemeris" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1157,6 +1172,10 @@ export class UI {
       return "";
     }
     if (id === "continuance") return E.canContinuance(s) ? "1" : "";
+    if (id === "ephemeris") {
+      return E.ephemerisUnlocked(s) && E.continuanceFocusTier(s) === 0 &&
+        E.continuanceFocusCandidates(s).length > 0 ? "1" : "";
+    }
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1206,6 +1225,7 @@ export class UI {
     if (section === "reservoir") return nav + this._reservoir();
     if (section === "synthesis") return nav + this._synthesis();
     if (section === "continuance") return nav + this._continuance();
+    if (section === "ephemeris") return nav + this._ephemeris();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2527,6 +2547,60 @@ export class UI {
       ${voices}`;
   }
 
+  _ephemeris() {
+    const s = this.state;
+    if (!this._unlocked("ephemeris")) {
+      return `<h2>Aetheric Ephemeris</h2>${row({
+        title: "Aetheric Ephemeris",
+        count: "Locked",
+        desc: "Install a Continuance ward to route one incoming stack instead of inheriting every tier uniformly.",
+        subs: [
+          `Progress · ${fmtInt(Math.min(E.continuanceLevel(s), C.EPHEMERIS_UNLOCK_WARD))}/${C.EPHEMERIS_UNLOCK_WARD} Continuance ward`,
+          E.unlockNeed("ephemeris") + ". The focus is a one-shot routing choice, not another currency.",
+        ],
+        locked: true,
+        parts: { layer: "ephemeris" },
+      })}`;
+    }
+    const focus = E.continuanceFocusTier(s);
+    const candidates = E.continuanceFocusCandidates(s);
+    const carry = E.continuanceCarry(s);
+    const broadcast = E.continuanceInherited(s, carry, 0);
+    const projected = E.continuanceInherited(s, carry, focus);
+    const target = focus > 0 ? focus - 1 : -1;
+    const moved = focus > 0 ? E.continuanceFocusTransfer(s, focus) : 0;
+    const validFocus = target >= 0 && candidates.includes(target);
+    const focusName = target >= 0 ? C.GENERATORS[target].name : "Unknown tier";
+    const chips = candidates.map((i) =>
+      `<button class="focus-chip ${i === target ? "is-focus" : ""}" data-action="focus-continuance" data-tier="${i + 1}" title="${C.GENERATORS[i].name}">${fmtInt(i + 1)}</button>`
+    ).join("");
+    const projectionSubs = focus > 0
+      ? [
+        validFocus
+          ? `Projected ${focusName} · ${fmtInt(broadcast[target] || 0)} → ${fmtInt(projected[target] || 0)} carried units (+${fmtInt(moved)})`
+          : "The armed tier is not running; this reset will use broadcast inheritance.",
+        "Any reset consumes the arm. The next run returns to uniform broadcast unless you choose again.",
+      ]
+      : [
+        `Uniform carry · ${(carry * 100).toFixed(0)}% of every running tier`,
+        `Choose a running tier to transfer ${(C.EPHEMERIS_TRANSFER_FRACTION * 100).toFixed(0)}% of the other carried stacks into it.`,
+      ];
+    return `<h2>Aetheric Ephemeris <span class="count">${focus > 0 ? `Tier ${fmtInt(focus)}` : "Broadcast"}</span></h2>
+      <p class="hint">Continuance decides <strong>how much</strong> survives; Ephemeris decides <strong>where it goes</strong>. Arm one running tier for the next reset. Each other tier gives up to ${fmtInt(C.EPHEMERIS_TRANSFER_FRACTION * 100)}% of its carried units, rounded down, and the focused tier receives the sum. The existing count cap limits movement; no units are created or deleted.</p>
+      ${row({
+        title: validFocus ? `${focusName} focused` : focus > 0 ? "Focus needs a running tier" : "Uniform inheritance",
+        count: validFocus ? `+${fmtInt(moved)} carried units` : focus > 0 ? "Broadcast fallback" : "25% transfer off",
+        desc: validFocus
+          ? `The next Convergence concentrates inheritance into ${focusName}; other tiers keep the remainder.`
+          : "Broadcast keeps the established Continuance shape and preserves breadth for the Constellation.",
+        subs: projectionSubs,
+        afford: candidates.length > 0 && focus === 0,
+        parts: { layer: "ephemeris", armed: focus > 0 ? 1 : 0 },
+      })}
+      <div class="focus-rail" aria-label="Ephemeris focus tiers">${chips || `<span class="hint">Build a running tier to arm a focus.</span>`}</div>
+      ${focus > 0 ? `<div class="row-actions"><button data-action="broadcast-continuance">Broadcast next reset</button></div>` : ""}`;
+  }
+
   _continuance() {
     const s = this.state;
     if (!this._unlocked("continuance")) {
@@ -2862,7 +2936,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "tides", "tethers", "capacitance",
+  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "tides", "tethers", "capacitance",
   "vigil", "constellation", "meridian", "reservoir", "synthesis",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",

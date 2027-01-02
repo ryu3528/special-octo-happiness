@@ -1703,8 +1703,19 @@ export const CONTINUANCE_AETHER_MULT = 1e250;
 export const CONTINUANCE_AXIOM_BASE = "1e3";
 export const CONTINUANCE_AXIOM_MULT = 1e40;
 
+// ---- Aetheric Ephemeris (one-Convergence inheritance focus) ----------------
+// Continuance already carries a fraction of every tier. Ephemeris adds a
+// player-routed alternative to that uniform broadcast: arm one running tier
+// and move a bounded slice of the *other* tiers' carried units into it. The
+// transfer never creates units; floors and the existing Seed floor can only
+// reduce or restore the result. Any reset consumes the armed instruction, so
+// the player must choose the shape of each incoming run rather than locking a
+// permanent tier into a runaway concentration.
+export const EPHEMERIS_UNLOCK_WARD = 1;
+export const EPHEMERIS_TRANSFER_FRACTION = 0.25;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 41;
+export const SAVE_VERSION = 42;
 export const AUTOSAVE_SECONDS = 10;
