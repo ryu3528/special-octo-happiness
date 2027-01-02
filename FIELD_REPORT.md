@@ -1,6 +1,81 @@
 # Aetherbound expansion field report
 
-## Expansion 40 — Aetheric Synthesis (four voices, one chord) (current)
+## Expansion 41 — Aetheric Continuance (cross-cycle inheritance) (current; balance review open)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion41.test.js`).**
+
+### (a) Files read and documentation delta
+
+Read in this pass: `package.json`, `README.md`, `ARCHITECTURE.md`, `FIELD_REPORT.md`, `index.html`, `css/style.css`, `js/config.js`, `js/engine.js`, `js/state.js`, `js/ui.js`, `js/main.js`, `js/decimal.js`, `tools/simulate.mjs`, `tools/simulation-policy.mjs`, `test/expansion40.test.js`, `test/expansion41.test.js`, and the simulator/diagnostic logs listed below. Post-edit read-back covers every changed source, test, and documentation file, including the new pure simulator-policy module. `FIELD_REPORT.md` remains the single canonical ledger; no `AUDIT.md` split was made.
+
+Updated `README.md` and `ARCHITECTURE.md` with save v41, the Convergence-only carry/epoch rules, disclosure and purchase controls, the `SIM_CONTINUANCE=0` policy control, and the matched one-tick manual-reset routing rule. Added `tools/simulation-policy.mjs` so the simulator and its regression use the same pure predicate; it is not an engine reset rule. `tools/serve.mjs` is untouched: `fileURLToPath` path handling, `0.0.0.0` binding and localhost logging are preserved.
+
+### (b) Design thesis (stated before editing)
+
+1. **Fantasy:** Convergence is a recurring turn of the cathedral, not an instruction to throw away everything built during the run.
+2. **Core loop delta:** a permanent ward carries a bounded fraction of actual generator counts into the next Convergence and banks a permanent epoch ledger from real unbroken run time.
+3. **Risk/reward:** carry is linear in ward level while Aether and Axiom prices are geometric; epoch gain is logarithmic in run time, so early installation compounds but each subsequent level costs more than the last.
+4. **Reset integrity:** only Convergence opts into inheritance. Ascension and every deeper reset retain their established wipe behavior, preventing cheap-reset epoch farming.
+5. **Presentation:** a mint ward tile, Permanent-section badge and purchase row make cross-cycle inheritance visible without exposing the internal expansion label.
+
+### (c) Bottleneck audit (taxonomy, root fix vs policy, matched-control deltas)
+
+| Class | Item | Root fix | Measured result |
+| --- | --- | --- | --- |
+| Run-scoped stack loss | Convergence previously erased the generator ladder that the frequent relay cycle kept rebuilding | `resetRun(..., continuance=true)` reads the ending run's counts before replacing them; carry is `floor(count × 0.03 × level)`, capped by the existing generator-count bound and merged with Seeds by keeping the greater count | Enabled 24 h ends at ward **6/6**, **18%** carry, **4,439 epochs**; matched control ends at ward **0/6**, **0%** carry and **0 epochs** |
+| Zero-length manual-reset chain | A deeper reset could clear `runSeconds`, then a shallower reset could fire in the same simulator batch, leaving no production or stack to inherit | The simulator's deepest-first chain is held for one real tick after Continuance disclosure; both arms share the predicate, and the engine's 60-second relay floor is unchanged | Regression holds `0s` and `0.5s`, releases at `1s`, preserves pre-disclosure behavior; full enabled run reaches its first epoch at **1h 59m** |
+| Unbounded/tampered persistence | Ward and epoch counters could be forged or invalid in a hand-edited save | Save v41 migration plus deserialization evidence checks, integer sanitization and caps; invalid generator counts are quarantined to zero during inheritance | Migration, round-trip, clamp, forged-payload and invalid-count tests pass |
+| Cost/effect mismatch | A permanently stronger layer must not become cheaper per unit as its bank grows | Dual geometric prices `1e610 × 1e250^level` Aether and `1e3 × 1e40^level` Axioms; linear carry and logarithmic epoch gain | Simulator reports `continuance ward price geometric: true` and `continuance value per level falls: true` in both arms |
+
+No reset threshold, relay, reward exponent or non-Convergence wipe rule was changed. The 60-second relay floor remains the engine's existing rule; the simulator-only one-tick floor is not a new game mechanic.
+
+### (d) Bugs squashed and curves tuned
+
+- `continuanceEpochGain` now returns zero for a non-positive or invalid run duration. A zero-length Convergence can still perform its ordinary reset, but cannot mint free epochs.
+- Carry is calculated before `state.gens` is replaced. Non-finite, negative and otherwise invalid counts become zero; the resulting tier array always has `GEN_COUNT` finite, non-negative entries.
+- Ward purchase checks both currencies before charging either, returns `locked`, `max` or `cost` distinctly, and persists the disclosure flag with the new level.
+- Deserialization accepts Convergence, Axiom or persisted disclosure evidence, clamps ward levels to six and epochs to `1e9`, and clears fabricated progress when no evidence exists.
+- The simulator's manual reset chain now uses the shared `manualResetChainReady` predicate. The early-game path is unchanged until disclosure; the matched control uses the same routing rule rather than a different reset policy.
+- The existing Decimal representation retains 15 significant digits. Continuance adds no new precision primitive, and purchase regression tests use near-price balances so the atomic deduction is observable; lifetime totals remain displayed dominant values rather than an exact cumulative ledger.
+
+### (e) New mechanic and gating
+
+**Aetheric Continuance** is revealed by the first Convergence (`conv >= 1`, an Axiom record, or persisted `unlocks.continuance`; never re-locked).
+
+- Six permanent ward levels. At level `L`, each Convergence carries `floor(count × 0.03 × L)` units of each generator tier, with **18%** carry at the cap. The inherited count is merged with Aetheric Seeds by keeping the greater of the inherited count and Seed level.
+- A completed Convergence with positive run time banks `L × (1 + floor(log10(1 + runSeconds / 60)))` epochs. The permanent ledger multiplies all Aether by `1 + 0.01 × epochs`; zero-length resets pay nothing.
+- The next ward costs `1e610 × 1e250^L` Aether and `1e3 × 1e40^L` Axioms, where `L` is the current level. The first ward is **1e610 Aether + 1e3 Axioms**; both are charged atomically. The epoch ledger is capped at `1e9`.
+- Only `converge()` passes the Continuance inheritance flag into `resetRun`. All other reset actions retain their prior wipe behavior, and no new reset rung, currency, shop or relay was added.
+- `SAVE_VERSION` **41**: `migrateV40` adds `continuance = 0` and `epochs = 0` while preserving every existing field and relay. Deserialization clamps both and requires Convergence/Axiom/disclosure evidence.
+
+### (f) Visual craft, disclosure and navigation
+
+- Mint tokens `--continuance` and `--continuance-deep` distinguish the ward from the existing shape-layer colors. The header tile shows the epoch multiplier, ward level, carry percentage and epoch count, and lights `is-warded` only after a ward is installed.
+- The Permanent section has a Continuance navigation entry and affordability badge. Its panel explains the live carry, pending epoch gain, permanent multiplier, dual next-ward price and cap; the purchase button is absent while locked and disabled when the atomic cost is unaffordable.
+- The mint row uses a restrained hold animation for affordability. `@media (prefers-reduced-motion: reduce)` disables that animation and replaces the glow with a static tint. The internal `Expansion 41` label is not rendered in game HTML, UI, main wiring or CSS.
+
+### (g) Verification
+
+- `npm test`: **795 passed, 0 failed, 0 skipped** after the routing regression. The focused Continuance suite is **12/12**. Coverage includes schema/migration, tamper quarantine, atomic purchase, epoch multiplication, Convergence inheritance, zero-length resets, ordinary-reset wipes, UI disclosure/purchase controls, reduced motion, and the shared manual-reset predicate.
+- `npm run simulate -- --fast`: exit 0. The 900-second smoke run correctly reports the newest layer as not yet exercised; this is a bounded smoke result, not a substitute for the full run below.
+- Final full 24-hour enabled run (`npm run simulate`): exit **0**, log `/tmp/full41-final-routing.log` (byte-identical to `/tmp/full41-verified.log`). It reached ward **6/6**, **18%** carry, **4,439 epochs**, **801 epoch events**, all-Aether **×45.39**; first ward **1h 58m**, first epoch **1h 59m**. It completed **804 Convergences** (first about **1h 35m**), one Confluence at **17h 39m**, one Eternity at **17h 40m**, **39/59** unlock flags, **30/30** generator tiers, lifetime **3.129e8133**, final Aether/s **3.494e6564** and Flux/s **1.007e626**.
+- Final matched control (`SIM_CONTINUANCE=0 npm run simulate`): exit **0**, log `/tmp/control41-final-routing.log` (byte-identical to `/tmp/control41-verified.log`). It ended at ward **0/6**, **0%** carry, **0 epochs**, **×1.00**, with the same **804 Convergences**, the same Confluence/Eternity timestamps, **39/59** flags, lifetime **8.931e8132**, final Aether/s **9.698e6561** and Flux/s **6.629e625**.
+- Enabled/control displayed-state ratios: lifetime **3.50352704064495** (+0.544505473779822 orders), final-state Aether/s **360.280470200041** (+2.5566407208677 orders), final-state Flux/s **1.51908281792126** (+0.181581451536061 orders). These are measurements, not a balance verdict; the Decimal accounting caveat above applies to lifetime totals.
+- Enabled probes: `continuance ward price geometric: true`, `continuance value per level falls: true`, and `continuance newest layer exercised: true`. The control's newest-layer probe is correctly **false** because it never buys a ward. Supporting run diagnostics include 18 Imprints, Constellation 30/30 stars at ×44.76, Meridian depth 1.47K, Reservoir first impoundment at 27m 50s, and Synthesis 20/20 with voices `5,5,5,5`.
+- Four-hour routing diagnostic (`/tmp/diag41-4h-tickfloor.log`): exit 0 with **71 Convergences** in the simulator's event history, ward **3/6**, first ward **1h 58m**, first epoch-producing Convergence **1h 59m**, **167 epochs**, peak **×2.67**, **25/59** flags and lifetime **5.247e2800**. This diagnoses the old zero-epoch symptom; the full pair above is the acceptance evidence.
+- Deep-gate diagnostic `/tmp/deep41-diagnostic.log`: real engine actions at exact thresholds succeeded for Eternity #2, Infinitude, Firmament and Loom. The 24-hour snapshot remains honestly below those gates: Infinitude is ×28.86 short of its lifetime-Eternity requirement and Loom has no lifetime Firmaments. These are gate/action probes, not claims of organic multi-day reachability.
+- Final static checks: `git diff --check` and syntax checks passed; cross-file exported-symbol scan **0 orphans**, literal action scan **31 names with 0 missing handlers**, HTML IDs **118 with 0 unreferenced**, CSS class selectors **69 with 0 unreferenced**. No `NaN`, `Infinity` or `undefined` appears in either final simulation log; the control's expected `newest layer exercised: false` is not a numerical failure.
+
+### (h) Open items and retired debt
+
+- **Balance review remains open.** This expansion records the requested real epoch-producing run and matched control; it does not declare Continuance balanced or fully closed.
+- **Loom remains unreached** in the 24-hour run, and the lifetime Firmament gate remains intact. The exact-threshold engine probes verify those gates/actions without claiming that the default policy reaches them organically.
+- The `SIM_CONTINUANCE=0` control ablates only the bot's ward purchases; the engine's inheritance and epoch ledger remain available to a player who buys them. Both arms use the same post-disclosure one-tick manual-reset floor, so the comparison does not silently change relay cadence or early-game policy.
+- Lifetime Aether is a displayed Decimal total with the existing 15-significant-digit accounting limitation. No multi-day lifetime superiority, deep-layer balance, or exact cumulative-ledger claim is made.
+
+---
+
+## Expansion 40 — Aetheric Synthesis (four voices, one chord) (historical; sunset at Expansion 41)
 
 **Internal codename only; never rendered in the game UI (guarded by `test/expansion40.test.js`).**
 

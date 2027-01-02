@@ -696,7 +696,7 @@ const firmamentEdictMods = (state) => shopMods("firmamentEdict", state);
 export const buyFirmamentEdict = (state, i) => buyShopLevel("firmamentEdict", state, i);
 
 export const loomEdictCost = (state, i) => shopCost("loomEdict", state, i);
-export const loomEdictMods = (state) => shopMods("loomEdict", state);
+const loomEdictMods = (state) => shopMods("loomEdict", state);
 export const buyLoomEdict = (state, i) => buyShopLevel("loomEdict", state, i);
 
 // ---- Aetheric Capacitance (permanent, per-tier Flux-to-Aether coupling) ----
@@ -1359,7 +1359,7 @@ export function tideLevel(state, i) {
 }
 
 /** Global multiplier from tier `i`'s permanent Tide channels. */
-export function tideMult(state, i) {
+function tideMult(state, i) {
   const level = tideLevel(state, i);
   return level === 0 ? Decimal.ONE : D(1).add(D(C.TIDE_POWER * level));
 }
@@ -1411,7 +1411,7 @@ export function tideDivertedFlux(state, i) {
 }
 
 /** Total raw Flux diverted by every filling basin. */
-export function tideTotalDivertedFlux(state) {
+function tideTotalDivertedFlux(state) {
   if (!tidesUnlocked(state)) return D(0);
   let total = D(0);
   for (let i = 0; i < C.GEN_COUNT; i++) {
@@ -1676,7 +1676,7 @@ export function breakVigil(state) {
 }
 
 /** Tick hook: grow the watch while lit, fade it while broken. */
-export function advanceVigil(state, dt) {
+function advanceVigil(state, dt) {
   if (!(dt > 0) || !Number.isFinite(dt)) return;
   if (!vigilUnlocked(state)) {
     state.watch = 0;
@@ -2092,6 +2092,90 @@ export function buySynthesis(state, voice) {
   return { ok: true, cost };
 }
 
+// ---- Aetheric Continuance (unbroken-run inheritance) ----------------------
+// Convergence turns the run every couple of minutes. Continuance is the
+// permanent ward that turns that churn into inheritance: each level carries a
+// fraction of the run's actual generator counts into the next run (merged with
+// Aetheric Seeds' flat plantings by keeping the greater count) and banks one
+// epoch ledger per completed run.
+// The carry is derived from live counts, so pushing a tier high this run gives
+// it a lasting foothold next run; the epoch ledger is a permanent Aether factor.
+
+/** Continuance opens at the first Convergence and never re-locks. */
+export function continuanceUnlocked(state) {
+  return state.conv >= C.CONTINUANCE_UNLOCK_CONVERGENCE ||
+    !!(state.unlocks && state.unlocks.continuance) ||
+    !!(state.axiomTotal && state.axiomTotal.gt(0)) ||
+    !!(state.axioms && state.axioms.gt(0));
+}
+
+/** Installed ward levels, tolerant of short or tampered saves. */
+export function continuanceLevel(state) {
+  return Math.min(C.CONTINUANCE_MAX_LEVELS, safeCounter(state.continuance));
+}
+
+/** Permanent banked epoch ledger, clamped against tampering. */
+export function continuanceEpochs(state) {
+  return Math.min(C.CONTINUANCE_EPOCH_MAX, safeCounter(state.epochs));
+}
+
+/** Fraction of each tier's run-end units carried across the reset. */
+export function continuanceCarry(state) {
+  if (!continuanceUnlocked(state)) return 0;
+  return Math.min(1, C.CONTINUANCE_CARRY_PER_LEVEL * continuanceLevel(state));
+}
+
+/** Permanent Aether multiplier from banked epochs, linear in the ledger. */
+export function continuanceEpochMult(state) {
+  if (!continuanceUnlocked(state)) return Decimal.ONE;
+  const epochs = continuanceEpochs(state);
+  return epochs > 0 ? D(1).add(D(C.CONTINUANCE_EPOCH_POWER * epochs)) : Decimal.ONE;
+}
+
+/** Epochs one completed run will bank, from its unbroken duration and ward. */
+export function continuanceEpochGain(state) {
+  const level = continuanceLevel(state);
+  if (!continuanceUnlocked(state) || !(level > 0)) return 0;
+  const seconds = safeDuration(state.runSeconds);
+  // A zero-length reset is not an unbroken run and must not mint free epochs.
+  if (!(seconds > 0)) return 0;
+  const depth = 1 + Math.floor(Math.log10(1 + seconds / C.CONTINUANCE_EPOCH_TIME_SCALE));
+  return level * depth;
+}
+
+/** Geometric dual price of the next ward level; zero once at the cap. */
+export function continuanceCost(state) {
+  const level = continuanceLevel(state);
+  if (level >= C.CONTINUANCE_MAX_LEVELS) return { aether: D(0), axioms: D(0) };
+  return {
+    aether: D(C.CONTINUANCE_AETHER_BASE).mul(D(C.CONTINUANCE_AETHER_MULT).pow(level)),
+    axioms: D(C.CONTINUANCE_AXIOM_BASE).mul(D(C.CONTINUANCE_AXIOM_MULT).pow(level)),
+  };
+}
+
+export function canContinuance(state) {
+  const level = continuanceLevel(state);
+  if (!continuanceUnlocked(state) || level >= C.CONTINUANCE_MAX_LEVELS) return false;
+  const cost = continuanceCost(state);
+  return state.aether.gte(cost.aether) && state.axioms.gte(cost.axioms);
+}
+
+/** Charge one ward level atomically in Aether and Axioms. */
+export function buyContinuance(state) {
+  if (!continuanceUnlocked(state)) return { ok: false, reason: "locked" };
+  if (continuanceLevel(state) >= C.CONTINUANCE_MAX_LEVELS) return { ok: false, reason: "max" };
+  const cost = continuanceCost(state);
+  if (state.aether.lt(cost.aether) || state.axioms.lt(cost.axioms)) {
+    return { ok: false, reason: "cost" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "axioms", cost.axioms);
+  state.continuance = continuanceLevel(state) + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.continuance = 1;
+  return { ok: true, cost };
+}
+
 // ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
 // A reset arms exactly one slot. `buyImprint` spends the current threshold and
 // consumes that slot, so a rich bank cannot sweep several events without resets.
@@ -2452,6 +2536,8 @@ const UNLOCK_RULES = [
     when: (s) => s.conv >= C.SEEDS_UNLOCK_CONVERGENCE || !!(s.seeds && s.seeds.some((n) => n > 0)) },
   { id: "imprints", label: "Imprint Vault", need: "Converge once",
     when: (s) => imprintsUnlocked(s) },
+  { id: "continuance", label: "Aetheric Continuance", need: "Converge once",
+    when: (s) => continuanceUnlocked(s) },
   { id: "tides", label: "Aetheric Tides", need: "Unbind once",
     when: (s) => s.unbind >= C.TIDES_UNLOCK_UNBIND ||
       !!(s.essenceTotal && s.essenceTotal.gt(0)) || !!(s.essence && s.essence.gt(0)) },
@@ -2622,7 +2708,7 @@ export function breachUnlocked(state) {
 }
 
 /** Resonance half of the next Breach level, independent of which link is charged. */
-export function breachResonanceCost(state) {
+function breachResonanceCost(state) {
   const L = breachLevels(state);
   return D(C.BREACH_RESONANCE_BASE).mul(D(C.BREACH_RESONANCE_MULT).pow(L));
 }
@@ -2953,6 +3039,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(harmonicMult(state))
     .mul(breachMult(state))
     .mul(synthesisMult(state))
+    .mul(continuanceEpochMult(state))
     .mul(res.aether)
     .mul(attu.aether)
     .mul(laws.aether)
@@ -3654,6 +3741,8 @@ export function createState(now = Date.now()) {
     vigilLit: 0,
     umbral: 0,
     synthesis: new Array(C.SYNTHESIS_VOICE_COUNT).fill(0),
+    continuance: 0,
+    epochs: 0,
     unbind: 0,
     realize: 0,
     confluence: 0,
@@ -3726,7 +3815,7 @@ function resetConvergenceCycle(state) {
   state.anchorCycle = 0;
 }
 
-function resetRun(state, wipeBasins = false) {
+function resetRun(state, wipeBasins = false, continuance = false) {
   // Every reset re-arms one Vault slot. Discovery is persisted here as well as
   // by syncUnlocks so a burst of consecutive resets cannot lose the layer
   // between the first Convergence and a deeper reset in the same action batch.
@@ -3738,10 +3827,29 @@ function resetRun(state, wipeBasins = false) {
     state.imprintReady = 0;
     if (state.unlocks) state.unlocks.imprints = 0;
   }
+  // Aetheric Continuance is specifically the Convergence ward: it banks this
+  // run's unbroken depth as permanent epochs and carries a fraction of each
+  // tier's actual units into the next run. Shallow and deeper resets keep their
+  // established wipe rules, so a player cannot farm epochs by spamming cheap
+  // Ascensions. The carry is read BEFORE `gens` is replaced and merged with
+  // Seeds below, so a Convergence turns into inheritance rather than a total
+  // loss of stack.
+  const gain = continuance ? continuanceEpochGain(state) : 0;
+  if (gain > 0) {
+    state.epochs = Math.min(C.CONTINUANCE_EPOCH_MAX, continuanceEpochs(state) + gain);
+  }
+  const carry = continuance ? continuanceCarry(state) : 0;
+  const inherited = carry > 0 && Array.isArray(state.gens)
+    ? Array.from({ length: C.GEN_COUNT }, (_, i) => {
+      const count = Number(state.gens[i]);
+      if (!Number.isFinite(count) || count <= 0) return 0;
+      return Math.min(MAX_GEN_COUNT, Math.floor(count * carry));
+    })
+    : null;
   state.aether = D(0);
   state.flux = D(0);
   state.runAether = D(0);
-  state.gens = new Array(C.GEN_COUNT).fill(0);
+  state.gens = inherited || new Array(C.GEN_COUNT).fill(0);
   state.upg = new Array(C.GEN_COUNT).fill(0);
   state.amp = 0;
   // Resonators are part of the run (bought with aether, wiped with it); the
@@ -3764,7 +3872,7 @@ function resetRun(state, wipeBasins = false) {
   if (seedsUnlocked(state)) {
     for (let i = 0; i < C.GEN_COUNT; i++) {
       const level = seedLevel(state, i);
-      if (level > 0) state.gens[i] = level;
+      if (level > (state.gens[i] || 0)) state.gens[i] = level;
     }
   }
 }
@@ -3827,7 +3935,7 @@ export function converge(state) {
   // it is the record of how far up the ladder the player has climbed, and the
   // layer is tuned so that each Convergence is paid for by a few more ladder
   // levels. Conduits, Attunements, Laws, Relays, Resonance and Harmony persist.
-  resetRun(state);
+  resetRun(state, false, true);
   state.stardust = D(0);
   state.cores = D(0);
   state.echoes = D(0);

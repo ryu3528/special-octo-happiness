@@ -359,6 +359,14 @@ const ui = new UI(state, {
     else if (r.reason === "locked") ui.toast("Synthesis opens at your first Transcendence");
     else ui.toast("Need more aether");
   },
+  "buy-continuance": () => {
+    const r = E.buyContinuance(state);
+    if (r.ok) {
+      ui.toast(`Continuance ward ${E.continuanceLevel(state)}: ${(E.continuanceCarry(state) * 100).toFixed(0)}% carry · ×${fmt(E.continuanceEpochMult(state))} on all Aether`);
+    } else if (r.reason === "locked") ui.toast("Continuance opens at your first Convergence");
+    else if (r.reason === "max") ui.toast("The Continuance ward is complete");
+    else ui.toast("Need more Aether and Axioms");
+  },
   "route-prism": (d) => {
     const i = Number(d.i);
     const r = E.routePrism(state, i);

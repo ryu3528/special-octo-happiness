@@ -166,7 +166,7 @@
 
 import { Decimal, D } from "./decimal.js";
 import * as C from "./config.js";
-import { anchorsUnlocked, cadencesUnlocked, constellationUnlocked, createState, imprintsUnlocked, keystonesUnlocked, syncUnlocks, tethersUnlocked, UNLOCK_IDS, capacitorLevels, tideCapacity } from "./engine.js";
+import { anchorsUnlocked, cadencesUnlocked, constellationUnlocked, continuanceUnlocked, createState, imprintsUnlocked, keystonesUnlocked, syncUnlocks, tethersUnlocked, UNLOCK_IDS, capacitorLevels, tideCapacity } from "./engine.js";
 
 function safeDec(v, fallback = D(0)) {
   try {
@@ -875,6 +875,19 @@ function migrateV39(o) {
   };
 }
 
+/**
+ * v40 -> v41: add the Aetheric Continuance ward level and permanent epoch
+ * ledger. Neither changes relay ownership or any other field.
+ */
+function migrateV40(o) {
+  return {
+    ...o,
+    v: 41,
+    continuance: 0,
+    epochs: 0,
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -912,6 +925,7 @@ const MIGRATIONS = Object.freeze({
   37: migrateV37,
   38: migrateV38,
   39: migrateV39,
+  40: migrateV40,
 });
 
 /**
@@ -1062,6 +1076,8 @@ export function serialize(state) {
       ? state.prisms.slice()
       : new Array(C.GEN_COUNT).fill(0),
     prismRoute: state.prismRoute,
+    continuance: state.continuance,
+    epochs: state.epochs,
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -1338,6 +1354,18 @@ export function deserialize(raw) {
     });
   }
   if (!synthesisEarned) s.unlocks.synthesis = 0;
+  // Aetheric Continuance is earned by the first Convergence. Deeper resets wipe
+  // the Convergence counter and sometimes the Axiom records, so the persisted
+  // disclosure flag is accepted as evidence too; a payload with none of those
+  // cannot claim ward levels or a banked epoch ledger.
+  const continuanceEarned = continuanceUnlocked(s);
+  s.continuance = continuanceEarned
+    ? Math.min(C.CONTINUANCE_MAX_LEVELS, safeInt(o.continuance, Number.MAX_SAFE_INTEGER))
+    : 0;
+  s.epochs = continuanceEarned
+    ? safeInt(o.epochs, C.CONTINUANCE_EPOCH_MAX)
+    : 0;
+  if (!continuanceEarned) s.unlocks.continuance = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

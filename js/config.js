@@ -1671,8 +1671,40 @@ export const SYNTHESIS_VOICE_MAX_LEVELS = 5;
 /** Tamper guard: four voices x the per-voice cap, with one shared price. */
 export const SYNTHESIS_MAX_CHARGES = SYNTHESIS_VOICE_MAX_LEVELS * SYNTHESIS_VOICE_COUNT;
 
+// ---- Aetheric Continuance (unbroken-run inheritance) -----------------------
+// The Convergence relay turns the run every ~two minutes, which used to wipe
+// every generator count, milestone, Tether and prism eligibility back to the
+// flat Seed floor. Continuance is the player-facing answer to that treadmill:
+// a permanent ward that carries a fraction of what this run actually built
+// into the next one, and banks the unbroken run's depth as permanent epochs.
+//
+// Balance (the increment law):
+//  - Carry is linear in level (3% x level, at most 18% at the six-level cap), so a run
+//    never returns all of its stack and each tier's 1.15^count unit price still
+//    outruns what is inherited. Unaffected at level 0, so older runs are exact.
+//  - Epochs are paid once per completed Convergence and grow logarithmically
+//    with unbroken run time, while their Aether multiplier is linear in banked
+//    epochs. Levels cost geometric Aether and Axioms, so value per price falls
+//    at every level; buying early compounds across later cycles, late wastes them.
+//  - Only Convergence pays or carries. Other resets keep their old wipe rules,
+//    preventing cheap Ascension spam from farming the permanent ledger.
+//  - No reset cadence is slowed or softcapped: the Imprint Vault and every other
+//    reset layer keep their exact curves, and Continuance turns their churn into
+//    cross-cycle inheritance instead of fighting it.
+export const CONTINUANCE_UNLOCK_CONVERGENCE = 1;
+export const CONTINUANCE_MAX_LEVELS = 6;
+export const CONTINUANCE_CARRY_PER_LEVEL = 0.03;
+export const CONTINUANCE_EPOCH_POWER = 0.01;
+export const CONTINUANCE_EPOCH_TIME_SCALE = 60;
+/** Tamper guard: log run depth x six levels x playable cycles stays far below. */
+export const CONTINUANCE_EPOCH_MAX = 1e9;
+export const CONTINUANCE_AETHER_BASE = "1e610";
+export const CONTINUANCE_AETHER_MULT = 1e250;
+export const CONTINUANCE_AXIOM_BASE = "1e3";
+export const CONTINUANCE_AXIOM_MULT = 1e40;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 40;
+export const SAVE_VERSION = 41;
 export const AUTOSAVE_SECONDS = 10;

@@ -24,6 +24,8 @@
   --reservoir: #5fd0c5;
   --synthesis: #d9b3ff;
   --synthesis-deep: #3b2d56;
+  --continuance: #9cf0c8;
+  --continuance-deep: #21453a;
   --loom: #ff9fdf;
   --warn: #ffb86b;
   --disabled: #3a4451;
@@ -102,6 +104,13 @@ header {
   border-radius: 8px;
 }
 .res.synthesis.is-chord .res-value { text-shadow: 0 0 12px rgba(217, 179, 255, 0.55); }
+.res.continuance .res-value { color: var(--continuance); font-variant-numeric: tabular-nums; }
+.res.continuance .res-rate { color: var(--muted); }
+.res.continuance.is-warded {
+  background: linear-gradient(150deg, rgba(156, 240, 200, 0.14), transparent 75%);
+  border-radius: 8px;
+}
+.res.continuance.is-warded .res-value { text-shadow: 0 0 10px rgba(156, 240, 200, 0.5); }
 .res.imprints .res-value { color: var(--imprint); }
 .res.imprints .res-rate { color: var(--imprint); opacity: 0.8; }
 #res-loomshards .res-value { color: var(--loom); }
@@ -388,6 +397,23 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   to { box-shadow: inset 0 0 0 1px rgba(217, 179, 255, 0.34), inset 0 0 28px rgba(59, 45, 86, 0.5); }
 }
 
+/* Continuance: a calm mint ward over the run's cross-cycle inheritance. */
+.row[data-layer="continuance"] {
+  border-left: 3px solid var(--continuance);
+  background: linear-gradient(125deg, rgba(156, 240, 200, 0.06), transparent 55%), var(--panel);
+}
+.row[data-layer="continuance"] .count { color: var(--continuance); font-variant-numeric: tabular-nums; }
+.row[data-layer="continuance"][data-warded="1"] {
+  box-shadow: inset 0 0 0 1px rgba(156, 240, 200, 0.16), inset 0 0 22px rgba(33, 69, 58, 0.35);
+}
+.row[data-layer="continuance"].afford {
+  animation: continuance-hold 3s ease-in-out infinite alternate;
+}
+@keyframes continuance-hold {
+  from { box-shadow: inset 0 0 0 1px rgba(156, 240, 200, 0.16), inset 0 0 20px rgba(33, 69, 58, 0.30); }
+  to { box-shadow: inset 0 0 0 1px rgba(156, 240, 200, 0.36), inset 0 0 28px rgba(33, 69, 58, 0.52); }
+}
+
 /* The star rail is the layer's whole readout: one composited chip per tier. */
 .star-rail {
   display: grid;
@@ -471,6 +497,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     box-shadow: inset 0 0 0 1px rgba(217, 179, 255, 0.24), inset 0 0 20px rgba(59, 45, 86, 0.35);
   }
   .res.synthesis.is-chord { background: rgba(217, 179, 255, 0.1); }
+  .row[data-layer="continuance"].afford {
+    animation: none;
+    box-shadow: inset 0 0 0 1px rgba(156, 240, 200, 0.22), inset 0 0 20px rgba(33, 69, 58, 0.35);
+  }
+  .res.continuance.is-warded { background: rgba(156, 240, 200, 0.1); }
   .voice { transition: none; }
   .gauge > i { transition: none; }
   .toast { transition: none; }

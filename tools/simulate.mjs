@@ -23,13 +23,15 @@
  *      SIM_OVERDRIVE=0 npm run simulate      (matched control without Aetheric Overdrive)
  *      SIM_IMPRINT=0 npm run simulate        (matched control without Vault conversions)
  *      SIM_SYNTHESIS=0 npm run simulate      (matched control without Synthesis charges)
+ *      SIM_CONTINUANCE=0 npm run simulate    (matched control without Continuance wards)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
 import * as C from "../js/config.js";
 import * as E from "../js/engine.js";
 import { D } from "../js/decimal.js";
-import { fmt as fmtNum } from "../js/format.js";
+import { fmt as fmtNum, fmtInt } from "../js/format.js";
+import { manualResetChainReady } from "./simulation-policy.mjs";
 
 // Ten-second decision batches retain the established pacing methodology.
 // The ten sub-ticks still use one-second production and automation intervals,
@@ -64,6 +66,10 @@ const CONSTELLATION_CHASE_SHARE = 0.05; // ... and costs this slice of the bank
 // isolates the shared chord's charges from the underlying layers.
 const SYNTHESIS = process.env.SIM_SYNTHESIS !== "0";
 const SYNTHESIS_CHARGE_RESERVE = 4; // keep this many shared prices in the bank
+// SIM_CONTINUANCE=0 is a matched policy control: the unlock remains visible,
+// but the bot never spends Aether/Axioms on the Convergence inheritance ward.
+const CONTINUANCE = process.env.SIM_CONTINUANCE !== "0";
+const CONTINUANCE_RESERVE = 2; // keep two prices banked for generators and shops
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -104,6 +110,13 @@ const synthesisTimes = [];
 const synthesisVoiceCounts = [0, 0, 0, 0];
 let firstSynthesisTime = null;
 let peakSynthesisMult = null;
+const continuanceTimes = [];
+let firstContinuanceTime = null;
+let firstContinuanceEpochTime = null;
+let lastContinuanceEpochs = 0;
+let continuanceEpochEvents = 0;
+let peakContinuanceEpochs = 0;
+let peakContinuanceMult = null;
 let firstMeridianTime = null;
 let peakMeridianDepth = 0;
 let peakMeridianMult = null;
@@ -151,6 +164,24 @@ function note(label, t, s) {
   if (seen.has(label)) return;
   seen.add(label);
     milestones.push({ label, t, aether: s.lifeAether, asc: s.asc, sing: s.sing, trans: s.trans, conv: s.conv, unbind: s.unbind, realize: s.realize, confluence: s.confluence, apotheosis: s.apotheosis, zenith: s.zenith, eternity: s.eternity, infinitude: s.infinitude, paragon: s.paragon, apex: s.apex, ultima: s.ultima, pinnacle: s.pinnacle, summit: s.summit, horizon: s.horizon, eschaton: s.eschaton, firmament: s.firmament, loom: s.loom });
+}
+
+/** Observe the real epoch ledger after automation/manual reset batches. */
+function trackContinuance(s, t) {
+  const epochs = E.continuanceEpochs(s);
+  const mult = E.continuanceEpochMult(s);
+  if (epochs > peakContinuanceEpochs) peakContinuanceEpochs = epochs;
+  if (peakContinuanceMult === null || mult.gt(peakContinuanceMult)) {
+    peakContinuanceMult = mult;
+  }
+  if (epochs > lastContinuanceEpochs) {
+    continuanceEpochEvents++;
+    if (firstContinuanceEpochTime === null) {
+      firstContinuanceEpochTime = t;
+      note("first continuance epoch", t, s);
+    }
+  }
+  lastContinuanceEpochs = epochs;
 }
 
 function trackGenerators(s, t) {
@@ -502,6 +533,24 @@ function prismPolicy(s, t) {
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    // Aetheric Continuance is bought out of surplus, never by draining the bank
+    // that generators and shops need. One ward level per pass is a real player
+    // decision; the engine still owns the atomic Aether + Axiom charge.
+    if (CONTINUANCE && E.continuanceUnlocked(s) &&
+        E.continuanceLevel(s) < C.CONTINUANCE_MAX_LEVELS) {
+      const cost = E.continuanceCost(s);
+      if (s.aether.gte(cost.aether.mul(CONTINUANCE_RESERVE)) &&
+          s.axioms.gte(cost.axioms.mul(CONTINUANCE_RESERVE))) {
+        if (E.buyContinuance(s).ok) {
+          continuanceTimes.push(t);
+          if (firstContinuanceTime === null) {
+            firstContinuanceTime = t;
+            note("first continuance ward", t, s);
+          }
+        }
+      }
+    }
+    trackContinuance(s, t);
     // Aetheric Synthesis: one shared price, four voices. The bot compares the
     // marginal log-gain of every live voice and charges the one that lifts the
     // quietest factor most, out of surplus Aether. Because the price rises with
@@ -820,6 +869,12 @@ function manualPurchases(s, t) {
         }
       }
     }
+    // Once Continuance is disclosed, a manual reset chain waits for one real
+    // tick. Otherwise a deeper reset can wipe the run and a shallower reset can
+    // fire in the same pass, leaving zero run time and zero stack to inherit.
+    // Before the first Convergence the legacy manual policy is unchanged; both
+    // simulator arms share this routing rule, and the relay floor is untouched.
+    if (manualResetChainReady(s, E.continuanceUnlocked(s))) {
     if (E.canLoom(s)) {
       const n = s.loom + 1;
       const result = E.loom(s);
@@ -929,6 +984,7 @@ function manualPurchases(s, t) {
     if (E.canTranscend(s)) E.transcend(s);
     if (E.canSingularity(s)) E.singularity(s);
     if (E.canAscend(s)) E.ascend(s);
+    }
 
     const c = bestConduit(s);
     if (c >= 0) E.buyConduitMax(s, c);
@@ -996,6 +1052,7 @@ while (t < MAX_SECONDS) {
       tides: TIDE,
       generatorValue: TETHER_POLICY ? generatorRatio : undefined,
     });
+    trackContinuance(s, t);
     prismPolicy(s, t);
     if (E.tetherTotal(s) > tethersBefore) {
       if (firstTetherTime === null) firstTetherTime = t;
@@ -1157,6 +1214,7 @@ while (t < MAX_SECONDS) {
 
   // ...and the player still buys conduits/upgrades/generators by hand.
   manualPurchases(s, t);
+  trackContinuance(s, t);
   trackGenerators(s, t);
   if (E.vigilUnlocked(s)) {
     const umbral = Math.floor(Number(s.umbral) || 0);
@@ -1432,6 +1490,24 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
       : (E.synthesisUnlocked(s) ? "never charged in this run" : "locked until the first Transcendence")) +
     " · peak x" + (peakSynthesisMult === null ? "1" : fmtNum(peakSynthesisMult)) +
     " · charged by voice " + synthesisVoiceCounts.join(","));
+}
+{
+  const level = E.continuanceLevel(s);
+  const epochs = E.continuanceEpochs(s);
+  console.log("  continuance   " + (E.continuanceUnlocked(s)
+      ? `ward ${level}/${C.CONTINUANCE_MAX_LEVELS} · ${(E.continuanceCarry(s) * 100).toFixed(0)}% Convergence carry · ${fmtInt(epochs)} epochs · all Aether x${fmtNum(E.continuanceEpochMult(s))}`
+      : "locked until the first Convergence") +
+    (CONTINUANCE ? "" : " (SIM_CONTINUANCE=0 control: no wards purchased)"));
+  console.log("  continuance   " + (firstContinuanceTime !== null
+      ? `first ward @${fmt(firstContinuanceTime)} · ${continuanceTimes.length} purchases`
+      : (E.continuanceUnlocked(s) ? "never purchased in this run" : "locked")) +
+    ` · epoch events ${continuanceEpochEvents}` +
+    (firstContinuanceEpochTime !== null ? ` · first @${fmt(firstContinuanceEpochTime)}` : "") +
+    ` · peak epochs ${fmtInt(peakContinuanceEpochs)} · peak x${peakContinuanceMult === null ? "1" : fmtNum(peakContinuanceMult)}`);
+  if (E.continuanceUnlocked(s) && level < C.CONTINUANCE_MAX_LEVELS) {
+    const cost = E.continuanceCost(s);
+    console.log("  continuance gate next ward " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Axioms ${fmtNum(cost.axioms)}/${fmtNum(s.axioms)}, reserve x${CONTINUANCE_RESERVE}, run ${fmtNum(s.runSeconds)}s`);
+  }
 }
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
   " · hottest x" + E.overdriveBestMult(s).toString() +
@@ -2226,6 +2302,37 @@ for (const check of STAGNATION_SHOPS) {
     console.log("  synthesis chord live at 24h:", E.synthesisMult(s).gt(1));
     console.log("  synthesis charges balance across unlocked voices:",
       synthesisVoiceCounts.filter((n) => n > 0).length >= 2);
+  }
+  // Continuance: the ward price is geometric in both currencies, while carry
+  // is linear and epoch gain is logarithmic in run time. The same fixed-run
+  // probe therefore has to show falling value per level, not a hidden cap.
+  {
+    const ward = E.createState(0);
+    ward.conv = 1;
+    let geometric = true;
+    let valueFalls = true;
+    let previous = Infinity;
+    for (let level = 0; level < C.CONTINUANCE_MAX_LEVELS; level++) {
+      ward.continuance = level;
+      const cost = E.continuanceCost(ward);
+      const next = E.createState(0);
+      next.conv = 1;
+      next.continuance = level + 1;
+      const nextCost = E.continuanceCost(next);
+      if (level < C.CONTINUANCE_MAX_LEVELS - 1 &&
+          (!cost.aether.mul(D(C.CONTINUANCE_AETHER_MULT)).eq(nextCost.aether) ||
+           !cost.axioms.mul(D(C.CONTINUANCE_AXIOM_MULT)).eq(nextCost.axioms))) geometric = false;
+      // Compare log10(value per price): the linear carry benefit is tiny
+      // beside a 1e250x price step, and this stays finite at googology scale.
+      const value = D(level + 1).mul(D(C.CONTINUANCE_CARRY_PER_LEVEL))
+        .div(cost.aether).log10().toNumber();
+      if (value > previous + 1e-12) valueFalls = false;
+      previous = value;
+    }
+    console.log("  continuance ward price geometric:", geometric);
+    console.log("  continuance value per level falls:", valueFalls);
+    console.log("  continuance newest layer exercised:",
+      CONTINUANCE && continuanceTimes.length > 0 && continuanceEpochEvents > 0);
   }
 }
 
