@@ -36,6 +36,8 @@
   --reliquary-deep: #4d3d1f;
   --chronicle: #bfb3e0;
   --chronicle-deep: #2e2a4a;
+  --recurrence: #d4e157;
+  --recurrence-deep: #3a4d1f;
   --loom: #ff9fdf;
   --warn: #ffb86b;
   --disabled: #3a4451;
@@ -156,6 +158,13 @@ header {
   border-radius: 8px;
 }
 .res.chronicle.is-chronicled .res-value { text-shadow: 0 0 10px rgba(191, 179, 224, 0.55); }
+.res.recurrence .res-value { color: var(--recurrence); font-variant-numeric: tabular-nums; }
+.res.recurrence .res-rate { color: var(--muted); }
+.res.recurrence.is-turned {
+  background: linear-gradient(150deg, rgba(212, 225, 87, 0.16), transparent 75%);
+  border-radius: 8px;
+}
+.res.recurrence.is-turned .res-value { text-shadow: 0 0 10px rgba(212, 225, 87, 0.55); }
 .res.imprints .res-value { color: var(--imprint); }
 .res.imprints .res-rate { color: var(--imprint); opacity: 0.8; }
 #res-loomshards .res-value { color: var(--loom); }
@@ -531,6 +540,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   from { box-shadow: inset 0 0 0 1px rgba(191, 179, 224, 0.14), inset 0 0 18px rgba(46, 42, 74, 0.26); }
   to { box-shadow: inset 0 0 0 1px rgba(191, 179, 224, 0.36), inset 0 0 26px rgba(46, 42, 74, 0.48); }
 }
+/* Recurrence: lime turnstitch testimony below the silver-lavender chronicle. */
+.row[data-layer="recurrence"] {
+  border-left: 3px solid var(--recurrence);
+  background: linear-gradient(125deg, rgba(212, 225, 87, 0.07), transparent 58%), var(--panel);
+}
+.row[data-layer="recurrence"] .count { color: var(--recurrence); font-variant-numeric: tabular-nums; }
+.row[data-layer="recurrence"][data-turned="1"] {
+  box-shadow: inset 0 0 0 1px rgba(212, 225, 87, 0.20), inset 0 0 24px rgba(58, 77, 31, 0.38);
+}
+.row[data-layer="recurrence"].afford { animation: recurrence-stitches 2.8s ease-in-out infinite alternate; }
+@keyframes recurrence-stitches {
+  from { box-shadow: inset 0 0 0 1px rgba(212, 225, 87, 0.14), inset 0 0 18px rgba(58, 77, 31, 0.26); }
+  to { box-shadow: inset 0 0 0 1px rgba(212, 225, 87, 0.36), inset 0 0 26px rgba(58, 77, 31, 0.48); }
+}
 .focus-rail {
   display: flex;
   flex-wrap: wrap;
@@ -673,6 +696,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
     box-shadow: inset 0 0 0 1px rgba(191, 179, 224, 0.22), inset 0 0 20px rgba(46, 42, 74, 0.35);
   }
   .res.chronicle.is-chronicled { background: rgba(191, 179, 224, 0.1); }
+  .row[data-layer="recurrence"].afford {
+    animation: none;
+    box-shadow: inset 0 0 0 1px rgba(212, 225, 87, 0.22), inset 0 0 20px rgba(58, 77, 31, 0.35);
+  }
+  .res.recurrence.is-turned { background: rgba(212, 225, 87, 0.1); }
   .focus-chip { transition: none; }
   .voice { transition: none; }
   .gauge > i { transition: none; }
