@@ -30,7 +30,7 @@ function charged(amp = 100, level = 6) {
 // ---- schema, migration and validation ------------------------------------
 
 test("v44 adds Residue without adding a reset rung, shop or relay", () => {
-  assert.equal(C.SAVE_VERSION, 44);
+  assert.ok(C.SAVE_VERSION >= 44);
   const s = fresh();
   assert.equal(s.residue, 0);
   assert.equal(E.UNLOCK_IDS.includes("residue"), true);

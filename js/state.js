@@ -165,6 +165,8 @@
  *    counter at zero; wards, epochs, focus and every other field carry over.
  *  - v44 adds the Aetheric Residue's permanent `residue` counter at zero;
  *    inscriptions, wards, epochs, focus and every other field carry over.
+ *  - v45 adds the Aetheric Reliquary's permanent `reliquary` counter and the
+ *    elected `relicTier` at zero/one; every other field carries over.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -174,7 +176,7 @@
 
 import { Decimal, D } from "./decimal.js";
 import * as C from "./config.js";
-import { anchorsUnlocked, cadencesUnlocked, constellationUnlocked, continuanceUnlocked, createState, imprintsUnlocked, keystonesUnlocked, syncUnlocks, tethersUnlocked, UNLOCK_IDS, capacitorLevels, tideCapacity } from "./engine.js";
+import { anchorsUnlocked, cadencesUnlocked, constellationUnlocked, continuanceUnlocked, createState, imprintsUnlocked, keystonesUnlocked, reliquaryEarned, syncUnlocks, tethersUnlocked, UNLOCK_IDS, capacitorLevels, tideCapacity } from "./engine.js";
 
 function safeDec(v, fallback = D(0)) {
   try {
@@ -936,6 +938,20 @@ function migrateV43(o) {
   };
 }
 
+/**
+ * v44 -> v45: add the Reliquary counter and elected Relic tier. Existing
+ * inscriptions, residue, wards, epochs, relays and every other field are
+ * preserved; no level is granted by a migration.
+ */
+function migrateV44(o) {
+  return {
+    ...o,
+    v: 45,
+    reliquary: 0,
+    relicTier: 1,
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -977,6 +993,7 @@ const MIGRATIONS = Object.freeze({
   41: migrateV41,
   42: migrateV42,
   43: migrateV43,
+  44: migrateV44,
 });
 
 /**
@@ -1132,6 +1149,8 @@ export function serialize(state) {
     continuanceFocus: state.continuanceFocus,
     palimpsest: state.palimpsest,
     residue: state.residue,
+    reliquary: state.reliquary,
+    relicTier: state.relicTier,
     unlocks: state.unlocks,
     condenses: state.condenses,
     surgeEnd: state.surgeEnd,
@@ -1450,6 +1469,19 @@ export function deserialize(raw) {
     ? Math.min(C.RESIDUE_MAX_LEVELS, safeInt(o.residue, Number.MAX_SAFE_INTEGER))
     : 0;
   if (!residueEarned) s.unlocks.residue = 0;
+  // Reliquary levels hang from an earned deep crown: the Zenith counter and
+  // the lifetime deep totals survive every reset, so they are direct evidence
+  // after any reset. A lone disclosure flag cannot mint levels or a tier;
+  // claims without a crown are dropped and the tier choice returns to one.
+  const reliquaryEarnedNow = reliquaryEarned(s);
+  s.reliquary = reliquaryEarnedNow
+    ? Math.min(C.RELIQUARY_MAX_LEVELS, safeInt(o.reliquary, Number.MAX_SAFE_INTEGER))
+    : 0;
+  const relicChoice = safeInt(o.relicTier, Number.MAX_SAFE_INTEGER);
+  s.relicTier = reliquaryEarnedNow && relicChoice >= 1 && relicChoice <= C.GEN_COUNT
+    ? relicChoice
+    : 1;
+  if (!reliquaryEarnedNow) s.unlocks.reliquary = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

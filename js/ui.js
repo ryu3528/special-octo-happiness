@@ -54,6 +54,7 @@ const EXPANSIONS = [
   { name: "Aetheric Ephemeris", tag: "Focused inheritance", desc: "Arm one Convergence to move part of the other tiers' carried stacks into a chosen running tier; any reset consumes the focus.", unlock: "ephemeris" },
   { name: "Aetheric Palimpsest", tag: "Upgrade echo", desc: "Each Convergence echoes a bounded slice of the outgoing run's Upgrade depth into the next run, so late-run inscription is a timing choice, not a loss.", unlock: "palimpsest" },
   { name: "Aetheric Residue", tag: "Charge residue", desc: "Each Convergence leaves a bounded slice of the outgoing Amplifier charge in the vessel, so charging before the turn deepens the next run.", unlock: "residue" },
+  { name: "Aetheric Reliquary", tag: "Live testimony", desc: "Elect one running tier as the Relic; its live milestone weight multiplies every deep crown's prestige until the next reset silences it.", unlock: "reliquary" },
   { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth is the Crown voice of Synthesis. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
   { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth is the Depth voice of Synthesis. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
@@ -203,6 +204,10 @@ const HEADER_FIELDS = [
     `${(E.residueFraction(s) * 100).toFixed(0)}% charge` },
   { key: "residueSub", node: "residueSub", group: "res-residue", unlock: "residue", value: (s) =>
     `L${fmtInt(E.residueLevel(s))} · ${fmtInt(E.residueCarry(s))} Amplifier levels would remain` },
+  { key: "reliquary", node: "reliquary", group: "res-reliquary", unlock: "reliquary", value: (s) =>
+    `×${fmt(E.reliquaryPrestige(s))}` },
+  { key: "reliquarySub", node: "reliquarySub", group: "res-reliquary", unlock: "reliquary", value: (s) =>
+    `L${fmtInt(E.reliquaryLevel(s))} · T${fmtInt(E.relicTierOf(s))} ${C.GENERATORS[E.relicTierOf(s) - 1].name} · ${fmtInt(E.relicSteps(s))} steps` },
   { key: "tethers", node: "tethers", group: "res-tethers", unlock: "tethers", value: (s) =>
     `${fmtInt(E.tetherCount(s))} link${E.tetherCount(s) === 1 ? "" : "s"}` },
   { key: "tetherSub", node: "tetherSub", group: "res-tethers", unlock: "tethers", value: (s) =>
@@ -689,6 +694,7 @@ export class UI {
       ephemerisTile: byId("res-ephemeris"),
       palimpsestTile: byId("res-palimpsest"),
       residueTile: byId("res-residue"),
+      reliquaryTile: byId("res-reliquary"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -854,6 +860,9 @@ export class UI {
     if (this.el.residueTile) {
       this.el.residueTile.classList.toggle("is-charged", E.residueLevel(s) > 0);
     }
+    if (this.el.reliquaryTile) {
+      this.el.reliquaryTile.classList.toggle("is-kept", E.reliquaryLevel(s) > 0 && E.relicSteps(s) > 0);
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -917,6 +926,7 @@ export class UI {
       ephemeris: () => this._ephemeris(),
       palimpsest: () => this._palimpsest(),
       residue: () => this._residue(),
+      reliquary: () => this._reliquary(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1122,6 +1132,7 @@ export class UI {
       { id: "ephemeris", label: "Ephemeris", unlock: "ephemeris" },
       { id: "palimpsest", label: "Palimpsest", unlock: "palimpsest" },
       { id: "residue", label: "Residue", unlock: "residue" },
+      { id: "reliquary", label: "Reliquary", unlock: "reliquary" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1200,6 +1211,7 @@ export class UI {
     }
     if (id === "palimpsest") return E.canPalimpsest(s) ? "1" : "";
     if (id === "residue") return E.canResidue(s) ? "1" : "";
+    if (id === "reliquary") return E.canReliquary(s) ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1252,6 +1264,7 @@ export class UI {
     if (section === "ephemeris") return nav + this._ephemeris();
     if (section === "palimpsest") return nav + this._palimpsest();
     if (section === "residue") return nav + this._residue();
+    if (section === "reliquary") return nav + this._reliquary();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2673,6 +2686,57 @@ export class UI {
       })}`;
   }
 
+  _reliquary() {
+    const s = this.state;
+    if (!this._unlocked("reliquary")) {
+      return `<h2>Aetheric Reliquary</h2>${row({
+        title: "Aetheric Reliquary",
+        count: "Locked",
+        desc: "Keep one running tier's testimony and let it speak for every deep crown.",
+        subs: [
+          "Progress · the first Zenith has not yet been reached",
+          E.unlockNeed("reliquary") + ". The testimony is live: a deep reset silences it until the Relic tier is rebuilt.",
+        ],
+        locked: true,
+        parts: { layer: "reliquary" },
+      })}`;
+    }
+    const level = E.reliquaryLevel(s);
+    const tier = E.relicTierOf(s);
+    const steps = E.relicSteps(s);
+    const prestige = E.reliquaryPrestige(s);
+    const nextPrestige = D(1).add(D(C.RELIQUARY_POWER * (level + 1) * steps));
+    const cost = E.reliquaryCost(s);
+    const can = E.canReliquary(s);
+    const tierName = C.GENERATORS[tier - 1].name;
+    const chips = C.GENERATORS.map((gen, i) =>
+      `<button class="focus-chip relic-chip ${i + 1 === tier ? "is-relic" : ""}" data-action="elect-relic" data-tier="${i + 1}" title="${gen.name}">${fmtInt(i + 1)}</button>`
+    ).join("");
+    return `<h2>Aetheric Reliquary <span class="count">×${fmt(prestige)} prestige</span></h2>
+      <p class="hint">Zenith and every crown above it empties the generator ladder — but the Reliquary keeps one tier's <strong>live milestone weight</strong> as its testimony. Elect a Relic, rebuild it after each deep reset, and its steps multiply that reset's prestige by <strong>×${fmt(prestige)}</strong> right now. The price is Aether and banked Zeniths, so pledging before the Eternity turn competes with Zenith Decrees: testimony is a timing choice, not a tax.</p>
+      ${row({
+        title: `${tierName} testifies`,
+        count: `${fmtInt(steps)} live milestone steps`,
+        desc: `Tier ${fmtInt(tier)} · ${fmtInt(s.gens[tier - 1] || 0)} units running · ×${fmt(prestige)} on Zenith and every deeper prestige reward`,
+        subs: [
+          `Next level would testify at ×${fmt(nextPrestige)} while these steps stand (each level adds ×${fmt(C.RELIQUARY_POWER)} per live step)`,
+          "The deep reset wipes the testimony with the ladder; rebuild the Relic first and the next crown speaks louder.",
+        ],
+        afford: level > 0 && steps > 0,
+        parts: { layer: "reliquary", kept: level > 0 && steps > 0 ? 1 : 0 },
+      })}
+      <div class="focus-rail" aria-label="Relic tier">${chips}</div>
+      ${row({
+        title: "Deepen the testimony",
+        count: `Level ${fmtInt(level)} → ${fmtInt(level + 1)}`,
+        desc: "Each level adds the same live testimony again. Geometric prices outrun a linear voice, so size the pledge to the turn.",
+        subs: [`Next level · ${fmt(cost.aether)} Aether and ${fmt(cost.zeniths)} banked Zeniths (both charged together)`],
+        afford: can,
+        actions: `<button data-action="buy-reliquary" ${can ? "" : "disabled"}>Consecrate ${fmtInt(level + 1)}</button>`,
+        parts: { layer: "reliquary", kept: level > 0 && steps > 0 ? 1 : 0 },
+      })}`;
+  }
+
   _ephemeris() {
     const s = this.state;
     if (!this._unlocked("ephemeris")) {
@@ -3048,6 +3112,16 @@ export class UI {
         parts: { layer: "residue" },
       });
     }
+    if (this._unlocked("reliquary")) {
+      h += row({
+        title: "Aetheric Reliquary",
+        subs: [
+          `${fmtInt(E.reliquaryLevel(s))} levels · Tier ${fmtInt(E.relicTierOf(s))} ${C.GENERATORS[E.relicTierOf(s) - 1].name} · ${fmtInt(E.relicSteps(s))} live steps`,
+          `×${fmt(E.reliquaryPrestige(s))} on Zenith and deeper prestige rewards`,
+        ],
+        parts: { layer: "reliquary" },
+      });
+    }
     if (this._unlocked("tethers")) {
       h += row({
         title: "Aetheric Tethers",
@@ -3082,7 +3156,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "tides", "tethers", "capacitance",
+  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "reliquary", "tides", "tethers", "capacitance",
   "vigil", "constellation", "meridian", "reservoir", "synthesis",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",

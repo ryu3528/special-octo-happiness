@@ -383,6 +383,21 @@ const ui = new UI(state, {
     else if (r.reason === "max") ui.toast("The Residue is complete");
     else ui.toast("Need more Aether and Axioms");
   },
+  "buy-reliquary": () => {
+    const r = E.buyReliquary(state);
+    if (r.ok) {
+      ui.toast(`Reliquary consecrated ${E.reliquaryLevel(state)}: Tier ${E.relicTierOf(state)} testimony ×${fmt(E.reliquaryPrestige(state))} on deep prestige`);
+    } else if (r.reason === "locked") ui.toast("The Reliquary opens at your first Zenith");
+    else if (r.reason === "max") ui.toast("The Reliquary is complete");
+    else ui.toast("Need more Aether and banked Zeniths");
+  },
+  "elect-relic": (d) => {
+    const tier = Number(d.tier);
+    const r = E.setRelicTier(state, tier);
+    if (r.ok) ui.toast(`Relic elected: ${C.GENERATORS[tier - 1].name} testifies · ${E.relicSteps(state)} live steps`);
+    else if (r.reason === "locked") ui.toast("The Reliquary opens at your first Zenith");
+    else ui.toast("Choose a running generator tier");
+  },
   "focus-continuance": (d) => {
     const tier = Number(d.tier);
     const r = E.setContinuanceFocus(state, tier);
