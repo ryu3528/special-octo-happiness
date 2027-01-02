@@ -137,6 +137,14 @@
  *  - v35 adds the Imprint Vault's permanent `vault` event counter and its
  *    once-per-reset `imprintReady` slot. Both default to zero; lifetime
  *    Imprints and their Aether multiplier are derived, never persisted.
+ *  - v36 adds the Aetheric Vigil's run-scoped `watch` (clamped to the cap), its
+ *    `vigilLit` 0/1 flag and the permanent `umbral` record. Older saves start
+ *    bright with an empty record.
+ *  - v37 adds the Aetheric Constellation's permanent `lenses` counter. The
+ *    constellation itself is never stored: its stars are derived from live unit
+ *    counts, so older saves simply build the pattern from whatever ladder they
+ *    still hold. A payload without Confluence, an Aeon record or the disclosure
+ *    flag has its Lens ladder cleared on load.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -146,7 +154,7 @@
 
 import { Decimal, D } from "./decimal.js";
 import * as C from "./config.js";
-import { anchorsUnlocked, cadencesUnlocked, createState, imprintsUnlocked, keystonesUnlocked, syncUnlocks, tethersUnlocked, UNLOCK_IDS, capacitorLevels, tideCapacity } from "./engine.js";
+import { anchorsUnlocked, cadencesUnlocked, constellationUnlocked, createState, imprintsUnlocked, keystonesUnlocked, syncUnlocks, tethersUnlocked, UNLOCK_IDS, capacitorLevels, tideCapacity } from "./engine.js";
 
 function safeDec(v, fallback = D(0)) {
   try {
@@ -809,6 +817,15 @@ function migrateV34(o) {
   };
 }
 
+/** v36 -> v37: add the Aetheric Constellation's permanent Lens ladder. */
+function migrateV36(o) {
+  return {
+    ...o,
+    v: 37,
+    lenses: 0,
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -842,6 +859,7 @@ const MIGRATIONS = Object.freeze({
   33: migrateV33,
   34: migrateV34,
   35: migrateV35,
+  36: migrateV36,
 });
 
 /**
@@ -928,6 +946,7 @@ export function serialize(state) {
     watch: state.watch,
     vigilLit: state.vigilLit,
     umbral: state.umbral,
+    lenses: state.lenses,
     unbind: state.unbind,
     realize: state.realize,
     confluence: state.confluence,
@@ -1229,6 +1248,18 @@ export function deserialize(raw) {
     s.vigilLit = 0;
     s.umbral = 0;
   }
+  // The Constellation is earned by the first Confluence. Its only persisted
+  // field is the Lens ladder (the stars themselves are derived from live unit
+  // counts), so a payload with no Confluence, no Aeon record and no disclosure
+  // flag cannot claim charged lenses, and an earned ladder is clamped to the
+  // bounded maximum.
+  // The disclosure flag alone is not evidence here: the Confluence counter can be
+  // wiped by a deeper reset, but the lifetime Aeon record cannot, so a payload
+  // with neither is a forged claim and its Lens ladder is dropped.
+  const constellationEarned = s.confluence >= C.CONSTELLATION_UNLOCK_CONFLUENCE ||
+    s.aeonTotal.gt(0) || s.aeons.gt(0);
+  s.lenses = constellationEarned ? safeInt(o.lenses, C.CONSTELLATION_MAX_LENSES) : 0;
+  if (!constellationEarned) s.unlocks.constellation = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

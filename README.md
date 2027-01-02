@@ -15,7 +15,7 @@ The game saves to `localStorage` every ten seconds and on `beforeunload`. Return
 The main navigation is deliberately limited to five workspaces:
 
 - **Produce** — Generators (with Aetheric Overdrive heat once earned), Upgrades, Amplifier, and Flux sections.
-- **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice with Keystones, Cadence, Anchor, Imprint Vault, Aetheric Vigil, Aetheric Tethers, Aetheric Capacitance, Aetheric Harmonics, Aetheric Convection, Aetheric Prisms and the Growing Breach, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, Firmament Edicts, and Loom Edicts.
+- **Permanent** — Resonance and Harmony, Conduits, the Aetheric Lattice with Keystones, Cadence, Anchor, Imprint Vault, Aetheric Vigil, Aetheric Constellation, Aetheric Tethers, Aetheric Capacitance, Aetheric Harmonics, Aetheric Convection, Aetheric Prisms and the Growing Breach, Attunements, Aether Laws, Vows, Aeon Edicts, Luminary Accords, Zenith Decrees, Eternity Doctrines, Infinitude Tenets, Paragon Sigils, Apex Seals, Ultima Mandates, Pinnacle Crests, Summit Crowns, Horizon Mirrors, Eschaton Verdicts, Firmament Edicts, and Loom Edicts.
 - **Automation** — every Relay in one place.
 - **Resets** — the complete reset ladder, shallowest to deepest.
 - **Records** — statistics, save, and hard reset.
@@ -38,6 +38,7 @@ Produce and Permanent use a second scrollable section bar instead of adding more
 - **Condense** converts Flux directly into 30 seconds of Aether production. Its Flux price grows ×1.5 after every use in a run, so stockpiles buy only logarithmically many conversions.
 - **Resonators** are bought with Aether and produce permanent Resonance; their ten tiers reach from the first minutes to the deep ladder.
 - **Aetheric Vigil** (after your first Realization): keep a dark watch. While the vigil burns, Aether production is dimmed (down to ×0.4 at the cap) and the kept seconds become **Thunder** — up to ×8 on Apotheosis and every rung above it, the light-bearing resets where the deep ladder actually pays. Taking one of those resets spends the whole watch and banks the kept seconds into a permanent Nightfall record that raises the ceiling by one step per doubling. Break the vigil and the watch fades at half a second per second, so the dark window has to be timed against the next deep gate rather than parked all day. Unbinding, Realization and Confluence neither pay nor spend Thunder, so a reset chain cannot burn the watch below the payout it was gathered for.
+- **Aetheric Constellation** (after your first Confluence): the firmament is a pattern, not a ladder. A tier is a **star** while its unit count stays inside one band (×10, widened by the Deep-field Lens) of the brightest running tier, and every lit star adds its tier index plus one, times one plus its own Upgrade/Conduit stack depth, to a **star weight** that multiplies all Aether. Stars are never stored: they are derived from the counts you hold right now, so a reset darkens the sky and each run rebuilds it — Aetheric Seeds come back already inside the band, and Convection deepens a star without touching its count. The tension is two-sided: lifting the dim tail spends the bank the head wanted, and pouring units into the brightest tier raises the band bar and dims the stars behind it.
 - **Imprint Vault** (after the first Convergence): every reset arms one conversion. Spend the current Resonance threshold to gain Imprints; lifetime Imprints multiply all Aether, while the slot prevents a large bank from being swept without resets.
 - **Conduits** are permanent, per-generator multipliers bought with Aether.
 - **Aether Laws** spend both Aether and Axioms, explicitly keeping the primary currency in an infinite upgrade system.
@@ -113,6 +114,16 @@ Tethers are the Lattice's relational progression layer, linking adjacent generat
 - **Unlock and disclosure.** Two Lattice Anchors reveal the Tethers section. Reached and eligible links remain visible, while only the first locked link is teased with its minimal requirement and progress. The discovery flag persists through resets; the earned Anchor prerequisite continues to gate production and purchases in hand-edited saves.
 - **Price.** With current level `L` and bounded predecessor milestone steps `n`, link `i` costs `1e6 × (1e3)^n × 2^(i−1) × 100^L` Aether and `1e4 × (1e4)^n × 2^(i−1) × 100^L` Resonance. Both halves price the same bounded benefit driver, never the target's live stack or the predecessor's exponential unit-count depth. Both currencies are charged atomically, and every level adds the same bounded milestone-scaled bonus for 100× the price.
 - **Persistence and automation.** Levels survive every reset, and saves migrate from v24 with an empty per-tier track. The Lattice Relay can link one eligible Tether per pass, spending at most 1% of the Aether bank and 5% of the Resonance bank; it does not add a relay slot or shift historical relay indices.
+
+## Aetheric Constellation
+
+The Constellation is the first permanent layer that prices the *shape* of the generator ladder instead of one more row of it. Its rule is a single comparison: with `B = constellationBand` (10 units, plus 5 per Deep-field Lens level) and `M` the brightest running tier's count, tier `i` is **lit** while `count_i × B ≥ M`.
+
+- `starWeight = Σ_lit (i + 1) × (1 + depth_i)`, where `depth_i` is the same log-space Upgrade/Conduit stack depth that prices Aetheric Convection.
+- All Aether is multiplied by `1 + 0.004 × starWeight`. Flux and Resonance are untouched, so the layer feeds the primary stream and nothing else.
+- The **Deep-field Lens** is the only purchasable part: five levels of +5 band width, priced in Aether alone at `1e24 × 1e15^level`. A Lens never writes a count or a star, so every star it reveals still has to be paid for on the generator ladder it sits on.
+- **Root price:** a star costs the geometric run of units that carries its tier into the band, at that tier's own `baseCost × 1.15^count`. The reward is linear in membership and stack depth, so a star pays once and value per price falls at every tier.
+- **Both directions bite.** A purchase inside an already-lit band on a non-brightest tier is exactly neutral; a purchase that lifts the band bar over a lit tail star is priced as the loss it is. The engine's marginal helper carries that into `genMarginalAether`, so relays, generator rows and the simulator all route for the pattern instead of blindly stacking one tier.
 
 ## Imprint Vault
 
@@ -527,6 +538,7 @@ SIM_BREACH=0 SIM_SECONDS=21600 npm run simulate      # same run, Growing Breach 
 SIM_PRISM=0 npm run simulate                         # matched no-Prism control
 SIM_OVERDRIVE=0 npm run simulate                     # matched no-Overdrive control
 SIM_VIGIL=0 npm run simulate                         # matched no-Vigil control
+SIM_CONSTELLATION=0 npm run simulate                 # Constellation policy ablated
 SIM_IMPRINT=0 npm run simulate                       # matched no-Vault-conversion control
 ```
 
@@ -541,6 +553,6 @@ as an inconclusive balance/accounting diagnostic, not a passing A/B; see
 
 `SIM_PRISM=0` is the matched no-Prism control. With Prisms enabled, the simulator reserves the first Nova from Nova-funded relays until the first route is installed. Its route policy runs after automation and may buy missing adjacent generator units only when the complete route, including the Prism price, is affordable; this is simulator policy, not a new live-game relay or an engine bypass. Pre-tick flow telemetry records actual production before a later reset can empty the route.
 
-`SIM_IMPRINT=0` disables only the simulator's manual Vault conversions; it does not bypass the engine or fabricate a ledger. `SIM_OVERDRIVE=0` zeroes heat every sub-tick while leaving the rest of the economy unchanged. `SIM_VIGIL=0` never lights the vigil and drains the watch, leaving every other policy identical. Use these paired runs for Vault, Overdrive and Vigil balance measurements; `SIM_VIGIL_LOOKAHEAD` (seconds, default 420) sets how early the bot dims before the next deep gate.
+`SIM_IMPRINT=0` disables only the simulator's manual Vault conversions; it does not bypass the engine or fabricate a ledger. `SIM_CONSTELLATION=0` ablates the Constellation *policy* (no star chasing, no Lens charges); the passive star multiplier is derived from live counts and is reported as still active rather than pretending the layer is gone. `SIM_OVERDRIVE=0` zeroes heat every sub-tick while leaving the rest of the economy unchanged. `SIM_VIGIL=0` never lights the vigil and drains the watch, leaving every other policy identical. Use these paired runs for Vault, Overdrive and Vigil balance measurements; `SIM_VIGIL_LOOKAHEAD` (seconds, default 420) sets how early the bot dims before the next deep gate.
 
 The engine (`js/engine.js`) is DOM-free; `js/ui.js` renders; `js/main.js` wires actions and timers. All balance constants are in `js/config.js`. See [AUDIT.md](AUDIT.md) for the complete pre/post implementation audit history.

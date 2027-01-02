@@ -51,6 +51,14 @@ const TIDE = process.env.SIM_TIDE !== "0"; // SIM_TIDE=0 is the matched no-Tides
 const OVERDRIVE = process.env.SIM_OVERDRIVE !== "0"; // SIM_OVERDRIVE=0 zeroes heat every sub-tick
 const IMPRINT = process.env.SIM_IMPRINT !== "0"; // SIM_IMPRINT=0 disables only Vault conversions
 const VIGIL = process.env.SIM_VIGIL !== "0"; // SIM_VIGIL=0 is the matched no-Vigil control
+// SIM_CONSTELLATION=0 ablates the Constellation *policy* (no star chasing, no
+// Lens purchases). The passive star multiplier itself is derived from live unit
+// counts, so it cannot be zeroed from outside without falsifying the engine; the
+// report line says so instead of pretending a disabled layer.
+const CONSTELLATION = process.env.SIM_CONSTELLATION !== "0";
+const CONSTELLATION_LENS_RESERVE = 10; // keep this many lens prices in the bank
+const CONSTELLATION_CHASE_UNITS = 12; // a star worth chasing is this close
+const CONSTELLATION_CHASE_SHARE = 0.05; // ... and costs this slice of the bank
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -84,6 +92,11 @@ const vigilTimes = [];
 const breachTimes = [];
 let firstCapacitanceTime = null;
 let firstHarmonicTime = null;
+let firstConstellationTime = null;
+let firstLensTime = null;
+let peakConstellationStars = 0;
+let peakConstellationMult = null;
+const lensTimes = [];
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -474,6 +487,72 @@ function prismPolicy(s, t) {
 /** One round of the purchases a player performs by hand. */
 function manualPurchases(s, t) {
   for (let pass = 0; pass < 5; pass++) {
+    // Aetheric Constellation. The layer prices the *shape* of the ladder, so the
+    // bot plays it the way a player does: charge a Lens out of surplus, and pay
+    // for the cheapest star that is only a short run of units outside the band.
+    // Star chasing is bounded by both a unit count and a slice of the bank, so
+    // the pattern can never drain a run that still needs generator throughput.
+    if (E.constellationUnlocked(s)) {
+      const stars = E.constellationStars(s);
+      const mult = E.constellationMult(s);
+      if (stars > peakConstellationStars) peakConstellationStars = stars;
+      if (peakConstellationMult === null || mult.gt(peakConstellationMult)) {
+        peakConstellationMult = mult;
+      }
+      if (stars > 0 && firstConstellationTime === null) {
+        firstConstellationTime = t;
+        note("first star", t, s);
+      }
+      if (CONSTELLATION) {
+        const lensPrice = E.lensCost(s);
+        if (E.canLens(s) && s.aether.gte(lensPrice.mul(CONSTELLATION_LENS_RESERVE))) {
+          if (E.buyLens(s).ok) {
+            lensTimes.push(t);
+            if (firstLensTime === null) {
+              firstLensTime = t;
+              note("first lens", t, s);
+            }
+          }
+        }
+        // A star is judged as a whole block of units, and only against the best
+        // generator purchase available this pass: the block is worth it when the
+        // Aether/s it adds per Aether spent beats buying the ladder normally. A
+        // policy that ignores that comparison is exactly the star-chasing burn
+        // this ablation control is meant to expose.
+        const starNow = E.starWeight(s);
+        const starBase = 1 / C.CONSTELLATION_POWER + starNow;
+        const ps = E.aetherPS(s);
+        const anchor = bestGenerator(s);
+        const anchorRatio = anchor >= 0 ? genValue(s, anchor) : null;
+        let chase = -1;
+        let chaseNeed = 0;
+        let chaseCost = null;
+        let chaseRatio = null;
+        for (let i = 0; i < C.GEN_COUNT; i++) {
+          const need = E.constellationUnitsNeeded(s, i);
+          if (need <= 0 || need > CONSTELLATION_CHASE_UNITS) continue;
+          const cost = E.genBulkCost(s, i, need);
+          if (cost.lte(0) || s.aether.lt(cost)) continue;
+          const after = 1 / C.CONSTELLATION_POWER + E.starWeight(s, i, (Number(s.gens[i]) || 0) + need);
+          const ratio = ps.mul(after / starBase - 1).div(cost);
+          if (chaseRatio === null || ratio.gt(chaseRatio)) {
+            chaseRatio = ratio;
+            chaseCost = cost;
+            chase = i;
+            chaseNeed = need;
+          }
+        }
+        if (chase >= 0 && chaseCost.lte(s.aether.mul(CONSTELLATION_CHASE_SHARE)) &&
+            (anchorRatio === null || chaseRatio.gte(anchorRatio))) {
+          if (E.buyGen(s, chase, chaseNeed).ok) {
+            if (firstConstellationTime === null) {
+              firstConstellationTime = t;
+              note("first star", t, s);
+            }
+          }
+        }
+      }
+    }
     // The Vault is a manual, once-per-reset conversion. The bot uses the real
     // engine action and never writes `vault` or `imprintReady` directly.
     if (IMPRINT && E.canImprint(s)) {
@@ -1171,6 +1250,43 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
   console.log("  zenith gate   needs " + fmtNum(req) + " lifetime Luminaries (have " + fmtNum(have) +
     (short ? ", short x" + fmtNum(short) : "") + ") · Thunder already applied to Apotheosis payouts");
 }
+{
+  const band = E.constellationBand(s);
+  const mult = E.constellationMult(s);
+  console.log("  constellation " + E.constellationStars(s) + "/" + C.GEN_COUNT + " stars · band x" + band +
+    " · weight " + fmtNum(E.starWeight(s)) + " · all Aether x" + fmtNum(mult) +
+    " · lens " + E.lensLevels(s) + "/" + C.CONSTELLATION_MAX_LENSES +
+    (CONSTELLATION ? "" : " (SIM_CONSTELLATION=0 control: policy ablated, passive stars remain)"));
+  console.log("  constellation " + (firstConstellationTime !== null
+      ? "first star @" + fmt(firstConstellationTime)
+      : (E.constellationUnlocked(s) ? "never lit" : "locked until the first Confluence")) +
+    " · peak stars " + peakConstellationStars + "/" + C.GEN_COUNT +
+    " · peak x" + (peakConstellationMult === null ? "1" : fmtNum(peakConstellationMult)) +
+    " · lenses charged " + lensTimes.length +
+    (firstLensTime !== null ? " (first @" + fmt(firstLensTime) + ")" : ""));
+  // First false gate for the next star: the cheapest dim tier and what it costs.
+  let dimTier = -1;
+  let dimNeed = 0;
+  let dimCost = null;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    const need = E.constellationUnitsNeeded(s, i);
+    if (need <= 0) continue;
+    const cost = E.genBulkCost(s, i, need);
+    if (dimCost === null || cost.lt(dimCost)) {
+      dimCost = cost;
+      dimTier = i;
+      dimNeed = need;
+    }
+  }
+  if (E.constellationUnlocked(s) && dimTier >= 0) {
+    const dollars = s.aether.gte(dimCost) ? "affordable" : "short x" + fmtNum(dimCost.div(s.aether.gt(0) ? s.aether : D(1)));
+    console.log("  constellation gate  tier " + dimTier + " needs " + dimNeed + " unit(s) for " + fmtNum(dimCost) +
+      " (bank " + fmtNum(s.aether) + ", " + dollars + ") · band x" + band + " · lens " +
+      (E.lensLevels(s) >= C.CONSTELLATION_MAX_LENSES ? "maxed" : "next " + fmtNum(E.lensCost(s))));
+  } else if (E.constellationUnlocked(s)) {
+    console.log("  constellation gate  no dim tier: every running star is inside the band");
+  }
+}
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
   " · hottest x" + E.overdriveBestMult(s).toString() +
   (firstOverdriveTime !== null ? " · first heat @" + fmt(firstOverdriveTime) : " · no heat banked in this run"));
@@ -1847,6 +1963,45 @@ for (const check of STAGNATION_SHOPS) {
     }
     console.log("  vigil nightfall tier doubling exact:", tiersExact);
     console.log("  vigil ceiling value per kept second falls:", falling);
+  }
+  // Aetheric Constellation: the banding rule, the weight sum, the "value per
+  // lens falls" curve, and the two-sided marginal (a star is worth lighting, and
+  // a head purchase that raises the bar is priced as the loss it is).
+  const cBand = E.constellationBand(s);
+  const cBrightest = Math.max(0, ...s.gens.map((n) => Number(n) || 0));
+  let cStars = 0;
+  let cWeight = 0;
+  for (let i = 0; i < C.GEN_COUNT; i++) {
+    const count = Number(s.gens[i]) || 0;
+    if (count <= 0 || count * cBand < cBrightest) continue;
+    cStars++;
+    cWeight += (i + 1) * (1 + E.convectionDepth(s, i));
+  }
+  console.log("  constellation banding exact:", cStars === E.constellationStars(s));
+  console.log("  constellation weight matches stars:",
+    Math.abs(cWeight - E.starWeight(s)) < 1e-9 &&
+    Math.abs(E.constellationMult(s).toNumber() - (1 + C.CONSTELLATION_POWER * cWeight)) < 1e-9);
+  {
+    const keep = s.lenses;
+    const starsByLevel = [];
+    for (let lvl = 0; lvl <= C.CONSTELLATION_MAX_LENSES; lvl++) {
+      s.lenses = lvl;
+      starsByLevel.push(E.constellationStars(s));
+    }
+    s.lenses = keep;
+    let widening = true;
+    let lensFalls = true;
+    let prevValue = Infinity;
+    for (let lvl = 1; lvl <= C.CONSTELLATION_MAX_LENSES; lvl++) {
+      const gained = starsByLevel[lvl] - starsByLevel[lvl - 1];
+      if (gained < 0) widening = false;
+      const price = D(C.LENS_AETHER_BASE).mul(D(C.LENS_AETHER_MULT).pow(lvl - 1));
+      const value = (1 + gained) / (1 + price.log10().toNumber());
+      if (value > prevValue + 1e-12) lensFalls = false;
+      prevValue = value;
+    }
+    console.log("  constellation lens only widens:", widening);
+    console.log("  constellation value per lens falls:", lensFalls);
   }
 }
 
