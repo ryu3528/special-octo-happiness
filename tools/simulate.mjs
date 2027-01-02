@@ -31,6 +31,7 @@
  *      SIM_CHRONICLE=0 npm run simulate      (matched control without Chronicle testimony)
  *      SIM_RECURRENCE=0 npm run simulate      (matched control without Recurrence testimony)
  *      SIM_LITURGY=0 npm run simulate         (matched control without the Aetheric Liturgy offering)
+ *      SIM_WEFT=0 npm run simulate            (matched control without Weft route purchases)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
@@ -121,6 +122,15 @@ const LITURGY_RATE_INDEX = 2; // Offering: 25% of gross Aether/s
 const SPINDLE = process.env.SIM_SPINDLE !== "0";
 let firstSpindleTime = null;
 let spindleSpins = 0;
+// Aetheric Weft is a second, cross-tier use of the same Loomshard bank. The
+// bot installs a route out of a bounded surplus before spinning more threads;
+// SIM_WEFT=0 ablates only those route purchases, not the engine effect.
+const WEFT = process.env.SIM_WEFT !== "0";
+const WEFT_RESERVE = 4;
+let firstWeftTime = null;
+let weftPurchases = 0;
+let weftActiveTicks = 0;
+const weftTimes = [];
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -454,7 +464,18 @@ function trackLiturgy(s, t) {
   liturgyLastPrestige = prestige;
 }
 
+function trackWeft(s, t) {
+  if (!WEFT || E.weftTotal(s) === 0) return;
+  for (let i = 1; i < C.GEN_COUNT; i++) {
+    if (E.weftActive(s, i)) {
+      weftActiveTicks++;
+      return;
+    }
+  }
+}
+
 function trackGenerators(s, t) {
+  trackWeft(s, t);
   for (let i = 0; i < C.GEN_COUNT; i++) maxGens[i] = Math.max(maxGens[i], s.gens[i]);
   if (s.gens[8] > 0) note("first horizon generator", t, s);
   if (s.gens[9] > 0) note("first paradox engine", t, s);
@@ -1010,6 +1031,36 @@ function manualPurchases(s, t) {
     trackChronicle(s, t);
     trackRecurrence(s, t);
     trackLiturgy(s, t);
+    // Aetheric Weft: install a running adjacent route out of a bounded surplus
+    // before spending more shards on threads. Both tiers must be live so the
+    // purchase is an observable route, not a fixture or a dormant placeholder.
+    if (WEFT && E.weftUnlocked(s)) {
+      for (let route = 0; route < 2; route++) {
+        let bestI = -1;
+        let bestScore = null;
+        for (let i = 1; i < C.GEN_COUNT; i++) {
+          if (!E.weftEligible(s, i) || s.gens[i] <= 0) continue;
+          if (E.weftLevel(s, i) >= C.WEFT_MAX_LEVELS) continue;
+          const cost = E.weftCost(s, i);
+          if (s.aether.lt(cost.aether.mul(WEFT_RESERVE)) ||
+              s.loomshards.lt(cost.shards.mul(WEFT_RESERVE))) continue;
+          const gain = E.weftNextGain(s, i);
+          if (gain.isZero()) continue;
+          const score = gain.div(cost.aether);
+          if (bestScore === null || score.gt(bestScore)) {
+            bestScore = score;
+            bestI = i;
+          }
+        }
+        if (bestI < 0 || !E.buyWeft(s, bestI).ok) break;
+        weftPurchases++;
+        weftTimes.push(t);
+        if (firstWeftTime === null) {
+          firstWeftTime = t;
+          note("first weft route", t, s);
+        }
+      }
+    }
     // Aetheric Spindle: the Loomshard bank has no other sink past Edict level 1.
     // Each spin goes to the tier whose next thread adds the most Aether per
     // shard. The bot never spends below the next shard price, and buys at most
@@ -2145,6 +2196,13 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
   console.log("  spindle        " + (firstSpindleTime !== null
       ? `first thread @${fmt(firstSpindleTime)} · ${spindleSpins} spins`
       : (E.spindleUnlocked(s) ? "never spun in this run" : "locked")));
+  console.log("  weft           " + (E.weftUnlocked(s)
+      ? `levels ${E.weftTotal(s)} · routes ${E.weftCount(s)}/${C.GEN_COUNT - 1} · best ×${fmtNum(E.weftBestMult(s))} · active ticks ${weftActiveTicks}`
+      : "locked until the first Spindle thread") +
+    (WEFT ? "" : " (SIM_WEFT=0 control: no route purchases)"));
+  console.log("  weft           " + (firstWeftTime !== null
+      ? `first route @${fmt(firstWeftTime)} · ${weftPurchases} purchases`
+      : (E.weftUnlocked(s) ? "never woven in this run" : "locked")));
   if (E.liturgyUnlocked(s) && level < C.LITURGY_MAX_LEVELS) {
     const cost = E.liturgyCost(s);
     console.log("  liturgy gate next consecration " + `Aether ${fmtNum(cost.aether)}/${fmtNum(s.aether)}, Zeniths ${fmtNum(cost.zeniths)}/${fmtNum(s.zeniths)}, reserve x${LITURGY_RESERVE}`);
@@ -3388,6 +3446,53 @@ for (const check of STAGNATION_SHOPS) {
   console.log("  spindle locked without a Loom:", lockedOff);
   console.log("  spindle newest layer exercised:",
     SPINDLE && firstSpindleTime !== null && E.spindleLevels(s) > 0);
+}
+
+{
+  // Weft numeric probes use a real post-Loom state, never a simulator bypass.
+  // The source thread and both running tiers make the route's effect visible.
+  const probe = E.createState();
+  probe.loom = 1;
+  probe.loomshardTotal = D("1e30");
+  probe.loomshards = D("1e30");
+  probe.aether = D("1e60");
+  probe.spindles[0] = 2;
+  probe.gens[0] = 40;
+  probe.gens[1] = 40;
+  E.syncUnlocks(probe);
+  const bare = E.createState();
+  bare.wefts[1] = 4;
+  bare.unlocks.weft = 1;
+  const lockedOff = !E.weftEligible(bare, 1) && E.weftMult(bare, 1).eq(1);
+  let geometric = true;
+  let falling = true;
+  let previousAether = null;
+  let previousShards = null;
+  for (let level = 0; level < 6; level++) {
+    probe.wefts[1] = level;
+    const cost = E.weftCost(probe, 1);
+    probe.wefts[1] = level + 1;
+    const next = E.weftCost(probe, 1);
+    if (!cost.aether.mul(C.WEFT_AETHER_MULT).eq(next.aether) ||
+        !cost.shards.mul(C.WEFT_SHARD_MULT).eq(next.shards)) geometric = false;
+    probe.wefts[1] = level;
+    const gain = E.weftNextGain(probe, 1);
+    const aetherValue = gain.div(cost.aether);
+    const shardValue = gain.div(cost.shards);
+    if (previousAether !== null && (!aetherValue.lt(previousAether) || !shardValue.lt(previousShards))) falling = false;
+    previousAether = aetherValue;
+    previousShards = shardValue;
+  }
+  probe.wefts[1] = 0;
+  const before = E.genAetherOutput(probe, 1);
+  probe.wefts[1] = 1;
+  const crossTier = E.genAetherOutput(probe, 1).gt(before);
+  console.log("  weft locked without a source thread:", lockedOff);
+  console.log("  weft dual price geometric:", geometric);
+  console.log("  weft value per price falls:", falling);
+  console.log("  weft route changes cross-tier output:", crossTier);
+  console.log("  weft newest layer exercised:",
+    WEFT && firstWeftTime !== null && E.weftTotal(s) > 0 && weftActiveTicks > 0);
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;
