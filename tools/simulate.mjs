@@ -23,6 +23,7 @@
  *      SIM_OVERDRIVE=0 npm run simulate      (matched control without Aetheric Overdrive)
  *      SIM_IMPRINT=0 npm run simulate        (matched control without Vault conversions)
  *      SIM_MERIDIAN=0 npm run simulate       (matched control without Meridian play)
+ *      SIM_RESERVOIR=0 npm run simulate      (matched control without Reservoir play)
  *      npm run simulate -- --fast            (15-minute smoke run for inner loops)
  */
 
@@ -66,6 +67,12 @@ const CONSTELLATION_CHASE_SHARE = 0.05; // ... and costs this slice of the bank
 // the report line says so instead of pretending a disabled layer.
 const MERIDIAN = process.env.SIM_MERIDIAN !== "0";
 const MERIDIAN_LEVEL_RESERVE = 4; // keep this many level prices in the bank
+// SIM_RESERVOIR=0 ablates the Reservoir *policy* (no level charges). The passive
+// impounded-depth multiplier itself is derived from the live Flux bank, so it
+// cannot be zeroed from outside without falsifying the engine; the report line
+// says so instead of pretending a disabled layer.
+const RESERVOIR = process.env.SIM_RESERVOIR !== "0";
+const RESERVOIR_LEVEL_RESERVE = 4; // keep this many level prices in the bank
 // The bot is a player-policy stand-in: it estimates how long the next deep gate
 // still needs from the recent log-growth of that gate's own metric, and dims the
 // run only inside this lookahead window. It therefore pays the Aether dim for a
@@ -109,6 +116,11 @@ let firstMeridianLevelTime = null;
 let peakMeridianDepth = 0;
 let peakMeridianMult = null;
 const meridianLevelTimes = [];
+let firstReservoirTime = null;
+let firstReservoirLevelTime = null;
+let peakReservoirDepth = 0;
+let peakReservoirMult = null;
+const reservoirLevelTimes = [];
 const milestones = [];
 const seen = new Set();
 const convTimes = [];
@@ -587,6 +599,33 @@ function manualPurchases(s, t) {
             if (firstMeridianLevelTime === null) {
               firstMeridianLevelTime = t;
               note("first meridian level", t, s);
+            }
+          }
+        }
+      }
+    }
+    // Aetheric Reservoir. Levels are permanent and priced on the primary
+    // currency, so charge them out of surplus just like a Lens. The banked
+    // Flux itself is never hoarded by policy: ordinary Flux spending ranks
+    // every purchase through the engine, and the reservoir passively rewards
+    // whatever bank the run is already carrying.
+    if (E.reservoirUnlocked(s)) {
+      const depth = E.reservoirDepth(s);
+      const mult = E.reservoirMult(s);
+      if (depth > peakReservoirDepth) peakReservoirDepth = depth;
+      if (peakReservoirMult === null || mult.gt(peakReservoirMult)) peakReservoirMult = mult;
+      if (depth > 0 && firstReservoirTime === null) {
+        firstReservoirTime = t;
+        note("first impoundment", t, s);
+      }
+      if (RESERVOIR) {
+        const levelPrice = E.reservoirCost(s);
+        if (E.canReservoir(s) && s.aether.gte(levelPrice.mul(RESERVOIR_LEVEL_RESERVE))) {
+          if (E.buyReservoir(s).ok) {
+            reservoirLevelTimes.push(t);
+            if (firstReservoirLevelTime === null) {
+              firstReservoirLevelTime = t;
+              note("first reservoir level", t, s);
             }
           }
         }
@@ -1368,6 +1407,29 @@ console.log("  vigil claims  " + vigilClaims + " light-bearing resets paid with 
     }
   }
 }
+{
+  const depth = E.reservoirDepth(s);
+  const mult = E.reservoirMult(s);
+  console.log("  reservoir     " + (depth > 0
+      ? `depth ${fmtNum(depth)} · banked flux ${fmtNum(s.flux)}`
+      : (E.reservoirUnlocked(s) ? "empty" : "locked until the first Transcendence")) +
+    " · all Aether x" + fmtNum(mult) +
+    " · level " + E.reservoirLevels(s) + "/" + C.RESERVOIR_MAX_LEVELS +
+    (RESERVOIR ? "" : " (SIM_RESERVOIR=0 control: policy ablated, passive impoundment remains)"));
+  console.log("  reservoir     " + (firstReservoirTime !== null
+      ? "first impoundment @" + fmt(firstReservoirTime)
+      : (E.reservoirUnlocked(s) ? "never impounded in this run" : "locked until the first Transcendence")) +
+    " · peak depth " + fmtNum(peakReservoirDepth) +
+    " · peak x" + (peakReservoirMult === null ? "1" : fmtNum(peakReservoirMult)) +
+    " · levels charged " + reservoirLevelTimes.length +
+    (firstReservoirLevelTime !== null ? " (first @" + fmt(firstReservoirLevelTime) + ")" : ""));
+  if (E.reservoirUnlocked(s) && E.reservoirLevels(s) < C.RESERVOIR_MAX_LEVELS) {
+    const price = E.reservoirCost(s);
+    const dollars = s.aether.gte(price) ? "affordable" : "short x" + fmtNum(price.div(s.aether.gt(0) ? s.aether : D(1)));
+    console.log("  reservoir gate  next level " + fmtNum(price) + " (" + dollars + ") · depth " + fmtNum(depth) +
+      " · level " + E.reservoirLevels(s) + "/" + C.RESERVOIR_MAX_LEVELS);
+  }
+}
 console.log("  overdrive     peak heat " + peakHeat.toFixed(1) + "/" + C.HEAT_MAX +
   " · hottest x" + E.overdriveBestMult(s).toString() +
   (firstOverdriveTime !== null ? " · first heat @" + fmt(firstOverdriveTime) : " · no heat banked in this run"));
@@ -2122,6 +2184,39 @@ for (const check of STAGNATION_SHOPS) {
   const mNeutral = E.meridianTier(s);
   console.log("  meridian crowned-tier unit is neutral:",
     mNeutral < 0 || Math.abs(E.meridianMarginal(s, mNeutral).toNumber() - 1) < 1e-12);
+  // Aetheric Reservoir: the depth is the Flux bank's log-depth, the multiplier
+  // is linear in level x depth, spending shallows it, and value per level
+  // falls as the Aether price grows while depth only grows logarithmically.
+  const rDepth = E.reservoirDepth(s);
+  const rLevels = E.reservoirLevels(s);
+  console.log("  reservoir depth matches bank:",
+    !E.reservoirUnlocked(s) || s.flux.isZero() ||
+    Math.abs(rDepth - Math.min(C.RESERVOIR_DEPTH_MAX, s.flux.log10().toNumber())) < 1e-9);
+  console.log("  reservoir multiplier matches depth:",
+    Math.abs(E.reservoirMult(s).toNumber() -
+      (1 + C.RESERVOIR_POWER * rLevels * rDepth)) < 1e-9);
+  let rValueFalls = true;
+  let rPrevValue = Infinity;
+  for (let lvl = 0; lvl < C.RESERVOIR_MAX_LEVELS; lvl++) {
+    const price = D(C.RESERVOIR_AETHER_BASE).mul(D(C.RESERVOIR_AETHER_MULT).pow(lvl));
+    const value = C.RESERVOIR_POWER * Math.max(1, rDepth) / (1 + price.log10().toNumber());
+    if (value > rPrevValue + 1e-12) rValueFalls = false;
+    rPrevValue = value;
+  }
+  console.log("  reservoir value per level falls:", rValueFalls);
+  {
+    // Spending shallows: charging Amplifiers out of the live bank can only
+    // lower (never raise) the impounded depth, and Flux is never multiplied.
+    const probe = E.createState(0);
+    probe.trans = 1;
+    probe.unlocks = { reservoir: 1 };
+    probe.reservoir = C.RESERVOIR_MAX_LEVELS;
+    probe.flux = D("1e400");
+    const before = E.reservoirDepth(probe);
+    probe.flux = probe.flux.div(10);
+    const after = E.reservoirDepth(probe);
+    console.log("  reservoir spending shallows depth:", after < before && Math.abs(before - after - 1) < 1e-9);
+  }
 }
 
 const usedTiers = maxGens.filter((n) => n > 0).length;

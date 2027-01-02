@@ -21,6 +21,7 @@
   --constellation-deep: #1f3b57;
   --constellation-dim: #3d4c5e;
   --meridian: #ffd27a;
+  --reservoir: #5fd0c5;
   --loom: #ff9fdf;
   --warn: #ffb86b;
   --disabled: #3a4451;
@@ -88,6 +89,10 @@ header {
 .res.meridian .res-rate { color: var(--muted); }
 .res.meridian.is-crowned { background: linear-gradient(160deg, rgba(255, 210, 122, 0.14), transparent 70%); border-radius: 8px; }
 .res.meridian.is-crowned .res-value { text-shadow: 0 0 10px rgba(255, 210, 122, 0.5); }
+.res.reservoir .res-value { color: var(--reservoir); }
+.res.reservoir .res-rate { color: var(--muted); }
+.res.reservoir.is-deep { background: linear-gradient(180deg, transparent 30%, rgba(95, 208, 197, 0.14)); border-radius: 8px; }
+.res.reservoir.is-deep .res-value { text-shadow: 0 0 10px rgba(95, 208, 197, 0.45); }
 .res.imprints .res-value { color: var(--imprint); }
 .res.imprints .res-rate { color: var(--imprint); opacity: 0.8; }
 #res-loomshards .res-value { color: var(--loom); }
@@ -309,6 +314,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   border-color: rgba(255, 210, 122, 0.75);
   box-shadow: inset 0 0 0 1px rgba(255, 210, 122, 0.2), inset 0 0 22px rgba(255, 210, 122, 0.12);
 }
+.row[data-layer="reservoir"] {
+  border-left: 3px solid var(--reservoir);
+  background: linear-gradient(180deg, rgba(95, 208, 197, 0.06), transparent 55%), var(--panel);
+}
+.row[data-layer="reservoir"] .count { color: var(--reservoir); font-variant-numeric: tabular-nums; }
+.row[data-layer="reservoir"][data-depth="1"] {
+  border-color: rgba(95, 208, 197, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(95, 208, 197, 0.12), inset 0 -18px 26px rgba(95, 208, 197, 0.10);
+}
+@keyframes reservoir-shimmer {
+  from { box-shadow: inset 0 -18px 26px rgba(95, 208, 197, 0.10); }
+  to { box-shadow: inset 0 -18px 26px rgba(95, 208, 197, 0.18); }
+}
+.row[data-layer="reservoir"][data-depth="1"] { animation: reservoir-shimmer 2.4s ease-in-out infinite alternate; }
 
 /* The star rail is the layer's whole readout: one composited chip per tier. */
 .star-rail {
@@ -386,6 +405,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   .star { transition: none; }
   .res.constellation.is-full { background: rgba(143, 208, 255, 0.1); }
   .res.meridian.is-crowned { background: rgba(255, 210, 122, 0.1); }
+  .row[data-layer="reservoir"][data-depth="1"] { animation: none; box-shadow: inset 0 -18px 26px rgba(95, 208, 197, 0.10); }
+  .res.reservoir.is-deep { background: rgba(95, 208, 197, 0.1); }
   .gauge > i { transition: none; }
   .toast { transition: none; }
 }

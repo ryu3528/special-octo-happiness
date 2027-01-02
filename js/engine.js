@@ -1986,6 +1986,85 @@ export function buyMeridian(state) {
   return { ok: true };
 }
 
+// ---- Aetheric Reservoir (impounded Flux) ----------------------------------
+// Banked Flux is a reservoir: its log-depth spills into all Aether, scaled by
+// the permanent Reservoir level ladder. Depth is `log10(1 + banked Flux)`, so
+// a googology-scale stockpile costs one logarithm and can never overflow.
+// Spending Flux (Amplifiers, Capacitors, Tide dams, Condense) shallows the
+// reservoir; holding deepens it. The reward is linear in depth and levels,
+// never in Flux count, so value per price falls as the stockpile deepens.
+// Flux itself is never multiplied, so the reservoir cannot bootstrap its own
+// input. The depth is derived from the live bank and never serialized: every
+// reset that wipes Flux empties the reservoir, and the next run refills it.
+
+export function reservoirUnlocked(state) {
+  return state.trans >= C.RESERVOIR_UNLOCK_TRANSCEND ||
+    !!(state.unlocks && state.unlocks.reservoir) ||
+    !!(state.echoTotal && state.echoTotal.gt(0)) ||
+    !!(state.echoes && state.echoes.gt(0));
+}
+
+/** Installed Reservoir levels, clamped to the bounded ladder. */
+export function reservoirLevels(state) {
+  return Math.min(C.RESERVOIR_MAX_LEVELS, safeCounter(state.reservoir));
+}
+
+/**
+ * Impounded depth: `log10(1 + banked Flux)`, or 0 while locked or empty.
+ * Computed in log space from the Decimal exponent, so a googology-scale
+ * stockpile costs one logarithm and can never reach Infinity. A tampered
+ * nested-exponent bank is clamped to RESERVOIR_DEPTH_MAX.
+ */
+export function reservoirDepth(state) {
+  if (!reservoirUnlocked(state)) return 0;
+  const flux = state.flux;
+  if (!flux || flux.isZero() || flux.isNegative()) return 0;
+  const depth = flux.log10().toNumber();
+  if (!Number.isFinite(depth)) return C.RESERVOIR_DEPTH_MAX;
+  if (depth <= 0) return 0;
+  return Math.min(C.RESERVOIR_DEPTH_MAX, depth);
+}
+
+/** All-Aether multiplier of the reservoir (x1 while locked, level-less or empty). */
+export function reservoirMult(state) {
+  const levels = reservoirLevels(state);
+  const depth = reservoirDepth(state);
+  if (!(levels > 0) || !(depth > 0)) return Decimal.ONE;
+  return Decimal.ONE.add(D(C.RESERVOIR_POWER).mul(levels).mul(depth));
+}
+
+/** Aether price of the next Reservoir level (0 when the ladder is complete). */
+export function reservoirCost(state) {
+  const level = reservoirLevels(state);
+  if (level >= C.RESERVOIR_MAX_LEVELS) return D(0);
+  return D(C.RESERVOIR_AETHER_BASE).mul(D(C.RESERVOIR_AETHER_MULT).pow(level));
+}
+
+export function canReservoir(state) {
+  if (!reservoirUnlocked(state)) return false;
+  if (reservoirLevels(state) >= C.RESERVOIR_MAX_LEVELS) return false;
+  return state.aether.gte(reservoirCost(state));
+}
+
+/**
+ * Charge one Reservoir level from the primary currency. The level only scales
+ * the reservoir's depth into the multiplier; it never writes Flux, a bank or
+ * a multiplier, so the stockpile it deepens still has to be paid for on the
+ * generator ladder it sits on.
+ */
+export function buyReservoir(state) {
+  if (!reservoirUnlocked(state)) return { ok: false, reason: "locked" };
+  const level = reservoirLevels(state);
+  if (level >= C.RESERVOIR_MAX_LEVELS) return { ok: false, reason: "max" };
+  const cost = reservoirCost(state);
+  if (state.aether.lt(cost)) return { ok: false, reason: "aether" };
+  state.aether = state.aether.sub(cost);
+  state.reservoir = level + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.reservoir = 1;
+  return { ok: true };
+}
+
 // ---- Aetheric Imprint Vault (reset-synchronised Resonance routing) ---------
 // A reset arms exactly one slot. `buyImprint` spends the current threshold and
 // consumes that slot, so a rich bank cannot sweep several events without resets.
@@ -2424,6 +2503,8 @@ const UNLOCK_RULES = [
     when: (s) => anchorsOf(s) >= C.BREACH_UNLOCK_ANCHORS },
   { id: "vigil", label: "Aetheric Vigil", need: "Realize once",
     when: (s) => vigilUnlocked(s) },
+  { id: "reservoir", label: "Aetheric Reservoir", need: "Transcend once",
+    when: (s) => reservoirUnlocked(s) },
 ];
 
 const UNLOCK_BY_ID = Object.fromEntries(UNLOCK_RULES.map((r) => [r.id, r]));
@@ -2844,6 +2925,7 @@ export function globalMult(state, now = Date.now()) {
     .mul(breachMult(state))
     .mul(constellationMult(state))
     .mul(meridianMult(state))
+    .mul(reservoirMult(state))
     .mul(res.aether)
     .mul(attu.aether)
     .mul(laws.aether)
@@ -3546,6 +3628,7 @@ export function createState(now = Date.now()) {
     umbral: 0,
     lenses: 0,
     meridian: 0,
+    reservoir: 0,
     unbind: 0,
     realize: 0,
     confluence: 0,
@@ -3690,6 +3773,9 @@ export function transcend(state) {
   state.echoes = state.echoes.add(gain);
   state.echoTotal = state.echoTotal.add(gain);
   addCounter(state, "trans");
+  // Persist the independent Transcendence record before the reset below, so
+  // no immediate deeper reset can leave the Reservoir undisclosed.
+  syncUnlocks(state);
   // This reset wipes the layers below it: the run, Stardust, Ascension, Cores
   // and Singularity. Echoes, Resonance and Harmony Upgrades are permanent.
   resetRun(state);

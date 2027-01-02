@@ -150,6 +150,11 @@
  *    counts, so older saves simply crown whatever peak they still hold. A
  *    payload without Apotheosis, a Luminary record or the disclosure flag has
  *    its Meridian ladder cleared on load.
+ *  - v39 adds the Aetheric Reservoir's permanent `reservoir` counter. The
+ *    impounded depth itself is never stored: it is derived from the live Flux
+ *    bank, so older saves simply impound whatever Flux they still hold. A
+ *    payload without Transcendence, an Echo record or the disclosure flag has
+ *    its Reservoir ladder cleared on load.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -840,6 +845,15 @@ function migrateV37(o) {
   };
 }
 
+/** v38 -> v39: add the Aetheric Reservoir's permanent level ladder. */
+function migrateV38(o) {
+  return {
+    ...o,
+    v: 39,
+    reservoir: 0,
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -875,6 +889,7 @@ const MIGRATIONS = Object.freeze({
   35: migrateV35,
   36: migrateV36,
   37: migrateV37,
+  38: migrateV38,
 });
 
 /**
@@ -963,6 +978,7 @@ export function serialize(state) {
     umbral: state.umbral,
     lenses: state.lenses,
     meridian: state.meridian,
+    reservoir: state.reservoir,
     unbind: state.unbind,
     realize: state.realize,
     confluence: state.confluence,
@@ -1287,6 +1303,17 @@ export function deserialize(raw) {
     s.luminaryTotal.gt(0) || s.luminaries.gt(0) || !!(s.unlocks && s.unlocks.meridian);
   s.meridian = meridianEarned ? safeInt(o.meridian, C.MERIDIAN_MAX_LEVELS) : 0;
   if (!meridianEarned) s.unlocks.meridian = 0;
+  // The Reservoir is earned by the first Transcendence. A persisted disclosure
+  // flag is evidence (a deeper reset wipes the Transcendence counter and the
+  // Echo records, but never the flag), and so is any Echo record; the flag is
+  // set by the engine at the instant of the first Transcendence. Its only
+  // persisted field is the level ladder (the impounded depth itself is derived
+  // from the live Flux bank), so a payload with none of those cannot claim
+  // charged levels, and an earned ladder is clamped to the bounded maximum.
+  const reservoirEarned = s.trans >= C.RESERVOIR_UNLOCK_TRANSCEND ||
+    s.echoTotal.gt(0) || s.echoes.gt(0) || !!(s.unlocks && s.unlocks.reservoir);
+  s.reservoir = reservoirEarned ? safeInt(o.reservoir, C.RESERVOIR_MAX_LEVELS) : 0;
+  if (!reservoirEarned) s.unlocks.reservoir = 0;
   // Tether levels are earned by setting two Anchors. As with Anchor itself,
   // Anchor levels are permanent through resets, so the current prerequisite is
   // sufficient evidence after a normal reset. A persisted disclosure flag must

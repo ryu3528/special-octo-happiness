@@ -1627,8 +1627,26 @@ export const MERIDIAN_MAX_LEVELS = 5;
 export const MERIDIAN_AETHER_BASE = "1e30";
 export const MERIDIAN_AETHER_MULT = 1e20;
 
+// Aetheric Reservoir: impounded Flux. Banked Flux is a reservoir, not a river:
+// its log-depth spills into all Aether, scaled by the permanent Reservoir level
+// ladder. Depth is log10(1 + banked Flux), so a googology-scale stockpile costs
+// one logarithm and can never overflow; spending Flux (Amplifiers, Capacitors,
+// Tide dams, Condense) shallows the reservoir, holding deepens it. The reward
+// is linear in depth and levels, never in Flux count, so the reservoir pays
+// once for the shape of the stockpile and its marginal value per price falls
+// as the stockpile deepens. Flux itself is never multiplied, so the reservoir
+// cannot bootstrap its own input. Earned at the first Transcendence (the Flux
+// era); the disclosure flag persists, so a deeper reset never re-locks it.
+export const RESERVOIR_UNLOCK_TRANSCEND = 1;
+export const RESERVOIR_POWER = 0.0003;
+export const RESERVOIR_MAX_LEVELS = 5;
+export const RESERVOIR_AETHER_BASE = "1e30";
+export const RESERVOIR_AETHER_MULT = 1e20;
+/** Tamper guard: log-depth beyond this is unreachable in play. */
+export const RESERVOIR_DEPTH_MAX = 1e6;
+
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 38;
+export const SAVE_VERSION = 39;
 export const AUTOSAVE_SECONDS = 10;
