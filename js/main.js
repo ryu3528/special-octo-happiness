@@ -415,6 +415,15 @@ const ui = new UI(state, {
     else if (r.reason === "max") ui.toast("That spindle is fully spun");
     else ui.toast("Need more Loomshards");
   },
+  "buy-weft": (d) => {
+    const i = Number(d.i);
+    const r = E.buyWeft(state, i);
+    if (r.ok) ui.toast(`Woven: ${C.GENERATORS[i - 1].name} → ${C.GENERATORS[i].name} ×${fmt(E.weftMult(state, i))}`);
+    else if (r.reason === "locked") ui.toast("The Weft opens with the first Spindle thread");
+    else if (r.reason === "eligible") ui.toast("Spin a thread on the predecessor tier first");
+    else if (r.reason === "max") ui.toast("That Weft route is fully woven");
+    else ui.toast("Need more Aether and Loomshards");
+  },
   "buy-liturgy": () => {
     const r = E.buyLiturgy(state);
     if (r.ok) {

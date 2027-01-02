@@ -171,6 +171,9 @@
  *    every other field carries over.
  *  - v47 adds the Aetheric Recurrence's permanent `recurrence` counter and the
  *    `turns` ledger at zero; every other field carries over.
+ *  - v48 adds the Aetheric Liturgy's offered-production state.
+ *  - v49 adds the Aetheric Spindle's permanent per-tier `spindles` threads.
+ *  - v50 adds the Aetheric Weft's permanent adjacent-route `wefts` ladder.
  *
  * Older payloads are migrated forward one version at a time; every existing
  * field is carried over and only genuinely new fields start at zero, which is
@@ -1018,6 +1021,19 @@ function migrateV48(o) {
   };
 }
 
+/**
+ * v49 -> v50: add permanent cross-tier Weft routes. Existing Spindle threads,
+ * Loomshards and every other field are preserved; old saves start with no
+ * routes. A route is retained only when a real predecessor thread exists.
+ */
+function migrateV49(o) {
+  return {
+    ...o,
+    v: 50,
+    wefts: new Array(C.GEN_COUNT).fill(0),
+  };
+}
+
 /** v35 -> v36: add the Aetheric Vigil's watch, lit flag and umbral record. */
 function migrateV35(o) {
   return {
@@ -1060,7 +1076,7 @@ const MIGRATIONS = Object.freeze({
   42: migrateV42,
   43: migrateV43,
   44: migrateV44, 45: migrateV45, 46: migrateV46, 47: migrateV47,
-  48: migrateV48,
+  48: migrateV48, 49: migrateV49,
 });
 
 /**
@@ -1184,6 +1200,9 @@ export function serialize(state) {
       : new Array(C.GEN_COUNT).fill(0),
     spindles: Array.isArray(state.spindles)
       ? state.spindles.slice()
+      : new Array(C.GEN_COUNT).fill(0),
+    wefts: Array.isArray(state.wefts)
+      ? state.wefts.slice()
       : new Array(C.GEN_COUNT).fill(0),
     relays: state.relays.slice(),
     weaves: state.weaves,
@@ -1647,6 +1666,14 @@ export function deserialize(raw) {
     ? safeArr(o.spindles, C.GEN_COUNT, C.SPINDLE_MAX_LEVELS)
     : new Array(C.GEN_COUNT).fill(0);
   if (!loomEarned) s.unlocks.spindle = 0;
+  // Weft routes are permanent, but their source thread is the independent
+  // evidence. A hand-edited payload cannot mint the disclosure from a lone
+  // flag without real Spindle evidence; each route also needs its own predecessor.
+  const weftEarned = s.spindles.some((n) => n > 0);
+  const weftCandidates = safeArr(o.wefts, C.GEN_COUNT, C.WEFT_MAX_LEVELS);
+  s.wefts = weftCandidates.map((level, i) =>
+    i > 0 && s.spindles[i - 1] > 0 ? level : 0);
+  if (!weftEarned) s.unlocks.weft = 0;
   // Harmonics are earned by a Capacitor level, independently of Loom: a payload
   // with no Capacitor levels cannot own the Harmonics Relay.
   if (!harmEarned) s.relays[C.RELAYS.findIndex((r) => r.id === "harmonic")] = 0;

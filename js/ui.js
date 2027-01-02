@@ -59,6 +59,7 @@ const EXPANSIONS = [
   { name: "Aetheric Recurrence", tag: "Turn testimony", desc: "Every completed Convergence is a counted turn; stitch the Recurrence and that frequency multiplies every deep crown's prestige.", unlock: "recurrence" },
   { name: "Aetheric Liturgy", tag: "Offered production", desc: "Divert a share of live Aether production onto the Censer; Eternity and every deeper crown burn that offering into the prestige reward.", unlock: "liturgy" },
   { name: "Aetheric Spindle", tag: "Loomshard threads", desc: "Spin banked Loomshards into threads on one tier at a time; each thread multiplies that tier's Aether and costs 100x more shards than the last.", unlock: "spindle" },
+  { name: "Aetheric Weft", tag: "Cross-tier thread routing", desc: "Route a predecessor's thread into the next tier; its log-depth driver makes every link a real cross-tier choice.", unlock: "weft" },
   { name: "Aetheric Meridian", tag: "Crowned peak", desc: "The brightest running tier is crowned; its stack depth is the Crown voice of Synthesis. Concentrating crowns the peak but dims the stars.", unlock: "meridian" },
   { name: "Aetheric Reservoir", tag: "Impounded Flux", desc: "Banked Flux is a reservoir, not a river; its log-depth is the Depth voice of Synthesis. Spending Flux shallows it, holding deepens it.", unlock: "reservoir" },
   { name: "Growing Breach", tag: "Self-funded field", desc: "Permanent cross-tier conduits turn banked Essence, Aether and Resonance into a growing global Aether field.", unlock: "breach" },
@@ -224,6 +225,10 @@ const HEADER_FIELDS = [
     `×${fmt(E.spindleBestMult(s))}` },
   { key: "spindleSub", node: "spindleSub", group: "res-spindle", unlock: "spindle", value: (s) =>
     `T${fmtInt(E.spindleLevels(s))} threads · ${fmt(s.loomshards)} shards` },
+  { key: "weft", node: "weft", group: "res-weft", unlock: "weft", value: (s) =>
+    `×${fmt(E.weftBestMult(s))}` },
+  { key: "weftSub", node: "weftSub", group: "res-weft", unlock: "weft", value: (s) =>
+    `L${fmtInt(E.weftTotal(s))} · ${fmtInt(E.weftCount(s))} routes` },
   { key: "liturgy", node: "liturgy", group: "res-liturgy", unlock: "liturgy", value: (s) =>
     `×${fmt(E.liturgyPrestige(s))}` },
   { key: "liturgySub", node: "liturgySub", group: "res-liturgy", unlock: "liturgy", value: (s) =>
@@ -719,6 +724,7 @@ export class UI {
       recurrenceTile: byId("res-recurrence"),
       liturgyTile: byId("res-liturgy"),
       spindleTile: byId("res-spindle"),
+      weftTile: byId("res-weft"),
     };
     // Every rail field is resolved once: the per-frame header update must never
     // call getElementById, and `_show` needs the tile as well as its value.
@@ -899,6 +905,9 @@ export class UI {
     if (this.el.spindleTile) {
       this.el.spindleTile.classList.toggle("is-threaded", E.spindleLevels(s) > 0);
     }
+    if (this.el.weftTile) {
+      this.el.weftTile.classList.toggle("is-woven", E.weftTotal(s) > 0);
+    }
 
     const ready = now >= s.surgeReadyAt;
     const active = s.surgeEnd > now;
@@ -967,6 +976,7 @@ export class UI {
       recurrence: () => this._recurrence(),
       liturgy: () => this._liturgy(),
       spindle: () => this._spindle(),
+      weft: () => this._weft(),
       attune: () => this._shop("attune"),
       laws: () => this._shop("laws"),
       vows: () => this._shop("vows"),
@@ -1177,6 +1187,7 @@ export class UI {
       { id: "recurrence", label: "Recurrence", unlock: "recurrence" },
       { id: "liturgy", label: "Liturgy", unlock: "liturgy" },
       { id: "spindle", label: "Spindle", unlock: "spindle" },
+      { id: "weft", label: "Weft", unlock: "weft" },
     ].sort((a, b) => PERMANENT_ORDER.indexOf(a.id) - PERMANENT_ORDER.indexOf(b.id));
   }
 
@@ -1260,6 +1271,7 @@ export class UI {
     if (id === "recurrence") return E.canRecurrence(s) ? "1" : "";
     if (id === "liturgy") return E.canLiturgy(s) ? "1" : "";
     if (id === "spindle") return this._spindleAffordable() ? "1" : "";
+    if (id === "weft") return this._weftAffordable() ? "1" : "";
     const def = SHOP_BY_SECTION[id];
     if (!def) return "";
     for (let i = 0; i < def.tracks.length; i++) {
@@ -1317,6 +1329,7 @@ export class UI {
     if (section === "recurrence") return nav + this._recurrence();
     if (section === "liturgy") return nav + this._liturgy();
     if (section === "spindle") return nav + this._spindle();
+    if (section === "weft") return nav + this._weft();
     if (SHOP_BY_SECTION[section]) return nav + this._shop(section);
     return nav + this._res(now);
   }
@@ -2927,6 +2940,53 @@ export class UI {
     return h;
   }
 
+  // ---- Aetheric Weft -------------------------------------------------------
+
+  _weftAffordable() {
+    if (!this._unlocked("weft")) return false;
+    for (let i = 1; i < C.GEN_COUNT; i++) {
+      if (E.canWeft(this.state, i)) return true;
+    }
+    return false;
+  }
+
+  _weft() {
+    const s = this.state;
+    if (!this._unlocked("weft")) {
+      return `<h2>Aetheric Weft</h2>${row({
+        title: "Aetheric Weft",
+        count: "Locked",
+        desc: "Route a predecessor's thread into the next tier.",
+        subs: [E.unlockNeed("weft") + ". The first Spindle thread opens the route."],
+        locked: true,
+        parts: { layer: "weft" },
+      })}`;
+    }
+    let h = `<h2>Aetheric Weft <span class="count">${fmtInt(E.weftTotal(s))} levels</span></h2>
+      <p class="hint">Each link routes the previous tier's permanent Spindle thread into this tier. The target gains <strong>1 + ${C.WEFT_POWER} × link level × source thread × (1 + log-depth)</strong>; depth is measured in log space, so a tall stack cannot become an exponent-tower price. Aether and Loomshards are charged together, and both prices grow geometrically.</p>`;
+    for (let i = 1; i < C.GEN_COUNT; i++) {
+      const level = E.weftLevel(s, i);
+      const cost = E.weftCost(s, i);
+      const afford = E.canWeft(s, i);
+      const active = E.weftActive(s, i);
+      const source = C.GENERATORS[i - 1].name;
+      const target = C.GENERATORS[i].name;
+      h += row({
+        title: `${source} → ${target}`,
+        count: `Lv ${fmtInt(level)}`,
+        desc: `Target route ×${fmt(E.weftMult(s, i))}${active ? " · actively woven" : " · dormant until the target runs"}`,
+        subs: [
+          `Cost: ${fmt(cost.aether)} Aether + ${fmt(cost.shards)} Loomshards`,
+          `Next level +${fmt(E.weftNextGain(s, i))} aether/s`,
+        ],
+        afford,
+        actions: `<button data-action="buy-weft" data-i="${i}" ${afford ? "" : "disabled"}>Weave</button>`,
+        parts: { layer: "weft", active: active ? 1 : 0 },
+      });
+    }
+    return h;
+  }
+
   _liturgy() {
     const s = this.state;
     const rateNames = C.LITURGY_RATE_NAMES;
@@ -3440,7 +3500,7 @@ export class UI {
 // Section order is progression order, not alphabetical: it doubles as the
 // recommended route through the permanent shops.
 const PERMANENT_ORDER = [
-  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "reliquary", "chronicle", "recurrence", "liturgy", "spindle", "tides", "tethers", "capacitance",
+  "res", "conduits", "attune", "laws", "lattice", "seeds", "imprints", "continuance", "ephemeris", "palimpsest", "residue", "reliquary", "chronicle", "recurrence", "liturgy", "spindle", "weft", "tides", "tethers", "capacitance",
   "vigil", "constellation", "meridian", "reservoir", "synthesis",
   "harmonics",
   "vows", "convection", "prisms", "breach", "edicts", "accords", "decrees", "doctrines", "tenets", "sigils",

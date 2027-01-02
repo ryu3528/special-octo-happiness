@@ -42,6 +42,8 @@
   --liturgy-deep: #4d1f1f;
   --spindle: #7fe0d0;
   --spindle-deep: #13302c;
+  --weft: #b8a7ff;
+  --weft-deep: #2d2850;
   --loom: #ff9fdf;
   --warn: #ffb86b;
   --disabled: #3a4451;
@@ -797,4 +799,26 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 @media (prefers-reduced-motion: reduce) {
   .row[data-layer="spindle"].afford { animation: none; }
+}
+
+/* Aetheric Weft: violet route rail and an opacity-only affordability pulse. */
+.res.weft .res-value { color: var(--weft); font-variant-numeric: tabular-nums; }
+.res.weft .res-rate { color: var(--muted); }
+.res.weft.is-woven {
+  background: linear-gradient(150deg, rgba(184, 167, 255, 0.14), transparent 75%);
+  border-radius: 8px;
+}
+.res.weft.is-woven .res-value { text-shadow: 0 0 10px rgba(184, 167, 255, 0.5); }
+.row[data-layer="weft"] { border-left: 3px solid var(--weft); }
+.row[data-layer="weft"] .count { color: var(--weft); font-variant-numeric: tabular-nums; }
+.row[data-layer="weft"][data-active="1"] {
+  background: linear-gradient(90deg, var(--weft-deep), transparent 60%);
+}
+.row[data-layer="weft"].afford { animation: weft-route 3.8s ease-in-out infinite alternate; }
+@keyframes weft-route {
+  from { opacity: 0.86; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row[data-layer="weft"].afford { animation: none; }
 }

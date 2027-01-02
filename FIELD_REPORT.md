@@ -1,6 +1,71 @@
 # Aetherbound expansion field report
 
-## Expansion 49 — Aetheric Spindle (Loomshard threads after the Loom) (current)
+## Expansion 50 — Aetheric Weft (post-Loom cross-tier thread routing) (current)
+
+**Internal codename only; never rendered in the game UI (guarded by `test/expansion50.test.js`).**
+
+### (a) Files read and documentation delta
+
+Read and changed the core economy, persistence, interface, simulator, and documentation surfaces: `js/config.js`, `js/engine.js`, `js/state.js`, `js/ui.js`, `js/main.js`, `index.html`, `css/style.css`, `tools/simulate.mjs`, `test/expansion21.test.js`, `test/expansion49.test.js`, `ARCHITECTURE.md`, `README.md`, and this ledger. The pre-edit suite was **919/919**. The Expansion 21 assertion was inspected rather than rewritten: its original rule that Lattice weaves raise output without inflating future unit purchases is preserved. Weft has its own log-space live-depth helper; the established base-root generator surcharge and Convection depth were left unchanged. `ARCHITECTURE.md` and `README.md` now record save v50, the route formula/prices, persistence, UI/action wiring, and `SIM_WEFT=0`.
+
+### (b) Design thesis
+
+1. **Fantasy:** the Spindle makes permanent threads; the Weft decides which adjacent tier those threads feed.
+2. **Core loop delta:** a thread used to multiply only its own tier. A Weft link now routes the predecessor's thread into the next tier, with a live log-depth driver, so preparing a deep source and fielding a running target are separate decisions.
+3. **Neutral bottleneck addressed:** the post-Loom Loomshard bank otherwise has only the Spindle and the already-geometric Loom Edict wall. Weft adds a second, dual-currency sink without changing that wall.
+4. **Risk/reward:** Aether and Loomshards are charged atomically. Both prices grow geometrically while the route payoff is linear in link level, so value per price falls at every level.
+5. **Presentation:** violet scoped tokens, a `res-weft` header tile, a Permanent adjacent-route panel, exact gain previews, and an opacity-only affordability pulse with a reduced-motion fallback. The codename never reaches the UI.
+
+### (c) Root-cause audit
+
+| Class | Before | Root fix | Evidence |
+| --- | --- | --- | --- |
+| Post-Loom starvation | Loomshards had no broad sink past Loom Edict level 1 | Weft spends Aether + Loomshards on permanent adjacent routes | Enabled 24 h run installed **203 levels across 29/29 routes**, leaving **4.130e24** banked shards from **6.373e25** lifetime |
+| Own-tier-only routing | Spindle threads multiplied only their source tier | Each link `i` reads `spindleMult(state, i-1) - 1` and multiplies target tier `i` | Numeric cross-tier output probe and exact predecessor-preview test pass |
+| Exponent-tower risk | A raw Upgrade/Conduit stack cannot safely be materialised into another multiplier | Weft measures its own live woven stack in log space; no raw tower is used | Deep-stack finite test passes; original Lattice surcharge and Convection formulas remain intact |
+| Forged route claims | A save flag or unrelated thread could masquerade as route evidence | v50 sanitization requires Loom evidence for threads and the **immediate predecessor** thread for each route; levels are clamped and link zero is inert | Migration, round-trip, clamp, orphan-route, and no-Loom tests pass |
+| Routing opacity | A player could not see the value of a route or a predecessor spin | `weftNextGain` is exact; `spindleNextGain` includes the induced next-tier Weft gain | Atomic-charge/exact-gain and predecessor-preview tests pass |
+| UI/orphan sweep | No tile, panel, action, or styles existed | Header field, Permanent order/tab/panel, `buy-weft` handler, `res-weft` markup, scoped CSS, simulator policy/report/probes | Static wiring tests and HTTP preview smoke pass |
+
+No new currency, reset rung, softcap, duplicate price formula, or engine bypass was introduced. The simulator's route policy is player policy only: it buys at most two routes per pass out of a four-price surplus, chooses by exact Aether gain per Aether price, and calls the real `buyWeft` engine action.
+
+### (d) Mechanic, pricing, and persistence
+
+```text
+sourceThread = spindleMult(source) - 1
+depth        = log-space log10(1 + source Upgrade/Conduit stack),
+               using the live woven Upgrade root without materialising the stack
+routeMult    = 1 + 0.05 × link level × sourceThread × (1 + depth)
+
+aetherCost   = target baseCost × 1.15^25 × 1e6 × (1e6)^link level
+shardCost    = 1e12 × 100^link level
+```
+
+`WEFT_POWER = 0.05`, `WEFT_AETHER_BASE = "1e6"`, `WEFT_AETHER_MULT = 1e6`, `WEFT_SHARD_BASE = "1e12"`, `WEFT_SHARD_MULT = 100`, and `WEFT_MAX_LEVELS = 1e6`. The first real Spindle thread discloses Weft permanently. `buyWeft` checks disclosure, immediate-predecessor eligibility, level cap, and both balances before charging either currency. Routes and threads survive every reset, including Loom. Save **v50** adds `wefts` through `migrateV49`; old saves start with zero routes.
+
+### (e) Visual craft, disclosure, and navigation
+
+- `res-weft` / `weft` / `weftSub` resolve in the header registry; the tile uses `is-woven` when routes are installed.
+- `weft` is in `EXPANSIONS`, `PERMANENT_ORDER` after Spindle, section navigation, badges, and the delegated `buy-weft` action.
+- Every adjacent link has a row with source → target, level, live multiplier, dual price, exact next gain, and active/dormant state. The dormant copy correctly requires the **target** to run; the source thread is permanent and need not have a current-run unit count.
+- Violet `--weft` / `--weft-deep` tokens, route rails, tabular numerals, and reduced-motion-safe opacity animation are scoped to Weft. The internal codename is absent from rendered UI files.
+
+### (f) Exact test and simulation outcomes
+
+**Tests:** `npm test` → **929 / 929 pass**. The focused Expansion 21 + Expansion 50 run is **37 / 37 pass**. The new Expansion 50 file contains ten tests covering migration, lock/forgery behavior, exact route math, atomic dual charging, geometric prices, falling value, exact cross-tier/predecessor previews, shallow/Loom reset persistence, save clamping/predecessor sanitization, live-depth isolation, and UI/CSS/action wiring.
+
+**Inner loop:** `npm run simulate -- --fast` exits 0. Weft probes report `locked without a source thread: true`, `dual price geometric: true`, `value per price falls: true`, and `route changes cross-tier output: true`. `weft newest layer exercised: false` is expected in the 15-minute smoke run because the first Loom/Weft content is not reached; it is not counted as progression coverage.
+
+**Full default 24 h run (enabled):** `npm run simulate` exited **0** in approximately **7 m 34 s** of wall clock. The real bot reached Unbinding #1 at **2h 55m**, Realization #1 at **6h 56m**, Confluence/Zenith at **17h 39m**, Eternity/Infinitude at **17h 40m**, and Firmament/Aetheric Loom at **17h 41m**. The first Spindle thread and first Weft route both landed at **17h 41m**. The run reported **805 Convergences**, lifetime Aether **4.000e8133**, final Aether/s **6.460e3966**, **120 Spindle threads**, **203 Weft levels across 29/29 routes**, best route multiplier **×15.04K**, **24,960 active Weft ticks**, **68/68 unlock flags**, and **30/30 generator tiers**. Banked Loomshards finished at **4.130e24** with lifetime **6.373e25**. All Weft numeric probes and `weft newest layer exercised: true` passed; no actual `NaN`, `Infinity`, or `undefined` occurred.
+
+**Matched control (`SIM_WEFT=0`):** exited **0** in approximately **7 m 04 s**. It bought **0 levels / 0 routes**, recorded **0 active ticks**, and reported `weft newest layer exercised: false` as expected. It still bought **120 Spindle threads**, retained **3.342e25** banked Loomshards, finished at **1.075e3962 Aether/s**, and reproduced the same **805 Convergences**, lifetime **4.000e8133**, deep-ladder milestones, **68/68 unlock flags**, and **30/30 generator tiers** as the enabled arm. Its final rate and shard bank match the prior Spindle baseline exactly. The enabled/control reported final-rate ratio is approximately **60,093×** (`6.460e3966 / 1.075e3962`); this is a measurement of the two simulator policies, not a universal balance multiplier or a claim that every player will see that gain.
+
+### Open items
+
+- The matched-control outcome is recorded above. The 24 h run proves reachability, real purchases, active output, persistence, and numerical probes; it does not establish long-term balance beyond one simulated day.
+- Static HTTP preview was checked; no pixel-level headless-browser render was available in this pass.
+
+## Expansion 49 — Aetheric Spindle (Loomshard threads after the Loom) (previous)
 
 **Internal codename only; never rendered in the game UI (guarded by `test/expansion49.test.js`).**
 

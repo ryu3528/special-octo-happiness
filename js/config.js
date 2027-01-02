@@ -1044,6 +1044,22 @@ export const SPINDLE_SHARD_BASE = "1e18";
 export const SPINDLE_SHARD_MULT = 100;
 export const SPINDLE_MAX_LEVELS = 500;
 
+// ---- Aetheric Weft (post-Loom cross-tier thread routing) --------------------
+// A Weft link routes a predecessor's permanent Spindle thread into the next
+// generator tier. The target multiplier is linear in the installed link level,
+// while its driver is the predecessor's thread and *log-space* Upgrade/Conduit
+// depth. That last choice is deliberate: Weft measures its own live woven depth
+// in log space, never materialising an exponent tower into a price or a second
+// output multiplier. The Aether half of the price is
+// anchored to the target's ladder origin, not its live surcharged unit cost, so
+// deep-stack height cannot leak back into the price of the route itself.
+export const WEFT_POWER = 0.05;
+export const WEFT_AETHER_BASE = "1e6";
+export const WEFT_AETHER_MULT = 1e6;
+export const WEFT_SHARD_BASE = "1e12";
+export const WEFT_SHARD_MULT = 100;
+export const WEFT_MAX_LEVELS = 1e6;
+
 // ---- Aetheric Lattice (permanent milestone-power layer) ---------------------
 // The Lattice is the one permanent layer that changes a *rule* instead of
 // adding another multiplier. Every generator count milestone (25, 50, 100, ...
@@ -1947,5 +1963,5 @@ export const LITURGY_DEPTH_MAX = 1e6;
 // Save. The storage key intentionally keeps its original name so existing
 // players' saves are found; the payload's `v` field carries the version.
 export const SAVE_KEY = "aetherbound.save.v1";
-export const SAVE_VERSION = 49;
+export const SAVE_VERSION = 50;
 export const AUTOSAVE_SECONDS = 10;

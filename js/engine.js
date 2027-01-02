@@ -269,6 +269,7 @@ export function genAetherOutput(state, i) {
     .mul(capacitorMult(state, i))
     .mul(convectionMult(state, i))
     .mul(spindleMult(state, i))
+    .mul(weftMult(state, i))
     .mul(overdriveMult(state, i))
     .mul(tideMult(state, i));
 }
@@ -314,6 +315,7 @@ export function genMarginalAether(state, i) {
   return own.mul(capacitorMult(state, i))
     .mul(convectionMult(state, i))
     .mul(spindleMult(state, i))
+    .mul(weftMult(state, i))
     .mul(overdriveMult(state, i))
     .mul(tideMult(state, i))
     .add(tetherCrossMarginalAether(state, i))
@@ -779,12 +781,16 @@ export function spindleLevel(state, i) {
   return Math.min(C.SPINDLE_MAX_LEVELS, safeCounter(state.spindles && state.spindles[i]));
 }
 
+/** Aether multiplier for a supplied thread level (used for exact previews). */
+function spindleMultAtLevel(state, i, level) {
+  if (level === 0 || !spindleUnlocked(state)) return D(1);
+  return D(1).add(D(C.SPINDLE_POWER * level * (1 + capacitorSteps(state, i))));
+}
+
 /** Aether multiplier the thread on tier `i` contributes right now. */
 export function spindleMult(state, i) {
   assertGenerator(i);
-  const level = spindleLevel(state, i);
-  if (level === 0 || !spindleUnlocked(state)) return D(1);
-  return D(1).add(D(C.SPINDLE_POWER * level * (1 + capacitorSteps(state, i))));
+  return spindleMultAtLevel(state, i, spindleLevel(state, i));
 }
 
 /** Shard price of the next thread on tier `i`. */
@@ -813,6 +819,9 @@ export function buySpindle(state, i) {
   if (state.loomshards.lt(cost.shards)) return { ok: false, reason: "cost" };
   charge(state, "loomshards", cost.shards);
   state.spindles[i] = spindleLevel(state, i) + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.spindle = 1;
+  state.unlocks.weft = 1;
   return { ok: true, cost };
 }
 
@@ -842,10 +851,170 @@ export function spindleBestMult(state) {
 export function spindleNextGain(state, i) {
   assertGenerator(i);
   const level = spindleLevel(state, i);
-  const steps = 1 + capacitorSteps(state, i);
-  const next = D(1).add(D(C.SPINDLE_POWER * (level + 1) * steps));
+  const next = spindleMultAtLevel(state, i, level + 1);
   const now = spindleMult(state, i);
-  return genAetherOutput(state, i).mul(next.sub(now)).div(now);
+  const own = genAetherOutput(state, i).mul(next.sub(now)).div(now);
+  const link = i + 1;
+  if (link >= C.GEN_COUNT || weftLevel(state, link) === 0) return own;
+  // A thread also deepens the next tier's Weft route. Include that induced
+  // output so the routing preview is exact rather than merely the source's
+  // own tier gain.
+  return own.add(weftThreadGain(state, link, next.sub(D(1))));
+}
+
+// ---- Aetheric Weft (post-Loom cross-tier thread routing) -------------------
+// A Weft link `i` routes the permanent thread on tier `i-1` into tier `i`.
+// Its driver is the source thread multiplied by the source's *log-space*
+// Upgrade/Conduit depth. No exponent tower is materialised into this formula,
+// and the route price is anchored to the target's ladder origin rather than its
+// live surcharged unit cost. The result is a routing rule, not another flat
+// global multiplier: a quiet predecessor can be prepared for a quiet target,
+// while a deep predecessor makes the next tier more valuable.
+
+const WEFT_AETHER_PRICE = new Map();
+const WEFT_SHARD_PRICE = new Map();
+
+function assertWeftLink(i) {
+  assertGenerator(i);
+  if (i < 1) throw new RangeError(`weft link ${i}`);
+}
+
+/** Weft is disclosed by the first real Spindle thread and stays disclosed. */
+export function weftUnlocked(state) {
+  return isUnlocked(state, "weft");
+}
+
+/** Permanent Weft level on target tier `i`; index zero links nothing. */
+export function weftLevel(state, i) {
+  assertGenerator(i);
+  if (i === 0) return 0;
+  return Math.min(C.WEFT_MAX_LEVELS, safeCounter(state.wefts && state.wefts[i]));
+}
+
+function weftDepth(state, target) {
+  // Weft measures the source's live woven stack in log space. This deliberately
+  // does not change Convection or the established base-root unit surcharge.
+  const source = target - 1;
+  const upg = safeCounter(state.upg[source]);
+  const con = safeCounter(state.conduits[source]);
+  const log = upg * Math.log10(upgradePower(state).toNumber()) +
+    con * Math.log10(C.CONDUITS[source].power);
+  const depth = log > 15 ? log : Math.log10(1 + Math.pow(10, log));
+  return Number.isFinite(depth) && depth >= 0 ? D(1).add(D(depth)) : D(1);
+}
+
+function weftMultFromThread(state, target, thread, level = weftLevel(state, target)) {
+  if (target < 1 || level === 0 || !weftUnlocked(state) || thread.isZero()) return D(1);
+  return D(1).add(D(C.WEFT_POWER * level).mul(thread).mul(weftDepth(state, target)));
+}
+
+/** Aether multiplier the installed Weft route contributes to target tier `i`. */
+export function weftMult(state, i) {
+  assertGenerator(i);
+  if (i === 0) return D(1);
+  const thread = spindleUnlocked(state) ? spindleMult(state, i - 1).sub(D(1)) : D(0);
+  return weftMultFromThread(state, i, thread);
+}
+
+/** Dual price of the next Weft level on link `i`, without live-stack leakage. */
+export function weftCost(state, i) {
+  assertWeftLink(i);
+  const level = weftLevel(state, i);
+  const origin = D(C.GENERATORS[i].baseCost)
+    .mul(D(C.GEN_COST_MULT).pow(C.GEN_MILESTONE_FIRST));
+  return {
+    aether: origin.mul(D(C.WEFT_AETHER_BASE))
+      .mul(cachedPow(WEFT_AETHER_PRICE, 1024, `a|${level}`, C.WEFT_AETHER_MULT, level)),
+    shards: D(C.WEFT_SHARD_BASE)
+      .mul(cachedPow(WEFT_SHARD_PRICE, 1024, `s|${level}`, C.WEFT_SHARD_MULT, level)),
+  };
+}
+
+/** A route needs a real predecessor thread; an empty source cannot be routed. */
+export function weftEligible(state, i) {
+  if (i === 0) return false;
+  assertWeftLink(i);
+  return spindleUnlocked(state) && spindleLevel(state, i - 1) > 0;
+}
+
+export function canWeft(state, i) {
+  if (!weftUnlocked(state) || !weftEligible(state, i)) return false;
+  if (weftLevel(state, i) >= C.WEFT_MAX_LEVELS) return false;
+  const cost = weftCost(state, i);
+  return state.aether.gte(cost.aether) && state.loomshards.gte(cost.shards);
+}
+
+/** Buy one Weft level atomically in Aether and Loomshards. */
+export function buyWeft(state, i) {
+  if (!weftUnlocked(state)) return { ok: false, reason: "locked" };
+  if (i === 0) return { ok: false, reason: "eligible" };
+  assertWeftLink(i);
+  if (!weftEligible(state, i)) return { ok: false, reason: "eligible" };
+  if (weftLevel(state, i) >= C.WEFT_MAX_LEVELS) return { ok: false, reason: "max" };
+  const cost = weftCost(state, i);
+  if (state.aether.lt(cost.aether) || state.loomshards.lt(cost.shards)) {
+    return { ok: false, reason: "cost" };
+  }
+  charge(state, "aether", cost.aether);
+  charge(state, "loomshards", cost.shards);
+  if (!Array.isArray(state.wefts)) state.wefts = new Array(C.GEN_COUNT).fill(0);
+  state.wefts[i] = weftLevel(state, i) + 1;
+  if (!state.unlocks) state.unlocks = {};
+  state.unlocks.weft = 1;
+  return { ok: true, cost };
+}
+
+/** Exact Aether/s added by buying the next level on target link `i`. */
+export function weftNextGain(state, i) {
+  if (i === 0) return D(0);
+  assertWeftLink(i);
+  if (!weftUnlocked(state) || !weftEligible(state, i) ||
+      weftLevel(state, i) >= C.WEFT_MAX_LEVELS) return D(0);
+  const thread = spindleMult(state, i - 1).sub(D(1));
+  const current = weftMult(state, i);
+  const next = weftMultFromThread(state, i, thread, weftLevel(state, i) + 1);
+  const own = genAetherOutput(state, i).div(current);
+  return own.mul(next.sub(current));
+}
+
+/** Induced target gain when a predecessor thread advances one level. */
+function weftThreadGain(state, target, nextThread) {
+  if (!weftUnlocked(state) || weftLevel(state, target) === 0) return D(0);
+  const currentThread = spindleMult(state, target - 1).sub(D(1));
+  const current = weftMultFromThread(state, target, currentThread);
+  const next = weftMultFromThread(state, target, nextThread);
+  const own = genAetherOutput(state, target).div(current);
+  return own.mul(next.sub(current));
+}
+
+/** Whether a route is installed, running and currently paying out. */
+export function weftActive(state, i) {
+  if (i === 0) return false;
+  assertWeftLink(i);
+  return weftLevel(state, i) > 0 && safeCounter(state.gens[i]) > 0 &&
+    spindleLevel(state, i - 1) > 0 && weftMult(state, i).gt(1);
+}
+
+/** Total installed Weft levels and active links, for the header and report. */
+export function weftTotal(state) {
+  let total = 0;
+  for (let i = 1; i < C.GEN_COUNT; i++) total += weftLevel(state, i);
+  return total;
+}
+
+export function weftCount(state) {
+  let count = 0;
+  for (let i = 1; i < C.GEN_COUNT; i++) if (weftLevel(state, i) > 0) count++;
+  return count;
+}
+
+export function weftBestMult(state) {
+  let best = D(1);
+  for (let i = 1; i < C.GEN_COUNT; i++) {
+    const mult = weftMult(state, i);
+    if (mult.gt(best)) best = mult;
+  }
+  return best;
 }
 
 /** Total installed Capacitor levels across all tiers. */
@@ -3377,6 +3546,8 @@ const UNLOCK_RULES = [
   { id: "loomEdicts", label: "Loom Edicts", need: "earn Loomshards", sameAs: "loomshards" },
   { id: "spindle", label: "Aetheric Spindle", need: "reach Aetheric Loom",
     when: (s) => s.loom > 0 || s.loomshardTotal.gt(0) || s.loomshards.gt(0) },
+  { id: "weft", label: "Aetheric Weft", need: "spin a thread on the Aetheric Spindle",
+    when: (s) => spindleLevels(s) > 0 },
   { id: "capacitance", label: "Aetheric Capacitance", need: "weave 25 rules",
     when: (s) => s.weaves >= C.CAPACITANCE_UNLOCK_WEAVES },
   { id: "harmonics", label: "Aetheric Harmonics", need: "charge your first Capacitor",
@@ -4576,6 +4747,7 @@ export function createState(now = Date.now()) {
     firmamentEdicts: new Array(C.FIRMAMENT_EDICTS.length).fill(0),
     loomEdicts: new Array(C.LOOM_EDICTS.length).fill(0),
     spindles: new Array(C.GEN_COUNT).fill(0),
+    wefts: new Array(C.GEN_COUNT).fill(0),
     capacitors: new Array(C.GEN_COUNT).fill(0),
     harmonics: new Array(C.HARMONICS.length).fill(0),
     convection: new Array(C.GEN_COUNT).fill(0),
